@@ -15,6 +15,7 @@ import {
   codigoErrorAgente,
   devolverResultadosDocumento,
   enviarMensajeAgente,
+  enviarMensajeVial,
   nuevaSesionAgente,
   registrarSesionAgente,
   type RespuestaAgente,
@@ -23,7 +24,7 @@ import { oculto } from './db'
 import { MSG } from './mensajes'
 import { entregarDocumentoAgente } from './documento-agente'
 import { obtenerRegistro } from './registros'
-import { auditar, estadoAgente, marcarModoAgente } from './sesiones'
+import { auditar, estadoAgente, marcarModoAgente, type EstadoAgente, type TipoAgente } from './sesiones'
 
 const MAX_VUELTAS = 3
 const MAX_CARACTERES = 4000
@@ -76,11 +77,22 @@ async function conReintento(fn: () => Promise<RespuestaAgente>): Promise<Respues
   }
 }
 
-/** Entra al modo agente. Devuelve false si no se pudo (sin registro o falla técnica). */
-export async function entrarModoAgente(waId: string, provider: MetaProvider): Promise<boolean> {
+/**
+ * Entra al modo agente. `tipo`: "rrhh" (Hablar con agente) o "vial" (Novedades viales, agente independiente).
+ * Devuelve false si no se pudo (sin registro o falla técnica).
+ */
+export async function entrarModoAgente(waId: string, provider: MetaProvider, tipo: TipoAgente = 'rrhh'): Promise<boolean> {
   const registro = await obtenerRegistro(waId)
   if (!registro?.cedula) return false
   const agentSessionId = nuevaSesionAgente()
+  if (tipo === 'vial') {
+    // Agente vial: sin control de identidad (no recibe cédula ni datos personales).
+    const sessionId = await marcarModoAgente(waId, true, agentSessionId, 'vial')
+    void auditar('AGENT_MODE_STARTED', waId, { agent_session_id: agentSessionId, agente: 'vial' }, sessionId)
+    console.log(`[agente-vial] modo novedades viales activado para ${oculto(waId)}`)
+    await provider.sendText(waId, MSG.vial.saludo)
+    return true
+  }
   try {
     await registrarSesionAgente(agentSessionId, registro.cedula)
   } catch (error) {
@@ -100,14 +112,14 @@ export async function salirModoAgente(waId: string, motivo: string): Promise<voi
   const estado = await estadoAgente(waId)
   if (!estado?.agentMode) return
   await marcarModoAgente(waId, false)
-  if (estado.agentSessionId) {
+  if (estado.agentSessionId && estado.tipoAgente !== 'vial') {
     try {
       await cerrarSesionAgente(estado.agentSessionId)
     } catch (error) {
       console.error(`[agente] no se pudo cerrar la sesión en DynamoDB (${oculto(waId)}):`, error instanceof Error ? error.message : error)
     }
   }
-  void auditar('AGENT_MODE_ENDED', waId, { agent_session_id: estado.agentSessionId, motivo }, estado.sessionId)
+  void auditar('AGENT_MODE_ENDED', waId, { agent_session_id: estado.agentSessionId, motivo, agente: estado.tipoAgente }, estado.sessionId)
   console.log(`[agente] modo agente terminado para ${oculto(waId)} (${motivo})`)
 }
 
@@ -124,9 +136,32 @@ export function atenderConAgente(waId: string, texto: string, provider: MetaProv
   })
 }
 
+/** Turno con el agente de NOVEDADES VIALES: solo texto, sin documentos ni cédula. */
+async function turnoVial(waId: string, texto: string, provider: MetaProvider, estado: EstadoAgente): Promise<void> {
+  const agentSessionId = estado.agentSessionId as string
+  let avisoEspera: NodeJS.Timeout | undefined
+  try {
+    avisoEspera = setTimeout(() => void provider.sendText(waId, MSG.vial.espera).catch(() => undefined), AVISO_ESPERA_MS)
+    const r = await conReintento(() => enviarMensajeVial(agentSessionId, waId, texto))
+    clearTimeout(avisoEspera)
+    // El modelo a veces mete separadores "---" (estilo Markdown) que en WhatsApp salen como texto.
+    const limpio = r.texto.replace(/^[ \t]*-{3,}[ \t]*$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+    if (limpio) await enviarTexto(provider, waId, limpio)
+    else await provider.sendText(waId, MSG.vial.error)
+    void auditar('AGENT_TOOL', waId, { agente: 'vial', herramientas: r.herramientas, duracion_ms: r.duracionMs, stop_reason: r.stopReason }, estado.sessionId)
+  } catch (error) {
+    clearTimeout(avisoEspera)
+    const codigo = codigoErrorAgente(error)
+    console.error(`[agente-vial] error con ${oculto(waId)}: ${codigo}`)
+    void auditar('AGENT_ERROR', waId, { agente: 'vial', codigo }, estado.sessionId)
+    await provider.sendText(waId, MSG.vial.error)
+  }
+}
+
 async function turno(waId: string, texto: string, provider: MetaProvider): Promise<void> {
   const estado = await estadoAgente(waId)
   if (!estado?.agentMode || !estado.agentSessionId) return
+  if (estado.tipoAgente === 'vial') return turnoVial(waId, texto, provider, estado)
   const agentSessionId = estado.agentSessionId
 
   // Regla obligatoria: nunca invocar sin la cédula del REGISTRO.

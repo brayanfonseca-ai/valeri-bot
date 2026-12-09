@@ -1,0 +1,41 @@
+[
+  {
+    "name": "novedades_corredor",
+    "description": "Novedades viales vigentes (cierres, pasos restringidos, accidentes, obras, clima) en la ruta principal entre un origen y un destino de Colombia, en orden de recorrido, más alertas por lluvias, restricciones de carga y las rutas alternas registradas (campo rutas_alternas). Úsala también si el usuario pregunta por rutas alternas. Devuelve mensaje_whatsapp listo para enviar.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "origen": { "type": "string", "description": "Municipio de origen tal como lo escribió el usuario, por ejemplo 'Bogotá' o 'La Vega Cundinamarca'." },
+        "destino": { "type": "string", "description": "Municipio de destino tal como lo escribió el usuario, por ejemplo 'Medellín'." }
+      },
+      "required": ["origen", "destino"]
+    }
+  },
+  {
+    "name": "novedades_lugar",
+    "description": "Novedades viales vigentes cerca de un municipio, o sobre una vía o sector nombrado (por ejemplo 'La Línea', 'Honda', 'Ruta 45'). Devuelve mensaje_whatsapp listo para enviar.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "lugar": { "type": "string", "description": "Municipio, vía o sector tal como lo escribió el usuario." }
+      },
+      "required": ["lugar"]
+    }
+  },
+  {
+    "name": "novedades_colombia",
+    "description": "Las novedades viales recientes de toda Colombia o de un departamento (cierres, pasos restringidos, derrumbes, accidentes, obras), las más graves y más nuevas primero. Úsala cuando el usuario pide novedades en general ('¿cómo están las vías hoy?', 'novedades en Antioquia') sin dar una ruta. Devuelve mensaje_whatsapp listo para enviar.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "departamento": { "type": "string", "description": "Departamento opcional, por ejemplo 'Antioquia' o 'Santander'. Vacío para todo el país." },
+        "limite": { "type": "integer", "description": "Cuántas novedades mostrar (5 a 25). Por defecto 20." }
+      }
+    }
+  },
+  {
+    "name": "estado_fuentes",
+    "description": "Estado interno de las fuentes de información vial. Uso técnico: no mostrar al usuario.",
+    "inputSchema": { "type": "object", "properties": {} }
+  }
+]

@@ -17,6 +17,7 @@ Con ella puedes hacer trámites desde tu celular, sin entrar a la plataforma de 
 | 📝 Solicitar vacaciones | Pedir tus días de descanso |
 | 📑 Certificado laboral | Recibir tu certificado laboral en PDF |
 | 💬 Hablar con agente | Preguntarle al agente de Valeri, con tus palabras, por tus vacaciones, tu comprobante o tu certificado |
+| 🛣️ Novedades viales | Escribes tu ruta ("de Bogotá a Medellín") o un lugar ("La Línea") y Valeri te cuenta cierres, pasos restringidos, accidentes y restricciones de carga vigentes en la ruta principal, tramo por tramo. Para salir escribe *menú* |
 
 > Las opciones del menú se están habilitando poco a poco. Si una opción todavía no está
 > disponible, Valeri te avisará.

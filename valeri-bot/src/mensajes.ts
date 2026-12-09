@@ -140,6 +140,21 @@ export const MSG = {
     soloTexto: 'Por ahora solo entiendo mensajes de texto ✍️ Escríbeme lo que necesitas, o *menú* para volver.',
   },
 
+  /** Opción "Novedades viales": agente de AWS independiente (no maneja datos personales). */
+  vial: {
+    saludo: [
+      '🛣️ *Novedades viales*',
+      'Escríbeme tu ruta, por ejemplo *"de Bogotá a Medellín"*, o un lugar, como *"La Línea"* o *"Honda"*.',
+      'También puedes pedir *"novedades de Colombia"* o de un departamento, como *"novedades en Antioquia"*.',
+      'Te cuento cierres, pasos restringidos, accidentes y restricciones de carga vigentes en la ruta principal.',
+      '',
+      'Para volver al menú escribe *menú*.',
+    ].join('\n'),
+    espera: 'Estoy revisando la ruta… 🛣️',
+    salida: 'Listo, salimos de Novedades viales 👋',
+    error: 'No pude consultar las novedades viales en este momento 🙏 Intenta de nuevo en unos minutos. Escribe *menú* para volver.',
+  },
+
   /** Respuesta temporal mientras una opción del menú no está desarrollada. */
   opcionEnConstruccion: (titulo: string) => `🚧 *${titulo}* estará disponible muy pronto.`,
 

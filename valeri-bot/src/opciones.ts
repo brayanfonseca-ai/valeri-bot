@@ -26,7 +26,7 @@
  * envió algo que el usuario debe responder (lista de años/meses o los 3 botones).
  */
 import type { MetaProvider } from '@builderbot/provider-meta'
-import { agenteDisponiblePara } from './agente'
+import { agenteDisponiblePara, agenteVialConfigurado } from './agente'
 import { entrarModoAgente } from './modo-agente'
 import {
   armarSolicitudVacaciones,
@@ -185,8 +185,20 @@ export async function atenderSeleccion(id: string, waId: string, provider: MetaP
       await enviarOtraConsulta(provider, waId)
       return 'nada'
     }
+    case 'novedades_viales': {
+      // Agente de novedades viales: independiente del de RR. HH., abierto a todo colaborador registrado.
+      if (agenteVialConfigurado()) {
+        if (await entrarModoAgente(waId, provider, 'vial')) return 'nada'
+        await enviar(MSG.vial.error)
+        await enviarOtraConsulta(provider, waId)
+        return 'nada'
+      }
+      await enviar(MSG.opcionEnConstruccion('Novedades viales'))
+      await enviarOtraConsulta(provider, waId)
+      return 'nada'
+    }
     default: {
-      // solicitar_vacaciones, certificado, agente: aún en construcción.
+      // Opciones aún en desarrollo.
       const opcion = OPCIONES_MENU.find((o) => o.id === id)
       if (!opcion) return 'menu'
       await enviar(MSG.opcionEnConstruccion(opcion.title))

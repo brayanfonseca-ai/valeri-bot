@@ -17,6 +17,8 @@ export const OPCIONES_MENU = [
   { id: 'solicitar_vacaciones', title: 'Solicitar vacaciones', description: 'Pide tus días de descanso' },
   { id: 'certificado', title: 'Certificado laboral', description: 'Descarga tu certificado en PDF' },
   { id: 'agente', title: 'Hablar con agente', description: 'Pregúntale al agente lo que necesites en tus palabras' },
+  // Agente de novedades viales (AgentCore, independiente del de RR. HH.). Sin VIAL_AGENTE_ARN: "en desarrollo".
+  { id: 'novedades_viales', title: 'Novedades viales', description: 'Cierres, accidentes y restricciones en tu ruta' },
 ] as const
 
 export type IdOpcion = (typeof OPCIONES_MENU)[number]['id']

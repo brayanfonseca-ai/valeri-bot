@@ -49,7 +49,8 @@ Valeri es la asistente de WhatsApp de **Transportes Vigía** para conductores y 
 | Días de vacaciones | Conectado a ETL `/vacaciones` |
 | Solicitar vacaciones (días → calendario → resumen → confirmar → respuesta de Buk) | **Activo**: registra en Buk vía ETL `POST /vacaciones`. Falta la primera prueba real |
 | Certificado laboral (PDF sin salario) | Conectado a ETL `POST /certificado-laboral` |
-| Hablar con agente | **Desarrollado** (agente de IA de AWS, §18). Cerrado para los colaboradores hasta que exista el control de identidad en AWS (tabla DynamoDB); abierto solo para números de prueba |
+| Hablar con agente | **Desarrollado** (agente de IA de AWS, §18). Abierto a todos los registrados, sin control de identidad (falta la tabla DynamoDB) |
+| Novedades viales | **Desarrollado**: agente de AgentCore propio (`agente_novedades_viales`, endpoint `produccion`) con herramientas MCP sobre INVÍAS, Waze y corredores estándar de SICETAC |
 | Base de datos `valeri_bot` (Prisma) y despliegue con PM2 | Funcionan en el servidor (procesos `valeri-bot` y `valeri-tunnel`) |
 | Código SMS | No desarrollado |
 
@@ -351,6 +352,7 @@ Encabezado "📋 Menú principal", cuerpo "¿En qué te puedo ayudar hoy? 😊",
 | `solicitar_vacaciones` | Solicitar vacaciones | §14.3 |
 | `certificado` | Certificado laboral | §14.4 |
 | `agente` | Hablar con agente | Agente de IA (§18). No hay atención humana: es solo el agente. "En construcción" mientras esté cerrado |
+| `novedades_viales` | Novedades viales | **Agente vial** (independiente del de RR. HH.): `entrarModoAgente(waId, provider, 'vial')`, `sessions.agent_kind='vial'`, `enviarMensajeVial` (contexto solo fecha y hora, sin cédula). Sin `VIAL_AGENTE_ARN`: "en desarrollo". Detalle en `docs/NOVEDADES_VIALES.md` §0 y `aws/novedades-viales/` |
 
 Límites de Meta en listas: encabezado 60, cuerpo 1024, botón 20, título de fila 24, descripción 72, **máximo 10 filas**.
 
@@ -402,7 +404,7 @@ Cuerpo: con archivo entregado, "✅ ¡Listo! <texto>\n\n¿Deseas realizar otra c
 
 ## 12. Datos y persistencia
 
-PostgreSQL 18 del servidor, base **`valeri_bot`**, acceso con **Prisma 5.22**. Esquema: `valeri-bot/prisma/schema.prisma`. Migraciones en `prisma/migrations/` (`20261120120000_init`, `20261121090000_json_contacts`, `20261124090000_sessions_agent_mode`, `20261125090000_autentication`), aplicadas con `npm.cmd run db:migrate` (`prisma migrate deploy`). Horas en UTC (`timestamptz`).
+PostgreSQL 18 del servidor, base **`valeri_bot`**, acceso con **Prisma 5.22**. Esquema: `valeri-bot/prisma/schema.prisma`. Migraciones en `prisma/migrations/` (`20261120120000_init`, `20261121090000_json_contacts`, `20261124090000_sessions_agent_mode`, `20261125090000_autentication`, `20261130090000_sessions_agent_kind`), aplicadas con `npm.cmd run db:migrate` (`prisma migrate deploy`). Horas en UTC (`timestamptz`).
 
 ### 12.1 Tablas
 

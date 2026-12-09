@@ -119,6 +119,8 @@ model Session {
   agentMode      Boolean       @default(false) @map("agent_mode")
   /// runtimeSessionId de AgentCore (uno nuevo cada vez que entra al modo agente, ≥ 33 caracteres).
   agentSessionId String?       @map("agent_session_id")
+  /// Qué agente atiende el modo agente: null o "rrhh" = Hablar con agente; "vial" = Novedades viales.
+  agentKind      String?       @map("agent_kind")
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 

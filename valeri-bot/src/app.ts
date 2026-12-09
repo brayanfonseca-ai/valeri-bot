@@ -6,12 +6,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { createBot, createFlow, createProvider, MemoryDB } from '@builderbot/bot'
 import { MetaProvider } from '@builderbot/provider-meta'
-import { agenteConfigurado } from './agente'
+import { agenteConfigurado, agenteVialConfigurado } from './agente'
 import { config } from './config'
 import { prisma } from './db'
 import { bienvenidaFlow } from './flows/bienvenida.flow'
 import { confirmacionFlow } from './flows/registro.flow'
 import { MSG } from './mensajes'
+import { enrutadorQueos, queosConfigurado, queosEnCurso } from './queos'
 import { guardarJsonContacts, iniciarBarridoSesiones, registrarEntrante, registrarSaliente } from './sesiones'
 import { borrarEnCurso } from './solicitud'
 
@@ -46,6 +47,12 @@ async function main() {
     database: adapterDB,
   })
 
+  // QUEOS (cierre de jornada): va PRIMERO. Saca del webhook los mensajes del cierre para que
+  // BuilderBot (registro, menú, agentes) nunca los vea. Ver src/queos.ts.
+  if (queosConfigurado()) {
+    ;(adapterProvider.server as unknown as { use: (fn: ReturnType<typeof enrutadorQueos>) => void }).use(enrutadorQueos())
+  }
+
   // Fragmento `contacts` de cada webhook con mensaje → tabla `json` de valeri_bot.
   conectarJsonContacts(adapterProvider)
 
@@ -66,6 +73,11 @@ async function main() {
   // Cierre por inactividad: se descarta lo que quedó a medias y se avisa al empleado.
   iniciarBarridoSesiones(async (waId) => {
     borrarEnCurso(waId)
+    // Si el empleado está cerrando su jornada con QUEOS, no se le interrumpe con el aviso de Valeri.
+    if (await queosEnCurso(waId)) {
+      console.log(`[sesiones] ******${waId.slice(-4)} está en un cierre de QUEOS: sin aviso de sesión cerrada`)
+      return
+    }
     await adapterProvider.sendText(waId, MSG.sesionCerrada)
     console.log(`[sesiones] aviso de cierre por inactividad enviado a ******${waId.slice(-4)}`)
   })
@@ -81,6 +93,11 @@ async function main() {
     console.log(`[valeri-bot] agente de IA: CERRADO salvo ${config.agente.numerosPrueba.length} número(s) de prueba (falta AGENTE_TABLA_SESIONES)`)
   }
   if (agenteConfigurado()) console.log(`[valeri-bot] agente de IA: punto de conexión ${config.agente.qualifier ?? 'DEFAULT'}`)
+  console.log(
+    agenteVialConfigurado()
+      ? `[valeri-bot] agente de novedades viales: ACTIVO (punto de conexión ${config.vial.qualifier ?? 'DEFAULT'})`
+      : '[valeri-bot] agente de novedades viales: APAGADO (falta VIAL_AGENTE_ARN): "en desarrollo"',
+  )
   if (config.validacion.modo === 'bd') {
     const total = await prisma.user.count({ where: { active: true } })
     console.log(`[valeri-bot] empleados autorizados en la tabla users: ${total}`)
@@ -95,6 +112,11 @@ async function main() {
   } else {
     console.log(`[valeri-bot] API de ETL: ${config.etl.baseUrl}`)
   }
+  console.log(
+    queosConfigurado()
+      ? `[valeri-bot] QUEOS (cierre de jornada): ACTIVO (tabla ${config.queos.tabla})`
+      : '[valeri-bot] QUEOS (cierre de jornada): APAGADO (falta QUEOS_TABLA, QUEOS_BASE_URL, QUEOS_API_KEY o la credencial de AWS)',
+  )
   if (!config.meta.appSecret) {
     console.warn('[valeri-bot] META_APP_SECRET no está definido: no se valida la firma de los webhooks.')
   }

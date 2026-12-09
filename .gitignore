@@ -24,3 +24,20 @@ docs/guia-integracion-app.md
 # Catálogo completo de la API de Buk (pendiente de decidir si se publica)
 docs/05_catalogo_completo_endpoints.md
 docs/por_modulo/
+
+# Novedades viales: la salida del despliegue trae ARNs de la cuenta; los documentos de análisis
+# nombran recursos internos de AWS. No publicar.
+aws/novedades-viales/salida-despliegue.json
+/NOVEDADES_VIALES.md
+docs/NOVEDADES_VIALES.md
+
+# QUEOS: documentos con API keys, colección de Postman (URL del túnel, celular y cédula de prueba)
+# y guía con IDs internos de AWS. No publicar.
+/01_Documento_Tecnico.md
+*.docx
+/QUEOS_Valeri.postman_collection.json
+docs/QUEOS.md
+
+# Python
+**/__pycache__/
+*.pyc

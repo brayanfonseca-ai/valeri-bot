@@ -64,6 +64,31 @@ export const config = {
       .filter(Boolean),
     credencial: Boolean(process.env.AWS_ACCESS_KEY_ID?.trim() && process.env.AWS_SECRET_ACCESS_KEY?.trim()),
   },
+  /**
+   * Agente de novedades viales (opción "Novedades viales" del menú). Es OTRO agente de AgentCore, independiente
+   * del de RR. HH.: no recibe cédula ni datos personales, solo la fecha/hora y el texto del colaborador.
+   * Vacío = la opción sigue "en desarrollo". Ver docs/NOVEDADES_VIALES.md y aws/novedades-viales/.
+   */
+  vial: {
+    arn: process.env.VIAL_AGENTE_ARN?.trim() || undefined,
+    qualifier: process.env.VIAL_AGENTE_QUALIFIER === undefined ? 'produccion' : process.env.VIAL_AGENTE_QUALIFIER.trim() || undefined,
+  },
+  /**
+   * QUEOS: cierre de jornada por WhatsApp (src/queos.ts). Las plantillas las sigue enviando el stack de
+   * AWS `valeri-queos-whatsapp`; Valeri atiende las respuestas. Vacío QUEOS_TABLA = apagado (todo va a Valeri).
+   * Usa la misma credencial de AWS del agente.
+   */
+  queos: {
+    tabla: process.env.QUEOS_TABLA?.trim() || undefined,
+    region: process.env.QUEOS_REGION?.trim() || process.env.AGENTE_REGION?.trim() || 'us-east-2',
+    baseUrl: (process.env.QUEOS_BASE_URL?.trim() || '').replace(/\/+$/, '') || undefined,
+    /** API key que QUEOS entregó a Valeri para POST /api/queo/attendance/valeri/close (header x-api-key). */
+    apiKey: process.env.QUEOS_API_KEY?.trim() || undefined,
+    /** Zona de confirmedAt. */
+    zona: process.env.QUEOS_ZONA?.trim() || '-05:00',
+    /** Minutos sin actividad tras los cuales un cierre a medias se cancela y el chat vuelve a Valeri. */
+    inactividadMin: Number(process.env.QUEOS_INACTIVIDAD_MIN ?? 30),
+  },
   /** Control de sesiones (base valeri_bot). */
   sesion: {
     /** Minutos sin actividad para cerrar una sesión (TIMEOUT) y avisar al empleado. Igual que Paula: 10. */

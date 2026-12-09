@@ -7,7 +7,7 @@ import { atenderCalendario, atenderOtraConsulta, atenderResumen, atenderSeleccio
 import { leerBotonResumen } from '../solicitud'
 import { obtenerRegistro } from '../registros'
 import { consumirCierrePorInactividad, estadoAgente, finalizarSesion } from '../sesiones'
-import { agenteDisponiblePara } from '../agente'
+import { agenteDisponiblePara, agenteVialConfigurado } from '../agente'
 import { atenderConAgente, salirModoAgente } from '../modo-agente'
 import { esBoton, formatearCedula, formatearTelefono } from '../validadores'
 import { confirmacionFlow } from './registro.flow'
@@ -45,9 +45,11 @@ export const bienvenidaFlow = addKeyword<MetaProvider, MemoryDB>(EVENTS.WELCOME)
         const interactivo = Boolean(c.id_list_reply || c.title_button_reply || c.nfm_reply)
         const texto = String(c.body ?? '').trim()
         const pideMenu = !interactivo && ['menú', 'menu', 'salir', 'volver'].some((p) => esBoton(texto, p))
-        if (pideMenu || !agenteDisponiblePara(ctx.from)) {
+        const esVial = estado.tipoAgente === 'vial'
+        const disponible = esVial ? agenteVialConfigurado() : agenteDisponiblePara(ctx.from)
+        if (pideMenu || !disponible) {
           await salirModoAgente(ctx.from, pideMenu ? 'usuario' : 'agente_no_disponible')
-          if (pideMenu) await flowDynamic(MSG.agente.salida)
+          if (pideMenu) await flowDynamic(esVial ? MSG.vial.salida : MSG.agente.salida)
           await enviarMenu(provider, ctx.from)
           return
         }

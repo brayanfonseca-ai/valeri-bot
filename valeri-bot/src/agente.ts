@@ -56,6 +56,17 @@ export function agenteDisponiblePara(waId: string): boolean {
   return config.agente.numerosPrueba.includes(String(waId).replace(/\D/g, ''))
 }
 
+/** Agente de novedades viales configurado (ARN + credencial). Datos públicos: abierto a todo registrado. */
+export const agenteVialConfigurado = (): boolean => Boolean(config.vial.arn && config.agente.credencial)
+
+/** A qué agente (harness y punto de conexión) se dirige una invocación. */
+interface DestinoAgente {
+  arn?: string
+  qualifier?: string
+}
+const DESTINO_RRHH = (): DestinoAgente => ({ arn: config.agente.arn, qualifier: config.agente.qualifier })
+const DESTINO_VIAL = (): DestinoAgente => ({ arn: config.vial.arn, qualifier: config.vial.qualifier })
+
 /** runtimeSessionId nuevo (≥ 33 caracteres) cada vez que el colaborador entra al modo agente. */
 export const nuevaSesionAgente = (): string => `valeri-${randomUUID()}`
 
@@ -112,6 +123,26 @@ export function enviarMensajeAgente(agentSessionId: string, waId: string, cedula
   return invocar(agentSessionId, waId, [{ role: 'user', content: [{ text: contexto + limpiarTextoColaborador(texto) }] }])
 }
 
+function horaBogota(): string {
+  return new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())
+}
+
+/**
+ * Mensaje al agente de NOVEDADES VIALES. Solo fecha y hora en el contexto: este agente no recibe
+ * cédula ni datos personales (consulta información vial pública).
+ */
+export function enviarMensajeVial(agentSessionId: string, waId: string, texto: string): Promise<RespuestaAgente> {
+  const diaSemana = new Intl.DateTimeFormat('es-CO', { weekday: 'long', timeZone: 'America/Bogota' }).format(new Date())
+  const contexto =
+    '[CONTEXTO DEL SISTEMA]\n' +
+    `fecha_hoy: ${hoyBogota()}\n` +
+    `dia_semana: ${diaSemana}\n` +
+    `hora_actual: ${horaBogota()}\n` +
+    '[FIN DEL CONTEXTO]\n'
+  const limpio = limpiarTextoColaborador(texto).replace(/\b(hora_actual|dia_semana)\s*[:=]/gi, ' ')
+  return invocar(agentSessionId, waId, [{ role: 'user', content: [{ text: contexto + limpio }] }], DESTINO_VIAL())
+}
+
 /** Devuelve al agente el resultado de enviar_documento_whatsapp. */
 export function devolverResultadosDocumento(
   agentSessionId: string,
@@ -130,14 +161,19 @@ export function devolverResultadosDocumento(
   return invocar(agentSessionId, waId, [{ role: 'user', content }])
 }
 
-async function invocar(agentSessionId: string, waId: string, messages: unknown[]): Promise<RespuestaAgente> {
-  if (!config.agente.arn) throw new Error('sin_arn')
+async function invocar(
+  agentSessionId: string,
+  waId: string,
+  messages: unknown[],
+  destino: DestinoAgente = DESTINO_RRHH(),
+): Promise<RespuestaAgente> {
+  if (!destino.arn) throw new Error('sin_arn')
   const inicio = Date.now()
   const salida = await agente().send(
     // Solo los campos mínimos: sin model, systemPrompt ni tools (seguridad).
     new InvokeHarnessCommand({
-      harnessArn: config.agente.arn,
-      ...(config.agente.qualifier ? { qualifier: config.agente.qualifier } : {}),
+      harnessArn: destino.arn,
+      ...(destino.qualifier ? { qualifier: destino.qualifier } : {}),
       runtimeSessionId: agentSessionId,
       runtimeUserId: seudonimo(waId),
       messages,

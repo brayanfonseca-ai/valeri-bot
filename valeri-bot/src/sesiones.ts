@@ -83,11 +83,12 @@ async function sesionAbierta(waId: string, nombrePerfil?: string): Promise<strin
 async function cerrar(sessionId: string, waId: string, motivo: CloseReason): Promise<void> {
   const s = await prisma.session.update({
     where: { id: sessionId },
-    data: { status: 'CLOSED', closedAt: new Date(), closeReason: motivo, agentMode: false },
+    data: { status: 'CLOSED', closedAt: new Date(), closeReason: motivo, agentMode: false, agentKind: null },
   })
   await evento('SESSION_CLOSED', { waId, sessionId, detail: { motivo } })
-  // Si estaba con el agente de IA: se cierra también la sesión del control de identidad en AWS.
-  if (s.agentSessionId) {
+  // Si estaba con el agente de RR. HH.: se cierra también la sesión del control de identidad en AWS.
+  // (El agente vial no usa control de identidad: no maneja datos personales.)
+  if (s.agentSessionId && s.agentKind !== 'vial') {
     try {
       await cerrarSesionAgente(s.agentSessionId)
     } catch (error) {
@@ -98,10 +99,14 @@ async function cerrar(sessionId: string, waId: string, motivo: CloseReason): Pro
 
 // ── Modo agente (estado en la sesión: sobrevive a reinicios del bot) ───────
 
+/** Qué agente atiende el modo agente: "rrhh" (Hablar con agente) o "vial" (Novedades viales). */
+export type TipoAgente = 'rrhh' | 'vial'
+
 export interface EstadoAgente {
   sessionId: string
   agentMode: boolean
   agentSessionId: string | null
+  tipoAgente: TipoAgente
 }
 
 /**
@@ -112,17 +117,29 @@ export function estadoAgente(waId: string): Promise<EstadoAgente | undefined> {
   return enCola(waId, async () => {
     const s = await prisma.session.findFirst({ where: { waId, status: 'ACTIVE' }, orderBy: { startedAt: 'desc' } })
     if (!s || Date.now() - s.lastActivityAt.getTime() > TIMEOUT_MS()) return undefined
-    return { sessionId: s.id, agentMode: s.agentMode, agentSessionId: s.agentSessionId }
+    return {
+      sessionId: s.id,
+      agentMode: s.agentMode,
+      agentSessionId: s.agentSessionId,
+      tipoAgente: s.agentKind === 'vial' ? 'vial' : 'rrhh',
+    }
   })
 }
 
 /** Activa o desactiva el modo agente en la sesión activa del número. */
-export function marcarModoAgente(waId: string, activo: boolean, agentSessionId?: string): Promise<string | undefined> {
+export function marcarModoAgente(
+  waId: string,
+  activo: boolean,
+  agentSessionId?: string,
+  tipo: TipoAgente = 'rrhh',
+): Promise<string | undefined> {
   return enCola(waId, async () => {
     const sessionId = await sesionAbierta(waId)
     await prisma.session.update({
       where: { id: sessionId },
-      data: activo ? { agentMode: true, agentSessionId: agentSessionId ?? null } : { agentMode: false },
+      data: activo
+        ? { agentMode: true, agentSessionId: agentSessionId ?? null, agentKind: tipo }
+        : { agentMode: false, agentKind: null },
     })
     return sessionId
   })
