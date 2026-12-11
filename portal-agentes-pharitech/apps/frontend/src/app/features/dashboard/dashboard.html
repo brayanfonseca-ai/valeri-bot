@@ -1,128 +1,81 @@
 <ph-welcome-tour />
 
-<div class="head">
-  <div>
-    <h1 class="page-title">{{ greeting() }}, {{ user()?.name ?? 'Admin' }}.</h1>
-    <p class="page-sub">
-      Uso de los agentes en los <b>últimos 30 días</b>@if (liveNames()) { (datos de {{ liveNames() }})}.
-      Se actualiza solo cada minuto.
-    </p>
-  </div>
-  <p class="stamp" role="status">
-    @if (updatedAt(); as t) { <span class="live-dot" aria-hidden="true"></span> Actualizado {{ t | date: 'HH:mm' }} }
-    @else if (loading()) { Cargando… }
-  </p>
-</div>
+<!-- Bienvenida (azul JAN fijo, en ambos temas) -->
+<section class="hero jan-brand-on-navy" aria-labelledby="t-hola">
+  <svg class="net" viewBox="0 0 600 300" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+    <g class="lines">
+      <line x1="380" y1="60" x2="470" y2="140" /><line x1="470" y1="140" x2="560" y2="80" /><line x1="470" y1="140" x2="520" y2="240" />
+      <line x1="380" y1="60" x2="300" y2="150" /><line x1="300" y1="150" x2="470" y2="140" /><line x1="300" y1="150" x2="380" y2="260" />
+      <line x1="380" y1="260" x2="520" y2="240" /><line x1="560" y1="80" x2="600" y2="190" /><line x1="520" y1="240" x2="600" y2="190" />
+    </g>
+    <circle class="hub" cx="470" cy="140" r="9" /><circle class="halo" cx="470" cy="140" r="9" />
+    <circle cx="380" cy="60" r="4" /><circle cx="560" cy="80" r="4" /><circle cx="300" cy="150" r="4" />
+    <circle cx="520" cy="240" r="4" /><circle cx="380" cy="260" r="4" /><circle cx="600" cy="190" r="4" />
+  </svg>
 
-@if (error()) { <p class="alert" role="alert"><ph-icon name="alerta" [size]="16" /> {{ error() }}</p> }
-
-<!-- Indicadores -->
-<section class="kpis" aria-label="Indicadores">
-  <div class="kpi jan-card"><small>Conversaciones</small><b>{{ totals().conversations | number }}</b><em>{{ aiPct() }} % con agente IA</em></div>
-  <div class="kpi jan-card"><small>Personas atendidas</small><b>{{ totals().people | number }}</b><em>números de WhatsApp distintos</em></div>
-  <div class="kpi jan-card"><small>Mensajes</small><b>{{ totals().messages | number }}</b><em>enviados y recibidos</em></div>
-  <div class="kpi jan-card"><small>Abiertas ahora</small><b>{{ totals().activeNow | number }}</b><em>conversaciones en curso</em></div>
-</section>
-
-<section class="grid2">
-  <!-- Conversaciones por día -->
-  <article class="chart jan-card" aria-labelledby="t-dia">
-    <h2 id="t-dia">Conversaciones por día <small>últimos 14 días</small></h2>
-    @if (daily().length) {
-      <div class="cols" role="img" [attr.aria-label]="'Conversaciones por día: ' + totals().conversations + ' en 30 días'">
-        @for (d of daily(); track d.day) {
-          <div class="col" [title]="d.title + ': ' + d.n + ' conversaciones'">
-            <span class="val">{{ d.n || '' }}</span>
-            <i [style.height.%]="d.pct"></i>
-            <span class="lbl">{{ d.label }}</span>
-          </div>
-        }
-      </div>
-    } @else { <p class="empty">Aún no hay conversaciones registradas.</p> }
-  </article>
-
-  <!-- Habilidades más usadas -->
-  <article class="chart jan-card" aria-labelledby="t-hab">
-    <h2 id="t-hab">Habilidades más usadas <small>opción elegida en WhatsApp</small></h2>
-    @if (topSkills().length) {
-      <ul class="hbars">
-        @for (s of topSkills(); track s.agent + s.id) {
-          <li>
-            <span class="name" [title]="s.label + ' · ' + s.agent">{{ s.label }}@if (live().length > 1) { <small>{{ s.agent }}</small> }</span>
-            <span class="track"><i [style.width.%]="s.pct"></i></span>
-            <b>{{ s.uses }}</b>
-          </li>
-        }
-      </ul>
-    } @else { <p class="empty">Todavía nadie ha elegido una habilidad en el menú.</p> }
-  </article>
-</section>
-
-<section class="grid2">
-  <!-- Horas -->
-  <article class="chart jan-card" aria-labelledby="t-hora">
-    <h2 id="t-hora">Horas de mayor uso
-      <small>@if (hours().peak !== null) { pico a las {{ hours().peak }}:00 } @else { mensajes de personas }</small>
-    </h2>
-    <div class="cols hours" role="img" aria-label="Mensajes de personas por hora del día">
-      @for (b of hours().bars; track b.h) {
-        <div class="col" [class.peak]="b.peak" [title]="b.h + ':00 — ' + b.n + ' mensajes'">
-          <i [style.height.%]="b.pct"></i>
-          <span class="lbl">{{ b.h % 3 === 0 ? b.h : '' }}</span>
-        </div>
+  <div class="hero-in">
+    <img class="iso" src="jan/marca/jan_isotipo_oscuro.svg" alt="" width="56" height="46" />
+    <p class="hola">{{ greeting() }}, {{ firstName() }}</p>
+    <h1 id="t-hola">Bienvenido a JAN</h1>
+    <p class="lead">El punto de encuentro de tus agentes. Desde aquí operas conversaciones, configuras habilidades y decides quién usa cada agente.</p>
+    <div class="cta">
+      @if (canCatalog()) {
+        <a class="btn-grad" routerLink="/agentes">Explorar los agentes <ph-icon name="arrow" [size]="16" /></a>
       }
+      <button type="button" class="ghost-on-navy" (click)="startTour()"><ph-icon name="simular" [size]="15" /> Recorrido guiado</button>
+    </div>
+  </div>
+</section>
+
+<!-- Puertas de entrada -->
+<section aria-labelledby="t-hoy">
+  <h2 id="t-hoy" class="sec">¿Qué quieres hacer hoy?</h2>
+  <div class="doors">
+    @for (d of doors(); track d.path) {
+      <a class="door jan-card" [routerLink]="d.path">
+        <span class="ico"><ph-icon [name]="d.icon" [size]="22" /></span>
+        <span class="txt"><b>{{ d.title }}</b><small>{{ d.text }}</small></span>
+        <ph-icon class="go" name="arrow" [size]="16" />
+      </a>
+    } @empty {
+      <p class="empty">Tu rol todavía no tiene secciones asignadas. Pide acceso a un administrador.</p>
+    }
+  </div>
+</section>
+
+<!-- Cómo funciona -->
+<section class="flow-wrap jan-card" aria-labelledby="t-flow">
+  <h2 id="t-flow" class="sec">Así funciona JAN</h2>
+  <p class="flow-sub">Para que una persona use un agente, la decisión pasa por cuatro puntos. Si falla uno, la respuesta es no.</p>
+  <ol class="flow">
+    @for (f of flow; track f.title; let i = $index) {
+      <li>
+        <span class="node"><ph-icon [name]="f.icon" [size]="20" /></span>
+        <b><span class="n">{{ i + 1 }}</span> {{ f.title }}</b>
+        <small>{{ f.text }}</small>
+      </li>
+    }
+  </ol>
+</section>
+
+<!-- Consejo y ayuda -->
+<section class="pair">
+  <article class="tip jan-card" aria-labelledby="t-tip">
+    <span class="ico gold"><ph-icon name="verificado" [size]="20" /></span>
+    <div>
+      <h2 id="t-tip">Consejo del día</h2>
+      <p>{{ tip().text }}</p>
+      <a class="lnk" [routerLink]="tip().link">{{ tip().label }} <ph-icon name="arrow" [size]="14" /></a>
     </div>
   </article>
-
-  <!-- Resultados -->
-  <article class="chart jan-card" aria-labelledby="t-res">
-    <h2 id="t-res">Cómo terminan las conversaciones</h2>
-    @if (closes().total) {
-      <div class="stack" role="img" aria-label="Cierre de conversaciones">
-        @for (c of closes().list; track c.label) { <i [class.off]="!c.ok" [style.width.%]="c.pct" [title]="c.label + ': ' + c.count"></i> }
-      </div>
-      <ul class="legend">
-        @for (c of closes().list; track c.label) { <li><span class="sw" [class.off]="!c.ok"></span>{{ c.label }} <b>{{ c.count }}</b> <small>{{ c.pct }} %</small></li> }
-      </ul>
-    } @else { <p class="empty">Sin conversaciones en el periodo.</p> }
-
-    <h2 class="mt">Autenticaciones <small>{{ auths().total }} intentos</small></h2>
-    @if (auths().total) {
-      <div class="stack" role="img" aria-label="Resultado de las autenticaciones">
-        @for (c of auths().list; track c.label) { <i [class.off]="!c.ok" [style.width.%]="c.pct" [title]="c.label + ': ' + c.count"></i> }
-      </div>
-      <ul class="legend">
-        @for (c of auths().list; track c.label) { <li><span class="sw" [class.off]="!c.ok"></span>{{ c.label }} <b>{{ c.count }}</b> <small>{{ c.pct }} %</small></li> }
-      </ul>
-    } @else { <p class="empty">Sin intentos de autenticación en el periodo.</p> }
+  <article class="tip jan-card" aria-labelledby="t-help">
+    <span class="ico"><ph-icon name="ayuda" [size]="20" /></span>
+    <div>
+      <h2 id="t-help">¿Te perdiste?</h2>
+      <p>El Centro de ayuda tiene guías paso a paso, preguntas frecuentes y el glosario de JAN.</p>
+      <a class="lnk" routerLink="/ayuda">Abrir el Centro de ayuda <ph-icon name="arrow" [size]="14" /></a>
+    </div>
   </article>
 </section>
 
-<!-- Agentes -->
-<h2 class="sec">Agentes</h2>
-<section class="agents">
-  @for (a of agents(); track a.agentId) {
-    <a class="agent jan-card" [routerLink]="['/agentes', a.code, 'ficha']" [attr.aria-label]="'Ver ficha de ' + a.name">
-      <span class="ini">{{ a.name.charAt(0) }}</span>
-      <span class="who"><b>{{ a.name }}</b> <span class="idref">{{ a.ref }}</span>
-        <small>
-          @switch (a.status) {
-            @case ('OK') { {{ conversationsOf(a) | number }} conversaciones en 30 días }
-            @case ('ERROR') { No se pudo leer su fuente de datos }
-            @default { Sin fuente de conversaciones conectada }
-          }
-        </small>
-      </span>
-      <span class="tag" [class]="a.status === 'OK' ? 'tag tone-green' : a.status === 'ERROR' ? 'tag tone-red' : 'tag dim'">
-        {{ a.status === 'OK' ? 'Datos en vivo' : a.status === 'ERROR' ? 'Error' : 'Sin datos' }}
-      </span>
-    </a>
-  } @empty {
-    @if (!loading()) { <p class="empty">No hay agentes registrados.</p> }
-  }
-</section>
-
-<p class="foot">
-  En el portal: <b>{{ portal().agents }}</b> agentes ({{ portal().activeAgents }} activos) ·
-  <b>{{ portal().skills }}</b> habilidades activas · <b>{{ portal().companies }}</b> empresas activas.
-</p>
+<p class="firma">JAN · Central de agentes · Una plataforma de Pharitech</p>

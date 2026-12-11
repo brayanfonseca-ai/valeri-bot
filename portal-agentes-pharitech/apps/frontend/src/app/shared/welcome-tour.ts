@@ -5,7 +5,7 @@ import { Icon } from './icon';
 interface Step { title: string; text: string; }
 
 const STEPS: Step[] = [
-  { title: 'Bienvenido al portal', text: 'Aquí decides qué empresa puede usar qué agente de IA, y qué persona puede usar qué habilidad. Todo queda registrado.' },
+  { title: 'Bienvenido a JAN', text: 'JAN es la Central de agentes de Pharitech: aquí decides qué empresa puede usar qué agente de IA, y qué persona puede usar qué habilidad. Todo queda registrado.' },
   { title: '1. Empresas', text: 'Cada empresa del grupo habilita o no un agente. Eso es el límite máximo: ninguna política de persona puede superarlo.' },
   { title: '2. Agentes y habilidades', text: 'Cada agente (Paula, Valeri) tiene habilidades propias. Una habilidad nueva nace en Borrador: nadie la ve hasta que la activas y la habilitas.' },
   { title: '3. Políticas de acceso', text: 'Aquí das (ALLOW) o niegas (DENY) el uso de un agente a una empresa completa o a una persona. Si hay conflicto, siempre gana el DENY.' },
@@ -72,6 +72,12 @@ export class WelcomeTour implements OnInit {
 
   ngOnInit() {
     if (!this.onboarding.hasSeen('welcome')) this.visible.set(true);
+  }
+
+  /** Vuelve a mostrar el recorrido desde el primer paso (botón "Recorrido guiado" de Inicio). */
+  open() {
+    this.i.set(0);
+    this.visible.set(true);
   }
 
   protected next() {
