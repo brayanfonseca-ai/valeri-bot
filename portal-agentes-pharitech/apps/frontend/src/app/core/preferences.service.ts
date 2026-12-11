@@ -54,6 +54,7 @@ export class PreferencesService {
     effect(() => {
       const root = document.documentElement;
       root.setAttribute('data-theme', this.effectiveTheme());
+      root.setAttribute('data-jan-theme', this.effectiveTheme()); // tokens del kit de marca JAN
       root.classList.toggle('reduce-motion', this.prefs().ui.reduceMotion);
     });
 

@@ -10,9 +10,9 @@
 .ag small { font-size: 11px; color: var(--muted); }
 .ag.on { border-color: var(--accent-text); box-shadow: inset 0 -2px 0 var(--accent); }
 .ini { width: 34px; height: 34px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; }
-.hue-a { background: linear-gradient(135deg, #062a54, #1d5fa8); }
-.hue-b { background: linear-gradient(135deg, #062a54, #8a6420); }
-.hue-c { background: linear-gradient(135deg, #062a54, #2f6d5a); }
+.hue-a { background: linear-gradient(135deg, #0C2545, #1d5fa8); }
+.hue-b { background: linear-gradient(135deg, #0C2545, #8a6420); }
+.hue-c { background: linear-gradient(135deg, #0C2545, #2f6d5a); }
 
 .strip { display: grid; grid-template-columns: repeat(4, 110px) 1fr; gap: 10px; margin-bottom: 16px; }
 .strip > div { padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
@@ -70,7 +70,7 @@ dd.mono { font-size: 11px; color: var(--text-2); word-break: break-word; }
 .mc { padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; justify-content: center; }
 .mc small { font-size: 10.5px; color: var(--muted); }
 .center { align-items: center; text-align: center; }
-input[type='checkbox'] { width: 18px; height: 18px; accent-color: #f2b544; cursor: pointer; }
+input[type='checkbox'] { width: 18px; height: 18px; accent-color: #EFB54D; cursor: pointer; }
 input[type='checkbox']:disabled { cursor: not-allowed; opacity: .55; }
 .na { color: var(--muted); }
 .scope { height: 30px; max-width: 100%; border-radius: 6px; font-size: 12px; background: var(--bg-0); border: 1px solid var(--line-strong); color: var(--muted); }

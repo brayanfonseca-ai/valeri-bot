@@ -1,30 +1,48 @@
-/* Identidad PhariTech · Consola de gobierno
-   Azul marino de marca (fondo del faro) + dorado "luz del faro" como acento.
+/* Identidad JAN · Central de agentes (una plataforma de Pharitech)
+   Tokens del kit de marca JAN v1: azul #0C2545 + dorado #EFB54D, tipografia Inter.
    Dos temas: oscuro (por defecto) y claro. Se elige en Preferencias o con el boton de la barra superior;
-   ThemeService pone data-theme="dark|light" en <html>. */
+   PreferencesService pone data-theme y data-jan-theme="dark|light" en <html>. */
+@font-face { font-family: Inter; src: url('/jan/fonts/Inter-400.woff') format('woff'); font-style: normal; font-weight: 400; font-display: swap; }
+@font-face { font-family: Inter; src: url('/jan/fonts/Inter-700.woff') format('woff'); font-style: normal; font-weight: 700; font-display: swap; }
+
+:root {
+  /* Tokens JAN (fijos en ambos temas) */
+  --jan-brand-navy: #0C2545;
+  --jan-brand-gold: #EFB54D;
+  --jan-on-gold: #19263A;
+  --jan-gold-hover: #F8C672;
+  --jan-nav-text: #F1F5FC;
+  --jan-nav-muted: #B8C9DB;
+  --jan-nav-selected: #234266;
+  --jan-font: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --jan-radius-sm: 8px;
+  --jan-radius-md: 12px;
+}
+
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --navy: #062a54;          /* azul de marca (fondo del isotipo y barra lateral, en ambos temas) */
-  --bg-0: #041124;
-  --bg-1: #061a35;
-  --bg-2: #0a2346;
-  --panel: #08203f;
-  --panel-solid: #08203f;
-  --line: rgba(160, 190, 235, 0.13);
-  --line-strong: rgba(160, 190, 235, 0.26);
-  --text: #edf2fa;
-  --text-2: #cbd5e1;
-  --muted: #8ea2c2;
+  --navy: #0C2545;          /* azul JAN (barra lateral, en ambos temas) */
+  --bg-0: #101B2A;
+  --bg-1: #172639;
+  --bg-2: #21354D;
+  --panel: #172639;
+  --panel-solid: #172639;
+  --line: rgba(180, 196, 216, 0.16);
+  --line-strong: rgba(180, 196, 216, 0.30);
+  --text: #F0F5FD;
+  --text-2: #D3DEEC;
+  --muted: #B4C4D8;
   --shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  --focus: #91C4FF;
 
-  --accent: #f2b544;        /* luz del faro (fondos de botones) */
-  --accent-text: #f2b544;   /* acento usado como color de texto/enlace */
-  --accent-rgb: 242, 181, 68;
-  --accent-strong: #d99a26;
-  --amber: #f2b544;
-  --amber-rgb: 242, 181, 68;
-  --sky: #7cc4ff;
+  --accent: #EFB54D;        /* dorado JAN (fondos de botones) */
+  --accent-text: #EFB54D;   /* acento usado como color de texto/enlace */
+  --accent-rgb: 239, 181, 77;
+  --accent-strong: #D99A2B;
+  --amber: #EFB54D;
+  --amber-rgb: 239, 181, 77;
+  --sky: #A5CDFF;
 
   --ok-text: #86efac;
   --bad-text: #fca5a5;
@@ -36,7 +54,7 @@
   --violet: var(--accent);
   --blue: var(--sky);
   --cyan: var(--sky);
-  --grad: linear-gradient(90deg, #d99a26, #f2b544);
+  --grad: linear-gradient(90deg, #D99A2B, #EFB54D);
 
   --ok: #22c55e;
   --warn: #f5a524;
@@ -46,22 +64,23 @@
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg-0: #eef2f8;
-  --bg-1: #ffffff;
-  --bg-2: #e8eef7;
-  --panel: #ffffff;
-  --panel-solid: #ffffff;
-  --line: rgba(15, 40, 80, 0.10);
-  --line-strong: rgba(15, 40, 80, 0.20);
-  --text: #0d1b33;
-  --text-2: #33435f;
-  --muted: #5b6b86;
-  --shadow: 0 18px 44px rgba(15, 40, 80, 0.14);
+  --bg-0: #F3F6FA;
+  --bg-1: #FFFFFF;
+  --bg-2: #EAF0F7;
+  --panel: #FFFFFF;
+  --panel-solid: #FFFFFF;
+  --line: #D7E1ED;
+  --line-strong: #B5C4D6;
+  --text: #14263D;
+  --text-2: #33475F;
+  --muted: #4C6078;
+  --shadow: 0 18px 44px rgba(12, 37, 69, 0.12);
+  --focus: #2367BB;
 
-  --accent: #f2b544;
-  --accent-text: #9a6200;   /* dorado oscurecido: legible sobre blanco */
-  --amber: #9a6200;         /* solo se usa como color de texto/borde */
-  --sky: #1d5fa8;
+  --accent: #EFB54D;
+  --accent-text: #8A5A00;   /* dorado oscurecido: legible sobre blanco */
+  --amber: #8A5A00;         /* solo se usa como color de texto/borde */
+  --sky: #175298;           /* enlace JAN */
 
   --ok-text: #157a3c;
   --bad-text: #b42323;
@@ -75,7 +94,7 @@
   --bad: #dc2626;
 }
 
-:root { font-family: 'Segoe UI', 'Segoe UI Variable', system-ui, -apple-system, sans-serif; }
+:root { font-family: var(--jan-font); }
 
 * { box-sizing: border-box; }
 
@@ -92,7 +111,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 input, select { font: inherit; color: inherit; }
 a { color: inherit; text-decoration: none; }
 
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
 
 .mono { font-family: 'Cascadia Mono', 'Cascadia Code', Consolas, monospace; }
 
@@ -101,11 +120,11 @@ a { color: inherit; text-decoration: none; }
   border-radius: 6px;
   padding: 10px 18px;
   font-weight: 600;
-  color: #1d1300;
+  color: var(--jan-on-gold);
   background: var(--accent);
   transition: background 0.15s;
 }
-.btn-grad:hover { background: #ffc85c; }
+.btn-grad:hover { background: var(--jan-gold-hover); }
 .btn-grad:disabled { opacity: 0.5; cursor: not-allowed; }
 
 @media (prefers-reduced-motion: reduce) {

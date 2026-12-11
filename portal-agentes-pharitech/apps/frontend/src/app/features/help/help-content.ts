@@ -82,7 +82,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
     <div class="help" [class.compact]="compact()">
       @if (!compact()) {
         <h1 class="page-title">Centro de ayuda</h1>
-        <p class="page-sub">Cómo usar el portal de gobierno de agentes, preguntas frecuentes y glosario.</p>
+        <p class="page-sub">Cómo usar JAN · Central de agentes, preguntas frecuentes y glosario.</p>
       }
 
       <label class="search">
@@ -143,7 +143,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 
       <section class="support">
         <h2>Soporte</h2>
-        <p>Equipo de plataforma PhariTech · <span class="mono">soporte.portal&#64;pharitech.co</span>.</p>
+        <p>Equipo de plataforma JAN (Pharitech) · <span class="mono">soporte.portal&#64;pharitech.co</span>.</p>
         <p class="muted">Al reportar un problema incluye el ID del registro (por ejemplo AUD-0012) para ubicarlo rápido.</p>
       </section>
     </div>
@@ -156,7 +156,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
     .search input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); }
     .quick { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
     .quick li { display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-    .quick .n { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: #1d1300; background: var(--accent); }
+    .quick .n { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: #19263A; background: var(--accent); }
     .quick b { font-size: 13.5px; }
     .quick p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); }
     .guides { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }

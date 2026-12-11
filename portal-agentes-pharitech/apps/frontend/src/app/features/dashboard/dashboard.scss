@@ -10,7 +10,7 @@ h1 { margin: 0 0 18px; font-size: 26px; }
 .sim h2 { margin: 0 0 6px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .sim p { margin: 0; color: var(--muted); font-size: 13px; }
 .sim p a { color: var(--accent-text); text-decoration: underline; }
-.hue-c .cover { background: linear-gradient(135deg, #062a54 40%, #2f6d5a); }
+.hue-c .cover { background: linear-gradient(135deg, #0C2545 40%, #2f6d5a); }
 .badge {
   align-self: flex-start; font-size: 11px; padding: 6px 12px; border-radius: 8px;
   color: var(--amber); background: rgba(var(--amber-rgb), 0.1); border: 1px solid rgba(var(--amber-rgb), 0.35); white-space: nowrap;
@@ -59,8 +59,8 @@ h1 { margin: 0 0 18px; font-size: 26px; }
 .agent.locked { opacity: .7; border-style: dashed; }
 .agent.locked .cover { filter: grayscale(.85); }
 .open.lock, .agent:hover .open.lock { color: var(--bad-text); }
-.hue-a .cover { background: linear-gradient(135deg, #062a54 40%, #1d5fa8); }
-.hue-b .cover { background: linear-gradient(135deg, #062a54 40%, #8a6420); }
+.hue-a .cover { background: linear-gradient(135deg, #0C2545 40%, #1d5fa8); }
+.hue-b .cover { background: linear-gradient(135deg, #0C2545 40%, #8a6420); }
 .body { padding: 14px 16px 16px; }
 .body h4 { margin: 0; font-size: 15px; }
 .body p { margin: 4px 0 12px; font-size: 12px; color: var(--muted); }

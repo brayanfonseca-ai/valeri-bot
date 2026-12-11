@@ -11,7 +11,7 @@ export const ULTIMA_CONSOLA = 'ph-ultima-consola';
 
 /** Paleta por agente (estable por código) para la tarjeta y la inicial. */
 const PALETA = [
-  ['#f5b324', '#1d1300'], ['#3b82f6', '#fff'], ['#22c55e', '#052e16'], ['#a78bfa', '#1e1040'],
+  ['#f5b324', '#19263A'], ['#3b82f6', '#fff'], ['#22c55e', '#052e16'], ['#a78bfa', '#1e1040'],
   ['#22d3ee', '#042f2e'], ['#f472b6', '#3b0a24'], ['#fb923c', '#2a1003'], ['#94a3b8', '#0f172a'],
 ];
 

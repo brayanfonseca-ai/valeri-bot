@@ -32,15 +32,43 @@ const PATHS: Record<string, string> = {
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
 };
 
+/** Iconografía oficial JAN (sprite public/jan/iconos/jan-iconos.svg, símbolos "jan-<nombre>"). */
+const JAN_SPRITE = 'jan/iconos/jan-iconos.svg';
+const JAN_NAMES = new Set([
+  'inicio', 'agentes', 'catalogo', 'conversaciones', 'empresas', 'archivo', 'usuarios', 'roles', 'politicas',
+  'auditoria', 'habilidades', 'conexiones', 'simular', 'verificado', 'buscar', 'filtros', 'agregar', 'mas',
+  'cerrar', 'editar', 'eliminar', 'actualizar', 'notificaciones', 'ayuda', 'ajustes', 'tema', 'salir',
+  'documento', 'panel', 'flecha-derecha', 'chevron', 'alerta', 'error', 'descargar',
+]);
+/** Nombres usados en el portal -> ícono JAN equivalente. Los que no están aquí conservan su trazo propio. */
+const TO_JAN: Record<string, string> = {
+  home: 'inicio', bot: 'agentes', grid: 'catalogo', chat: 'conversaciones', building: 'empresas',
+  archive: 'archivo', users: 'usuarios', shield: 'roles', scale: 'politicas', list: 'auditoria',
+  bolt: 'habilidades', search: 'buscar', bell: 'notificaciones', help: 'ayuda', gear: 'ajustes',
+  logout: 'salir', close: 'cerrar', plus: 'agregar', arrow: 'flecha-derecha',
+  check: 'verificado', book: 'documento', spark: 'simular',
+  // sun / moon / monitor se conservan: distinguen claro, oscuro y sistema.
+};
+
 @Component({
   selector: 'ph-icon',
-  template: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-      stroke-linecap="round" stroke-linejoin="round" [attr.width]="size()" [attr.height]="size()"
-      aria-hidden="true"><path [attr.d]="path()" /></svg>`,
+  template: `@if (jan(); as j) {
+      <svg viewBox="0 0 24 24" [attr.width]="size()" [attr.height]="size()" aria-hidden="true" focusable="false">
+        <use [attr.href]="sprite + '#jan-' + j" /></svg>
+    } @else {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+        stroke-linecap="round" stroke-linejoin="round" [attr.width]="size()" [attr.height]="size()"
+        aria-hidden="true" focusable="false"><path [attr.d]="path()" /></svg>
+    }`,
   styles: ':host { display: inline-flex; line-height: 0; }',
 })
 export class Icon {
   readonly name = input.required<string>();
   readonly size = input(18);
+  protected readonly sprite = JAN_SPRITE;
+  protected readonly jan = computed(() => {
+    const n = this.name();
+    return JAN_NAMES.has(n) ? n : (TO_JAN[n] ?? null);
+  });
   protected readonly path = computed(() => PATHS[this.name()] ?? '');
 }

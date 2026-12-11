@@ -43,7 +43,7 @@
   color: #fff; background: rgba(255,255,255,.1); border-color: rgba(var(--accent-rgb), .55);
   box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .12), 0 0 14px -4px rgba(var(--accent-rgb), .8);
 }
-.agent-tabs a.on .ini { background: var(--accent); color: #1d1300; border-color: transparent; }
+.agent-tabs a.on .ini { background: var(--accent); color: #19263A; border-color: transparent; }
 .ini {
   width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; color: #fff;
   background: linear-gradient(135deg, #0b3d7a, #2563eb); border: 1px solid rgba(255,255,255,.22);
@@ -74,7 +74,7 @@
 }
 .tabs button small { margin-left: 4px; font-size: 10px; opacity: .7; font-family: ui-monospace, monospace; }
 .tabs button:hover { background: rgba(255,255,255,.08); color: #fff; }
-.tabs button.on { background: var(--accent); color: #1d1300; font-weight: 600; box-shadow: 0 0 12px -3px rgba(var(--accent-rgb), .9); }
+.tabs button.on { background: var(--accent); color: #19263A; font-weight: 600; box-shadow: 0 0 12px -3px rgba(var(--accent-rgb), .9); }
 .tabs .mode {
   flex: none; height: 28px; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: 11.5px;
   background: rgba(255,255,255,.08); color: #e2e8f0; border: 1px solid rgba(255,255,255,.14);

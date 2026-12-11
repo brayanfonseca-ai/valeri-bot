@@ -78,7 +78,7 @@ export class ValeriMock {
     const r = this.r();
     const bot = Math.round(58 + r() * 10), va = Math.round(20 + r() * 8);
     const parts = [
-      { label: 'Bot (flujo guiado)', pct: bot, color: '#f2b544' },
+      { label: 'Bot (flujo guiado)', pct: bot, color: '#EFB54D' },
       { label: 'Asistente IA', pct: va, color: '#7cc4ff' },
       { label: 'Persona de RR. HH.', pct: 100 - bot - va, color: '#a78bfa' },
     ];
@@ -94,7 +94,7 @@ export class ValeriMock {
   protected readonly reasons = computed(() => {
     const r = this.r();
     const raw = [
-      { label: 'Comprobante de pago', v: 40 + r() * 8, color: '#f2b544' },
+      { label: 'Comprobante de pago', v: 40 + r() * 8, color: '#EFB54D' },
       { label: 'Vacaciones', v: 18 + r() * 6, color: '#7cc4ff' },
       { label: 'Certificado laboral', v: 14 + r() * 4, color: 'var(--ok-text)' },
       { label: 'Novedades viales', v: 8 + r() * 5, color: '#a78bfa' },
