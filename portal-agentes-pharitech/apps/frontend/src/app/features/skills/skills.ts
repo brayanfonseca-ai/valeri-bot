@@ -106,11 +106,15 @@ export class Skills {
     this.busy.set(false);
     this.msg.set(r.ok ? { ok: true, text: `Habilidad «${s.name}» archivada.` } : { ok: false, text: r.reason });
   }
-  protected toggleCompany(s: Skill, company: string) {
-    this.done(this.store.toggleSkillCompany(this.agent().code, s.code, company));
+  protected async toggleCompany(s: Skill, company: string) {
+    this.busy.set(true);
+    this.done(await this.store.toggleSkillCompany(this.agent().code, s.code, company));
+    this.busy.set(false);
   }
-  protected setGrant(s: Skill, role: string, scope: string) {
-    this.done(this.store.setSkillGrant(this.agent().code, s.code, role, scope as DataScope | ''));
+  protected async setGrant(s: Skill, role: string, scope: string) {
+    this.busy.set(true);
+    this.done(await this.store.setSkillGrant(this.agent().code, s.code, role, scope as DataScope | ''));
+    this.busy.set(false);
   }
   protected remove(s: Skill) {
     if (!confirm(`¿Eliminar definitivamente la habilidad «${s.name}»? Esta acción no se puede deshacer.`)) return;
@@ -128,8 +132,8 @@ export class Skills {
       return next;
     });
   }
-  protected create() {
-    const r = this.store.addSkill(this.agent().code, this.f());
+  protected async create() {
+    const r = await this.store.addSkill(this.agent().code, this.f());
     if (r.ok) {
       this.msg.set({ ok: true, text: `«${this.f().name}» quedó en BORRADOR, sin empresas ni roles. Habilítala abajo cuando esté lista.` });
       this.f.set({ name: '', code: '', type: 'Consulta', risk: 'Bajo', toolRef: '', description: '', requirements: '' });

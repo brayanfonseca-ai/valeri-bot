@@ -61,7 +61,7 @@ import { GovernanceStore } from '../config/governance.store';
                 <a [routerLink]="['/agentes', a.code]">{{ a.name }}</a>
                 <small>{{ on ? skillsOn(a.code, c.code) + ' habilidades' : '' }}</small>
                 @if (canEnable()) {
-                  <button type="button" class="sw" [class.on]="on" (click)="store.toggleAgentCompany(a.code, c.code)" [disabled]="c.status !== 'Activa' && !on"
+                  <button type="button" class="sw" [class.on]="on" (click)="run(store.toggleAgentCompany(a.code, c.code))" [disabled]="busy() || (c.status !== 'Activa' && !on)"
                     [attr.aria-label]="(on ? 'Retirar ' : 'Habilitar ') + a.name + ' en ' + c.name">
                     <i></i>{{ on ? 'Habilitado' : 'No habilitado' }}
                   </button>
@@ -76,9 +76,9 @@ import { GovernanceStore } from '../config/governance.store';
             <footer>
               @if (canCreate()) {
                 @if (c.status === 'Activa') {
-                  <button class="btn-ghost" type="button" (click)="store.setCompanyStatus(c.code, 'Suspendida')">Suspender empresa</button>
+                  <button class="btn-ghost" type="button" [disabled]="busy()" (click)="run(store.setCompanyStatus(c.code, 'Suspendida'), 'Empresa ' + c.name + ' suspendida.')">Suspender empresa</button>
                 } @else {
-                  <button class="btn-ghost" type="button" (click)="store.setCompanyStatus(c.code, 'Activa')">Reactivar</button>
+                  <button class="btn-ghost" type="button" [disabled]="busy()" (click)="run(store.setCompanyStatus(c.code, 'Activa'), 'Empresa ' + c.name + ' reactivada.')">Reactivar</button>
                 }
               }
               @if (canDelete()) {
@@ -158,10 +158,19 @@ export class Companies {
   protected readonly canDelete = computed(() => this.auth.can('companies.delete'));
   protected readonly delMsg = signal<{ ok: boolean; text: string } | null>(null);
 
-  protected remove(code: string, name: string) {
+  protected readonly busy = signal(false);
+
+  /** Toda acción va a la base; se muestra el error del servidor si lo hay. */
+  protected async run(op: Promise<{ ok: true } | { ok: false; reason: string }>, okText?: string) {
+    this.busy.set(true);
+    const r = await op;
+    this.busy.set(false);
+    this.delMsg.set(r.ok ? (okText ? { ok: true, text: okText } : null) : { ok: false, text: r.reason });
+  }
+
+  protected async remove(code: string, name: string) {
     if (!confirm(`¿Eliminar definitivamente la empresa «${name}»? Esta acción no se puede deshacer.`)) return;
-    const r = this.store.deleteCompany(code);
-    this.delMsg.set(r.ok ? { ok: true, text: `Empresa «${name}» eliminada.` } : { ok: false, text: r.reason });
+    await this.run(this.store.deleteCompany(code), `Empresa «${name}» eliminada.`);
   }
 
   protected agentsOn(code: string) {
@@ -187,8 +196,10 @@ export class Companies {
     if (!this.fCode() || this.fCode() === auto) this.fCode.set(v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
     this.fName.set(v);
   }
-  protected create() {
-    const r = this.store.addCompany({ name: this.fName(), code: this.fCode(), externalId: this.fExt(), source: this.fSource() });
+  protected async create() {
+    this.busy.set(true);
+    const r = await this.store.addCompany({ name: this.fName(), code: this.fCode(), externalId: this.fExt(), source: this.fSource() });
+    this.busy.set(false);
     if (!r.ok) return this.msg.set({ ok: false, text: r.reason });
     this.msg.set({ ok: true, text: `Empresa «${this.fName()}» creada. Habilita sus agentes en la tarjeta.` });
     this.fName.set(''); this.fCode.set(''); this.fExt.set(''); this.fSource.set('');

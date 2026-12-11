@@ -68,9 +68,9 @@ export class AgentsList {
     this.f.update((x) => ({ ...x, [list]: x[list].includes(value) ? x[list].filter((v) => v !== value) : [...x[list], value] }));
   }
 
-  protected create() {
+  protected async create() {
     const v = this.f();
-    const r = this.store.addAgent(v);
+    const r = await this.store.addAgent(v);
     if (!r.ok) return this.msg.set({ ok: false, text: r.reason });
     this.msg.set({ ok: true, text: `«${v.name}» registrado. Nadie lo ve hasta que crees una política de acceso y sus habilidades.` });
     this.f.set(this.blank());

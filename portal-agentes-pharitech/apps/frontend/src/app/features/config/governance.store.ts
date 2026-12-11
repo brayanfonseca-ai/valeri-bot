@@ -131,6 +131,17 @@ interface ApiAgent {
   companies: { companyId: string; status: string }[];
   skills: { id: string; ref: string; code: string; name: string; type: string; riskLevel: string; status: string; toolRef: string | null }[];
 }
+/** Habilidad con sus vínculos (empresas donde está habilitada y roles que la tienen). */
+interface ApiSkillLinks {
+  id: string;
+  companyAgentSkill: { companyId: string; enabled: boolean; company?: { code: string } }[];
+  roleSkills: { roleId: string; dataScope: DataScope; role?: { code: string } }[];
+}
+const KIND_API: Record<string, string> = { 'Agente IA': 'AI_AGENT', 'Bot': 'BOT', 'Automatización': 'AUTOMATION', 'Multiagente': 'MULTI_AGENT' };
+const KIND_ES: Record<string, AgentInfo['kind']> = { AI_AGENT: 'Agente IA', BOT: 'Bot', AUTOMATION: 'Automatización', MULTI_AGENT: 'Multiagente' };
+const MODE_API: Record<string, string> = { 'Autónoma': 'AUTONOMOUS', 'Asistida': 'ASSISTED', 'Híbrida': 'HYBRID' };
+const MODE_ES: Record<string, AgentInfo['mode']> = { AUTONOMOUS: 'Autónoma', ASSISTED: 'Asistida', HYBRID: 'Híbrida' };
+const RISK_API: Record<string, string> = { 'Bajo': 'LOW', 'Medio': 'MEDIUM', 'Alto': 'HIGH' };
 interface ApiRole { id: string; ref: string; code: string; name: string; roleType: string; status: string; permissions: { permissionId: string; permission?: { code: string } }[]; _count: { users: number }; }
 interface ApiUser {
   id: string; ref: string; displayName: string; email: string | null; status: string;
@@ -174,8 +185,8 @@ export class GovernanceStore {
   /**
    * Carga empresas, agentes, roles y usuarios reales desde la API (Postgres) y reemplaza
    * el catalogo de demostracion en memoria. Se llama una vez al iniciar sesion.
-   * Las mutaciones (crear/editar/eliminar) siguen pendientes de conectar: por ahora
-   * actualizan solo estos mismos signals en el navegador, no la base de datos.
+   * Todas las mutaciones (empresas, agentes, habilidades, roles, usuarios, políticas) se guardan
+   * en la base por la API y luego se recarga desde ahí: la pantalla nunca queda distinta a Postgres.
    */
   async loadFromApi() {
     try {
@@ -187,22 +198,14 @@ export class GovernanceStore {
         this.api.get<{ data: ApiPolicy[] }>('/admin/access-policies'),
       ]);
 
-      COMPANIES.set(companies.data.map((c) => ({
-        id: c.id, ref: c.ref, code: c.code, name: c.name, externalId: c.externalId, source: c.source,
-        status: ENTITY_STATUS_ES[c.status] ?? 'Activa',
-      })));
-
-      this.companyIds = companies.data;
-      AGENTS.set(agents.data.map((a) => this.mapAgent(a)));
+      this.setCompanies(companies.data);
+      this.rolesById = new Map(roles.data.map((r) => [r.id, r.code]));
+      await this.reloadAgents(agents.data);
 
       this.roles.set(roles.data.map((r) => this.mapRole(r)));
       await this.loadPermissionIds();
 
-      this.users.set(users.data.map((u) => ({
-        id: u.id, ref: u.ref, name: u.displayName, email: u.email ?? '',
-        role: u.portalRole?.code ?? '', company: u.homeCompany?.code ?? '',
-        status: STATUS_ES[u.status] ?? 'Pendiente', lastAccess: '—',
-      })));
+      this.users.set(users.data.map((u) => this.mapUser(u)));
 
       this.policies.set(policies.data.map((p) => this.mapPolicy(p)));
 
@@ -217,30 +220,168 @@ export class GovernanceStore {
 
   /** Empresas de la API (id -> code) para traducir las habilitaciones de cada agente. */
   private companyIds: ApiCompany[] = [];
+  /** Roles de la API (id -> code) para traducir las concesiones de habilidades. */
+  private rolesById = new Map<string, string>();
 
-  private mapAgent(a: ApiAgent): AgentInfo {
+  private setCompanies(list: ApiCompany[]) {
+    this.companyIds = list;
+    COMPANIES.set(list.map((c) => ({
+      id: c.id, ref: c.ref, code: c.code, name: c.name, externalId: c.externalId, source: c.source,
+      status: ENTITY_STATUS_ES[c.status] ?? 'Activa',
+    })));
+  }
+
+  private companyCode(id: string) {
+    return this.companyIds.find((co) => co.id === id)?.code ?? '';
+  }
+
+  private mapAgent(a: ApiAgent, links: Map<string, ApiSkillLinks>): AgentInfo {
+    const kind = KIND_ES[a.type] ?? 'Agente IA';
+    const mode = MODE_ES[a.mode] ?? 'Asistida';
     return {
       id: a.id, ref: a.ref, code: a.code, name: a.name, tagline: a.description ?? '',
-      kind: 'Agente IA', mode: 'Asistida', type: a.type, channel: 'WhatsApp', channels: ['WhatsApp'],
+      kind, mode, type: `${kind} · ${mode === 'Autónoma' ? 'Autónomo' : mode === 'Asistida' ? 'Asistido' : 'Híbrido'}`,
+      channel: 'WhatsApp', channels: ['WhatsApp'],
       technology: '', environment: 'Producción',
       status: a.status === 'ACTIVE' ? 'Activo' : 'Suspendido',
       ownerCompany: '', functionalOwner: '', technicalOwner: '',
-      companies: a.companies.map((c) => this.companyIds.find((co) => co.id === c.companyId)?.code ?? '').filter(Boolean),
-      skills: a.skills.map((s) => ({
-        id: s.id, ref: s.ref, code: s.code, name: s.name,
-        description: '', type: s.type as Skill['type'],
-        risk: s.riskLevel === 'HIGH' ? 'Alto' : s.riskLevel === 'MEDIUM' ? 'Medio' : 'Bajo',
-        status: SKILL_STATUS_ES[s.status] ?? 'Inactiva',
-        toolRef: s.toolRef ?? '', requirements: '', companies: [], grants: [],
-      })),
+      companies: a.companies.map((c) => this.companyCode(c.companyId)).filter(Boolean),
+      skills: a.skills.map((s) => {
+        const l = links.get(s.id);
+        return {
+          id: s.id, ref: s.ref, code: s.code, name: s.name,
+          description: '', type: s.type as Skill['type'],
+          risk: s.riskLevel === 'HIGH' ? 'Alto' : s.riskLevel === 'MEDIUM' ? 'Medio' : 'Bajo',
+          status: SKILL_STATUS_ES[s.status] ?? 'Inactiva',
+          toolRef: s.toolRef ?? '', requirements: '',
+          companies: (l?.companyAgentSkill ?? []).filter((c) => c.enabled).map((c) => c.company?.code ?? this.companyCode(c.companyId)).filter(Boolean),
+          grants: (l?.roleSkills ?? []).map((g) => ({ role: g.role?.code ?? this.rolesById.get(g.roleId) ?? '', scope: g.dataScope })).filter((g) => g.role),
+        };
+      }),
       hue: 'b', simulation: a.code === 'paula' || a.code === 'valeri',
     };
   }
 
-  /** Recarga agentes y habilidades desde Postgres (tras cualquier cambio). */
-  async reloadAgents() {
-    const { data } = await this.api.get<{ data: ApiAgent[] }>('/admin/agents');
-    AGENTS.set(data.map((a) => this.mapAgent(a)));
+  /** Recarga agentes y habilidades (con sus empresas y roles) desde Postgres (tras cualquier cambio). */
+  async reloadAgents(prefetched?: ApiAgent[]) {
+    const [agents, skills] = await Promise.all([
+      prefetched ? Promise.resolve({ data: prefetched }) : this.api.get<{ data: ApiAgent[] }>('/admin/agents'),
+      this.api.get<{ data: ApiSkillLinks[] }>('/admin/skills'),
+    ]);
+    const links = new Map(skills.data.map((s) => [s.id, s]));
+    AGENTS.set(agents.data.map((a) => this.mapAgent(a, links)));
+  }
+
+  /** Recarga empresas, agentes y usuarios (una empresa cambia los tres). */
+  private async reloadCatalog() {
+    const [companies, users] = await Promise.all([
+      this.api.get<{ data: ApiCompany[] }>('/admin/companies'),
+      this.api.get<{ data: ApiUser[] }>('/admin/users'),
+    ]);
+    this.setCompanies(companies.data);
+    this.users.set(users.data.map((u) => this.mapUser(u)));
+    await this.reloadAgents();
+  }
+
+  private async catalogOp(op: () => Promise<unknown>, logAction: string, target: string, ref?: string): Promise<Result> {
+    if (!this.fromApi()) return { ok: false, reason: 'Sin conexión con el servidor: el cambio no se puede guardar en este momento.' };
+    try {
+      await op();
+      await this.reloadCatalog();
+      this.log(logAction, target, ref);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, reason: this.apiError(err) };
+    }
+  }
+
+  // ---------------- Empresas contra la API ----------------
+
+  /** Crea la empresa EN LA BASE. Nace sin agentes habilitados. */
+  addCompany(input: { name: string; code: string; externalId: string; source: string }): Promise<Result> {
+    const name = input.name.trim();
+    const code = input.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
+    if (!name || !code) return Promise.resolve({ ok: false, reason: 'Nombre y código son obligatorios.' });
+    return this.catalogOp(
+      () => this.api.post('/admin/companies', { name, code, externalId: input.externalId.trim() || undefined, source: input.source.trim() || undefined }),
+      'Creó empresa', `${name} (${code}) · sin agentes habilitados`,
+    );
+  }
+
+  setCompanyStatus(code: string, status: Company['status']): Promise<Result> {
+    const c = companyByCode(code);
+    if (!c) return Promise.resolve({ ok: false, reason: 'Empresa no encontrada.' });
+    return this.catalogOp(() => this.api.patch(`/admin/companies/${c.id}`, { status: status === 'Activa' ? 'ACTIVE' : 'SUSPENDED' }),
+      status === 'Activa' ? 'Reactivó empresa' : 'Suspendió empresa', c.name, c.ref);
+  }
+
+  /** Elimina la empresa en la base (el servidor exige que no tenga usuarios, agentes ni políticas). */
+  deleteCompany(code: string): Promise<Result> {
+    const c = companyByCode(code);
+    if (!c) return Promise.resolve({ ok: false, reason: 'Empresa no encontrada.' });
+    return this.catalogOp(() => this.api.delete(`/admin/companies/${c.id}`), 'Eliminó empresa', `${c.name} (${c.code})`, c.ref);
+  }
+
+  /** Habilita o retira un agente en una empresa EN LA BASE (al retirarlo se quitan sus habilidades ahí). */
+  toggleAgentCompany(agentCode: string, companyCode: string): Promise<Result> {
+    const a = agentByCode(agentCode);
+    const c = companyByCode(companyCode);
+    if (!a || !c) return Promise.resolve({ ok: false, reason: 'Agente o empresa no encontrados.' });
+    const on = a.companies.includes(companyCode);
+    return this.agentOp(() => this.api.patch(`/admin/agents/${a.id}/companies/${c.id}`, { enabled: !on }),
+      on ? 'Retiró agente de empresa' : 'Habilitó agente en empresa', `${a.name} (${a.ref}) · ${c.name}`, c.ref);
+  }
+
+  // ---------------- Agentes y habilidades (alta y vínculos) contra la API ----------------
+
+  /** Registra un agente EN LA BASE y lo habilita en las empresas elegidas. */
+  async addAgent(input: { name: string; code: string; tagline: string; kind: AgentInfo['kind']; mode: AgentInfo['mode']; companies: string[] }): Promise<Result> {
+    const code = slug(input.code || input.name);
+    if (!input.name.trim() || !code) return { ok: false, reason: 'El nombre es obligatorio.' };
+    return this.agentOp(async () => {
+      const { data } = await this.api.post<{ data: { id: string } }>('/admin/agents', {
+        name: input.name.trim(), code, description: input.tagline.trim() || undefined,
+        type: KIND_API[input.kind] ?? 'AI_AGENT', mode: MODE_API[input.mode] ?? 'ASSISTED',
+      });
+      for (const cc of input.companies) {
+        const c = companyByCode(cc);
+        if (c) await this.api.patch(`/admin/agents/${data.id}/companies/${c.id}`, { enabled: true });
+      }
+    }, 'Registró agente', `${input.name.trim()} (${code}) · ${input.companies.length} empresas`);
+  }
+
+  /** Crea la habilidad EN LA BASE, en Borrador y sin empresas ni roles. */
+  addSkill(agentCode: string, input: Pick<Skill, 'name' | 'description' | 'type' | 'risk' | 'toolRef' | 'requirements'> & { code: string }): Promise<Result> {
+    const a = agentByCode(agentCode);
+    if (!a) return Promise.resolve({ ok: false, reason: 'Agente no encontrado.' });
+    const code = slug(input.code || input.name);
+    if (!input.name.trim() || !code) return Promise.resolve({ ok: false, reason: 'El nombre es obligatorio.' });
+    if (!input.toolRef.trim()) return Promise.resolve({ ok: false, reason: 'Indica la referencia técnica (endpoint, Lambda o herramienta).' });
+    return this.agentOp(() => this.api.post('/admin/skills', {
+      agentId: a.id, name: input.name.trim(), code, type: input.type, riskLevel: RISK_API[input.risk] ?? 'LOW', toolRef: input.toolRef.trim(),
+    }), 'Creó habilidad (borrador)', `${a.name} · ${input.name.trim()} (${code})`);
+  }
+
+  /** Habilita/deshabilita la habilidad en una empresa EN LA BASE. */
+  toggleSkillCompany(agentCode: string, skillCode: string, companyCode: string): Promise<Result> {
+    const a = agentByCode(agentCode);
+    const s = a?.skills.find((x) => x.code === skillCode);
+    const c = companyByCode(companyCode);
+    if (!a || !s || !c) return Promise.resolve({ ok: false, reason: 'Habilidad o empresa no encontrada.' });
+    const on = s.companies.includes(companyCode);
+    return this.agentOp(() => this.api.patch(`/admin/skills/${s.id}/company`, { companyId: c.id, enabled: !on }),
+      on ? 'Deshabilitó habilidad en empresa' : 'Habilitó habilidad en empresa', `${a.name} · ${s.name} · ${c.name}`, s.ref);
+  }
+
+  /** Concede (con alcance) o retira una habilidad a un rol de BOT EN LA BASE. */
+  setSkillGrant(agentCode: string, skillCode: string, roleCode: string, scope: DataScope | ''): Promise<Result> {
+    const role = this.roleByCode(roleCode);
+    if (!role || role.kind !== 'BOT' || !role.id) return Promise.resolve({ ok: false, reason: 'Solo los roles de bots reciben habilidades.' });
+    const a = agentByCode(agentCode);
+    const s = a?.skills.find((x) => x.code === skillCode);
+    if (!a || !s) return Promise.resolve({ ok: false, reason: 'Habilidad no encontrada.' });
+    return this.agentOp(() => this.api.patch(`/admin/skills/${s.id}/grant`, scope ? { roleId: role.id, dataScope: scope } : { roleId: role.id }),
+      scope ? `Concedió habilidad (${scope})` : 'Retiró habilidad', `${role.name} · ${a.name} · ${s.name}`, s.ref);
   }
 
   /** Corre la operación contra la API y recarga los agentes. */
@@ -679,82 +820,13 @@ export class GovernanceStore {
     return r.ok ? { ok: true } : r;
   }
 
-  // ---------------- Catalogo: empresas ----------------
-
-  addCompany(input: { name: string; code: string; externalId: string; source: string }): Result {
-    const name = input.name.trim();
-    const code = input.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
-    if (!name || !code) return { ok: false, reason: 'Nombre y código son obligatorios.' };
-    if (COMPANIES().some((c) => c.code === code)) return { ok: false, reason: `Ya existe una empresa con código ${code}.` };
-    const source = input.source.trim() || 'PENDIENTE_FUENTE_MAESTRA';
-    const externalId = input.externalId.trim() || code;
-    if (COMPANIES().some((c) => c.source === source && c.externalId === externalId)) {
-      return { ok: false, reason: `El identificador externo ${externalId} ya existe para la fuente ${source}.` };
-    }
-    const company: Company = { ...newIds('company'), name, code, externalId, source, status: 'Activa' };
-    COMPANIES.update((cs) => [...cs, company]);
-    this.log('Creó empresa', `${name} (${code}) · sin agentes habilitados`, company.ref);
-    return { ok: true };
-  }
-
-  setCompanyStatus(code: string, status: Company['status']) {
-    const c = companyByCode(code);
-    if (!c) return;
-    COMPANIES.update((cs) => cs.map((x) => (x.code === code ? { ...x, status } : x)));
-    this.log(status === 'Activa' ? 'Reactivó empresa' : 'Suspendió empresa', c.name, c.ref);
-  }
-
-  /** Elimina una empresa. Solo si no tiene usuarios, agentes habilitados ni politicas propias. */
-  deleteCompany(code: string): Result {
-    const c = companyByCode(code);
-    if (!c) return { ok: false, reason: 'Empresa no encontrada.' };
-    const people = this.peopleInCompany(code);
-    if (people > 0) return { ok: false, reason: `${c.name} tiene ${people} usuario(s) asignado(s). Reubícalos antes de eliminarla.` };
-    const agentsOn = AGENTS().filter((a) => a.companies.includes(code));
-    if (agentsOn.length > 0) return { ok: false, reason: `${c.name} tiene ${agentsOn.length} agente(s) habilitado(s). Retíralos antes de eliminarla.` };
-    const hasPolicies = this.policies().some((p) => p.subjectType === 'COMPANY' && p.subject === code);
-    if (hasPolicies) return { ok: false, reason: `${c.name} tiene políticas de acceso propias. Retíralas antes de eliminarla.` };
-    COMPANIES.update((cs) => cs.filter((x) => x.code !== code));
-    this.log('Eliminó empresa', `${c.name} (${c.code})`, c.ref);
-    return { ok: true };
-  }
-
-  /** Habilita o retira un agente en una empresa. Al retirarlo, sus habilidades dejan de estar habilitadas ahi. */
-  toggleAgentCompany(agentCode: string, companyCode: string) {
-    const a = agentByCode(agentCode);
-    if (!a) return;
-    const on = a.companies.includes(companyCode);
-    this.patchAgent(agentCode, (x) => ({
-      ...x,
-      companies: on ? x.companies.filter((c) => c !== companyCode) : [...x.companies, companyCode],
-      skills: on ? x.skills.map((s) => ({ ...s, companies: s.companies.filter((c) => c !== companyCode) })) : x.skills,
-    }));
-    this.log(on ? 'Retiró agente de empresa' : 'Habilitó agente en empresa', `${a.name} (${a.ref}) · ${companyName(companyCode)}`, companyByCode(companyCode)?.ref);
-  }
+  // ---------------- Catálogo (las altas y vínculos van contra la API, más arriba) ----------------
 
   peopleInCompany(code: string) {
     return this.users().filter((u) => u.company === code).length;
   }
 
-  // ---------------- Catalogo: agentes ----------------
-
-  addAgent(input: Omit<AgentInfo, 'id' | 'ref' | 'code' | 'type' | 'skills' | 'hue' | 'simulation' | 'status' | 'channel'> & { code: string }): Result {
-    const code = slug(input.code || input.name);
-    if (!input.name.trim() || !code) return { ok: false, reason: 'El nombre es obligatorio.' };
-    if (agentByCode(code)) return { ok: false, reason: `Ya existe un agente con código ${code}.` };
-    if (!input.channels.length) return { ok: false, reason: 'Selecciona al menos un canal.' };
-    const bad = input.companies.find((c) => companyByCode(c)?.status !== 'Activa');
-    if (bad) return { ok: false, reason: `La empresa ${companyName(bad)} no está activa.` };
-    const modeLabel = input.mode === 'Autónoma' ? 'Autónomo' : input.mode === 'Asistida' ? 'Asistido' : 'Híbrido';
-    const agent: AgentInfo = {
-      ...newIds('agent'), ...input, code, name: input.name.trim(), type: `${input.kind} · ${modeLabel}`,
-      channel: input.channels[0], status: 'Activo', skills: [], hue: 'c', simulation: false,
-    };
-    AGENTS.update((as) => [...as, agent]);
-    this.log('Registró agente', `${agent.name} (${code}) · ${input.environment} · ${input.companies.length} empresas`, agent.ref);
-    return { ok: true };
-  }
-
+  // Legado (solo memoria): ya no se usan; agentes y habilidades se ARCHIVAN.
   /** Elimina un agente. Solo si no tiene habilidades activas ni politicas de acceso propias. */
   deleteAgent(code: string): Result {
     const a = agentByCode(code);
@@ -768,22 +840,6 @@ export class GovernanceStore {
     return { ok: true };
   }
 
-  // ---------------- Catalogo: habilidades ----------------
-
-  /** Registra una habilidad en BORRADOR, sin empresas ni roles: nunca se habilita automaticamente. */
-  addSkill(agentCode: string, input: Pick<Skill, 'name' | 'description' | 'type' | 'risk' | 'toolRef' | 'requirements'> & { code: string }): Result {
-    const a = agentByCode(agentCode);
-    if (!a) return { ok: false, reason: 'Agente no encontrado.' };
-    const code = slug(input.code || input.name);
-    if (!input.name.trim() || !code) return { ok: false, reason: 'El nombre es obligatorio.' };
-    if (a.skills.some((s) => s.code === code)) return { ok: false, reason: `${a.name} ya tiene una habilidad con código ${code}.` };
-    if (!input.toolRef.trim()) return { ok: false, reason: 'Indica la referencia técnica (endpoint, Lambda o herramienta).' };
-    const skill: Skill = { ...newIds('skill'), ...input, code, name: input.name.trim(), status: 'Borrador', companies: [], grants: [] };
-    this.patchAgent(agentCode, (x) => ({ ...x, skills: [...x.skills, skill] }));
-    this.log('Creó habilidad (borrador)', `${a.name} · ${skill.name} (${code}) · riesgo ${skill.risk}`, skill.ref);
-    return { ok: true };
-  }
-
   /** Elimina una habilidad. Solo si no esta activa y no tiene empresas ni roles concedidos. */
   deleteSkill(agentCode: string, skillCode: string): Result {
     const a = agentByCode(agentCode);
@@ -794,33 +850,6 @@ export class GovernanceStore {
     if (s.grants.length > 0) return { ok: false, reason: `${s.name} sigue concedida a ${s.grants.length} rol(es). Retírala antes.` };
     this.patchAgent(agentCode, (x) => ({ ...x, skills: x.skills.filter((sk) => sk.code !== skillCode) }));
     this.log('Eliminó habilidad', `${a.name} · ${s.name} (${s.ref})`, s.ref);
-    return { ok: true };
-  }
-
-  /** Habilita/deshabilita la habilidad en una empresa. Solo empresas donde el agente esta habilitado. */
-  toggleSkillCompany(agentCode: string, skillCode: string, companyCode: string): Result {
-    const a = agentByCode(agentCode);
-    const s = a?.skills.find((x) => x.code === skillCode);
-    if (!a || !s) return { ok: false, reason: 'Habilidad no encontrada.' };
-    if (!a.companies.includes(companyCode)) return { ok: false, reason: `${a.name} no está habilitado para ${companyName(companyCode)}.` };
-    const on = s.companies.includes(companyCode);
-    this.patchSkill(agentCode, skillCode, (x) => ({ ...x, companies: on ? x.companies.filter((c) => c !== companyCode) : [...x.companies, companyCode] }));
-    this.log(on ? 'Deshabilitó habilidad en empresa' : 'Habilitó habilidad en empresa', `${a.name} · ${s.name} · ${companyName(companyCode)} (${companyByCode(companyCode)?.ref})`, s.ref);
-    return { ok: true };
-  }
-
-  /** Concede (con alcance) o retira una habilidad a un rol de BOT. Roles de portal no reciben habilidades. */
-  setSkillGrant(agentCode: string, skillCode: string, roleCode: string, scope: DataScope | ''): Result {
-    const role = this.roleByCode(roleCode);
-    if (!role || role.kind !== 'BOT') return { ok: false, reason: 'Solo los roles de bots reciben habilidades.' };
-    const a = agentByCode(agentCode);
-    const s = a?.skills.find((x) => x.code === skillCode);
-    if (!a || !s) return { ok: false, reason: 'Habilidad no encontrada.' };
-    this.patchSkill(agentCode, skillCode, (x) => ({
-      ...x,
-      grants: scope ? [...x.grants.filter((g) => g.role !== roleCode), { role: roleCode, scope }] : x.grants.filter((g) => g.role !== roleCode),
-    }));
-    this.log(scope ? `Concedió habilidad (${scope})` : 'Retiró habilidad', `${role.name} (${role.ref}) · ${a.name} · ${s.name}`, s.ref);
     return { ok: true };
   }
 
