@@ -48,6 +48,53 @@ export class ValeriSource implements OnModuleDestroy {
     return rows.map(toConversation);
   }
 
+  /**
+   * Uso agregado para el tablero de Inicio (SOLO cifras, sin datos personales). Zona horaria Bogotá.
+   * - Conversaciones por día (últimos 14 días, con ceros).
+   * - Opciones del menú elegidas (= habilidades), sin los pasos de empresa/año/mes.
+   * - Mensajes de personas por hora del día, modo menú vs agente IA, autenticaciones y cierres.
+   */
+  async usage(days = 30) {
+    const db = this.client();
+    const d = Math.min(Math.max(Math.trunc(days) || 30, 1), 180);
+    const [tot] = await db.$queryRaw<{ sessions: number; people: number; messages: number; ai: number; active: number }[]>`
+      SELECT count(*)::int AS sessions, count(DISTINCT wa_id)::int AS people, coalesce(sum(message_count), 0)::int AS messages,
+             (count(*) FILTER (WHERE agent_mode))::int AS ai, (count(*) FILTER (WHERE status::text = 'ACTIVE'))::int AS active
+        FROM sessions WHERE started_at >= now() - make_interval(days => ${d}::int)`;
+    const daily = await db.$queryRaw<{ day: string; sessions: number; people: number }[]>`
+      SELECT to_char(g.d, 'YYYY-MM-DD') AS day, count(s.id)::int AS sessions, count(DISTINCT s.wa_id)::int AS people
+        FROM generate_series((now() AT TIME ZONE 'America/Bogota')::date - 13, (now() AT TIME ZONE 'America/Bogota')::date, interval '1 day') AS g(d)
+        LEFT JOIN sessions s ON (s.started_at AT TIME ZONE 'America/Bogota')::date = g.d::date
+       GROUP BY g.d ORDER BY g.d`;
+    const skills = await db.$queryRaw<{ id: string; label: string; n: number }[]>`
+      SELECT payload->>'idFila' AS id, max(content) AS label, count(*)::int AS n
+        FROM messages
+       WHERE direction::text = 'INBOUND' AND type = 'list' AND payload->>'idFila' IS NOT NULL
+         AND payload->>'idFila' !~ '^(empresa_|anio_|mes_)'
+         AND created_at >= now() - make_interval(days => ${d}::int)
+       GROUP BY 1 ORDER BY 3 DESC LIMIT 8`;
+    const hours = await db.$queryRaw<{ h: number; n: number }[]>`
+      SELECT extract(hour FROM created_at AT TIME ZONE 'America/Bogota')::int AS h, count(*)::int AS n
+        FROM messages WHERE direction::text = 'INBOUND' AND created_at >= now() - make_interval(days => ${d}::int)
+       GROUP BY 1 ORDER BY 1`;
+    const auth = await db.$queryRaw<{ r: string; n: number }[]>`
+      SELECT result::text AS r, count(*)::int AS n FROM auth_attempts
+       WHERE created_at >= now() - make_interval(days => ${d}::int) GROUP BY 1 ORDER BY 2 DESC`;
+    const closes = await db.$queryRaw<{ r: string; n: number }[]>`
+      SELECT coalesce(close_reason::text, 'OPEN') AS r, count(*)::int AS n FROM sessions
+       WHERE started_at >= now() - make_interval(days => ${d}::int) GROUP BY 1 ORDER BY 2 DESC`;
+    const byHour = Array.from({ length: 24 }, (_, h) => hours.find((x) => Number(x.h) === h)?.n ?? 0);
+    return {
+      rangeDays: d,
+      totals: { conversations: tot?.sessions ?? 0, people: tot?.people ?? 0, messages: tot?.messages ?? 0, aiConversations: tot?.ai ?? 0, activeNow: tot?.active ?? 0 },
+      daily: daily.map((x) => ({ day: x.day, conversations: Number(x.sessions), people: Number(x.people) })),
+      skills: skills.map((x) => ({ id: x.id, label: x.label ?? x.id, uses: Number(x.n) })),
+      hours: byHour.map(Number),
+      auth: auth.map((x) => ({ result: x.r, count: Number(x.n) })),
+      closes: closes.map((x) => ({ reason: CLOSE_ES[x.r] ?? (x.r === 'OPEN' ? 'Abierta' : x.r), count: Number(x.n) })),
+    };
+  }
+
   /** Mensajes de una conversacion, en orden cronologico. 404 si no existe. */
   async messages(id: string) {
     const db = this.client();

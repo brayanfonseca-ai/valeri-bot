@@ -1,7 +1,8 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, OnDestroy, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
+import { AgentCoversService, CoverFit, CoverPosition } from '../../core/agent-covers.service';
 import { AGENTS, AgentKind, AgentMode, COMPANIES, agentByCode, companyName, slug } from '../../core/catalog';
 import { Icon } from '../../shared/icon';
 import { GovernanceStore } from '../config/governance.store';
@@ -14,8 +15,9 @@ const CHANNELS = ['WhatsApp', 'Web', 'API', 'Voz', 'Interno'];
   templateUrl: './agents-list.html',
   styleUrl: './agents-list.scss',
 })
-export class AgentsList {
+export class AgentsList implements OnDestroy {
   private readonly auth = inject(AuthService);
+  protected readonly covers = inject(AgentCoversService);
   protected readonly store = inject(GovernanceStore);
   protected get agents() { return AGENTS(); }
   protected get companies() { return COMPANIES(); }
@@ -42,6 +44,86 @@ export class AgentsList {
     const a = code ? agentByCode(code) : undefined;
     return a ? { name: a.name, reason: this.auth.agentAccess(code).reason } : null;
   });
+
+  // ----- imagen de la tarjeta (solo Superadministrador y Administrador delegado) -----
+  protected readonly coverFor = signal<{ id: string; name: string } | null>(null);
+  protected readonly coverFile = signal<File | null>(null);
+  protected readonly coverPreview = signal<string | null>(null);
+  protected readonly coverFit = signal<CoverFit>('cover');
+  protected readonly coverPos = signal<CoverPosition>('center');
+  protected readonly coverBusy = signal(false);
+  protected readonly coverMsg = signal<string>('');
+
+  constructor() {
+    void this.covers.load();
+  }
+
+  ngOnDestroy() {
+    this.revokePreview();
+  }
+
+  protected coverStyle(agentId: string) {
+    const m = this.covers.covers()[agentId];
+    return m ? { 'object-fit': m.fit, 'object-position': 'center ' + m.position } : null;
+  }
+
+  protected openCover(id: string, name: string) {
+    const m = this.covers.covers()[id];
+    this.coverFor.set({ id, name });
+    this.coverFile.set(null);
+    this.revokePreview();
+    this.coverPreview.set(this.covers.url(id));
+    this.coverFit.set(m?.fit ?? 'cover');
+    this.coverPos.set(m?.position ?? 'center');
+    this.coverMsg.set('');
+  }
+
+  protected closeCover() {
+    this.coverFor.set(null);
+    this.revokePreview();
+  }
+
+  protected pickCover(ev: Event) {
+    const f = (ev.target as HTMLInputElement).files?.[0] ?? null;
+    if (!f) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) { this.coverMsg.set('Usa una imagen PNG, JPG o WebP.'); return; }
+    if (f.size > 2 * 1024 * 1024) { this.coverMsg.set('La imagen supera 2 MB.'); return; }
+    this.revokePreview();
+    this.coverFile.set(f);
+    this.coverPreview.set(URL.createObjectURL(f));
+    this.coverMsg.set('');
+  }
+
+  protected async saveCover() {
+    const a = this.coverFor();
+    if (!a) return;
+    const file = this.coverFile();
+    if (!file && !this.covers.covers()[a.id]) { this.coverMsg.set('Elige una imagen primero.'); return; }
+    this.coverBusy.set(true);
+    const r = file
+      ? await this.covers.upload(a.id, file, this.coverFit(), this.coverPos())
+      : await this.covers.adjust(a.id, this.coverFit(), this.coverPos());
+    this.coverBusy.set(false);
+    if (!r.ok) { this.coverMsg.set(r.reason ?? 'No se pudo guardar.'); return; }
+    this.delMsg.set({ ok: true, text: `Imagen de «${a.name}» guardada.` });
+    this.closeCover();
+  }
+
+  protected async removeCover() {
+    const a = this.coverFor();
+    if (!a || !confirm(`¿Quitar la imagen de «${a.name}»? La tarjeta vuelve a mostrar la identidad de JAN.`)) return;
+    this.coverBusy.set(true);
+    const r = await this.covers.remove(a.id);
+    this.coverBusy.set(false);
+    if (!r.ok) { this.coverMsg.set(r.reason ?? 'No se pudo quitar.'); return; }
+    this.delMsg.set({ ok: true, text: `Imagen de «${a.name}» quitada.` });
+    this.closeCover();
+  }
+
+  private revokePreview() {
+    const u = this.coverPreview();
+    if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+  }
 
   // ----- nuevo agente (RF-02) -----
   protected readonly showForm = signal(false);

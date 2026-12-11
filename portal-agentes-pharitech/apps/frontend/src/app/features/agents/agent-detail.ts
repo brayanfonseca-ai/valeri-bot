@@ -43,6 +43,16 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
 
       @if (tab() === 'resumen') {
         <section class="grid">
+          <article class="card wide">
+            <h3>Qué hace</h3>
+            <p class="desc">{{ a.tagline || 'Sin descripción.' }}</p>
+            <dl class="row">
+              <div><dt>Tecnología</dt><dd>{{ a.technology || '—' }}</dd></div>
+              <div><dt>Ambiente</dt><dd>{{ a.environment }}</dd></div>
+              <div><dt>Responsable funcional</dt><dd>{{ a.functionalOwner || '—' }}</dd></div>
+              <div><dt>Responsable técnico</dt><dd>{{ a.technicalOwner || '—' }}</dd></div>
+            </dl>
+          </article>
           <article class="card">
             <h3>Ficha</h3>
             <dl>
@@ -112,6 +122,11 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
     .tabs button:hover { color: var(--text); }
     .tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--accent-text); }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .card.wide { grid-column: 1 / -1; }
+    .desc { margin: 0 0 14px; font-size: 16px; line-height: 1.5; color: var(--jan-text); }
+    dl.row { display: flex; flex-wrap: wrap; gap: 10px 32px; }
+    dl.row > div { display: flex; flex-direction: column; gap: 2px; }
+    dl.row dt { font-size: var(--jan-type-caption); }
     .card { padding: 16px 18px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
     .card .tag { margin: 0 6px 6px 0; }
     h3 { margin: 0 0 12px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }

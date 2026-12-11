@@ -1,76 +1,147 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { AGENTS, COMPANIES, agentByCode, companyByCode, companyName } from '../../core/catalog';
-import { Ids, newIds } from '../../core/ids';
+import { AGENTS, COMPANIES } from '../../core/catalog';
 import { Icon } from '../../shared/icon';
-import { Hint } from '../../shared/hint';
 import { WelcomeTour } from '../../shared/welcome-tour';
-import { GovernanceStore } from '../config/governance.store';
 
+interface Usage {
+  rangeDays: number;
+  totals: { conversations: number; people: number; messages: number; aiConversations: number; activeNow: number };
+  daily: { day: string; conversations: number; people: number }[];
+  skills: { id: string; label: string; uses: number }[];
+  hours: number[];
+  auth: { result: string; count: number }[];
+  closes: { reason: string; count: number }[];
+}
+interface AgentUsage { agentId: string; ref: string; code: string; name: string; status: 'OK' | 'SIN_FUENTE' | 'ERROR'; usage?: Usage; error?: string }
+
+const AUTH_ES: Record<string, string> = {
+  SUCCESS: 'Exitosas', OK: 'Exitosas', VERIFIED: 'Exitosas', VALID: 'Exitosas',
+  FAILED: 'Fallidas', FAIL: 'Fallidas', INVALID: 'Fallidas', ERROR: 'Con error',
+  NOT_FOUND: 'No encontradas', BLOCKED: 'Bloqueadas', EXPIRED: 'Vencidas', PENDING: 'Pendientes',
+};
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const REFRESCO_MS = 60_000;
+
+/**
+ * Inicio: tablero PLANO del uso de los agentes (sin filtros). Datos reales de cada agente con fuente
+ * conectada (hoy Valeri), últimos 30 días; se actualiza solo cada minuto.
+ */
 @Component({
   selector: 'ph-dashboard',
-  imports: [FormsModule, RouterLink, Icon, Hint, WelcomeTour],
+  imports: [RouterLink, Icon, WelcomeTour, DatePipe, DecimalPipe],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
-export class Dashboard {
+export class Dashboard implements OnDestroy {
   private readonly auth = inject(AuthService);
-  private readonly store = inject(GovernanceStore);
+  private readonly api = inject(ApiService);
   protected readonly user = this.auth.user;
-  protected access(code: string) {
-    return this.auth.agentAccess(code);
-  }
-  protected get agents() { return AGENTS(); }
-  protected get companies() { return COMPANIES(); }
-  protected get roles() { return this.store.botRoles(); }
-  protected readonly companyName = companyName;
 
-  protected readonly company = signal('TVIGIA');
-  protected readonly agent = signal('valeri');
-  protected readonly skill = signal('certificado_laboral');
-  protected readonly role = signal('BOT_EMPLOYEE');
-  /** Cada evaluacion es un evento con su propio id de decision (decisionId en docs/api.yaml). */
-  protected readonly result = signal<{ allowed: boolean; reason: string; decision: Ids } | null>(null);
-
-  /** Todas las habilidades del catalogo, para poder probar "habilidad de otro agente". */
-  protected get allSkills() {
-    return AGENTS().flatMap((a) => a.skills.map((s) => ({ ...s, agent: a.name })));
-  }
-
-  protected readonly skillCount = computed(() => AGENTS().reduce((n, a) => n + a.skills.filter((s) => s.status === 'Activa').length, 0));
+  protected readonly agents = signal<AgentUsage[]>([]);
+  protected readonly loading = signal(true);
+  protected readonly error = signal('');
+  protected readonly updatedAt = signal<Date | null>(null);
+  private timer?: ReturnType<typeof setInterval>;
 
   protected readonly greeting = computed(() => {
     const h = new Date().getHours();
     return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
   });
 
-  protected readonly audit = [
-    { when: 'hace 4 min', who: 'Admin PhariTech', what: 'Habilitó «Días de vacaciones» de Valeri para Vilogic', ok: true },
-    { when: 'hace 22 min', who: 'Servicio Valeri', what: 'Solicitó la habilidad «Consulta SOAT» de Paula', ok: false },
-    { when: 'hace 1 h', who: 'Laura Mendoza', what: 'Habilitó a Paula para Vigía Especial', ok: true },
-  ];
+  // ---- catálogo del portal ----
+  protected readonly portal = computed(() => ({
+    agents: AGENTS().length,
+    activeAgents: AGENTS().filter((a) => a.status === 'Activo').length,
+    skills: AGENTS().reduce((n, a) => n + a.skills.filter((s) => s.status === 'Activa').length, 0),
+    companies: COMPANIES().filter((c) => c.status === 'Activa').length,
+  }));
 
-  /**
-   * Mismo orden que el motor (design.md): empresa activa -> agente habilitado ->
-   * habilidad del agente -> activa -> habilitada en la empresa -> concedida al rol (alcance).
-   */
-  protected simulate() {
-    const a = agentByCode(this.agent())!;
-    const c = companyByCode(this.company());
-    const deny = (reason: string) => this.result.set({ allowed: false, reason, decision: newIds('decision') });
-    const roleName = this.store.roleByCode(this.role())?.name ?? this.role();
+  /** Agentes con datos reales. */
+  protected readonly live = computed(() => this.agents().filter((a) => a.status === 'OK' && a.usage));
+  protected readonly liveNames = computed(() => this.live().map((a) => a.name).join(', '));
 
-    if (c?.status !== 'Activa') return deny(`COMPANY_INACTIVE · ${c?.name ?? this.company()} no está activa.`);
-    if (a.status !== 'Activo') return deny(`AGENT_SUSPENDED · ${a.name} está suspendido.`);
-    if (!a.companies.includes(this.company())) return deny(`COMPANY_AGENT_DISABLED · ${a.name} no está habilitado para ${c.name}.`);
-    const skill = a.skills.find((s) => s.code === this.skill());
-    if (!skill) return deny(`SKILL_UNAVAILABLE · La habilidad no pertenece a ${a.name} (es de otro agente).`);
-    if (skill.status !== 'Activa') return deny(`SKILL_INACTIVE · «${skill.name}» está en estado ${skill.status}.`);
-    if (!skill.companies.includes(this.company())) return deny(`SKILL_DISABLED · «${skill.name}» no está habilitada para ${c.name}.`);
-    const grant = skill.grants.find((g) => g.role === this.role());
-    if (!grant) return deny(`NO_GRANT · El rol ${roleName} no tiene «${skill.name}».`);
-    this.result.set({ allowed: true, reason: `ALLOW · ${roleName} puede usar «${skill.name}» (${skill.ref}) de ${a.name} en ${c.name}, alcance ${grant.scope}.`, decision: newIds('decision') });
+  protected readonly totals = computed(() => {
+    const t = { conversations: 0, people: 0, messages: 0, aiConversations: 0, activeNow: 0 };
+    for (const a of this.live()) for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += a.usage!.totals[k];
+    return t;
+  });
+  protected readonly aiPct = computed(() => {
+    const t = this.totals();
+    return t.conversations ? Math.round((t.aiConversations / t.conversations) * 100) : 0;
+  });
+
+  /** Conversaciones por día (14 días), sumando agentes. */
+  protected readonly daily = computed(() => {
+    const map = new Map<string, number>();
+    for (const a of this.live()) for (const d of a.usage!.daily) map.set(d.day, (map.get(d.day) ?? 0) + d.conversations);
+    const rows = [...map.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([day, n]) => {
+      const dt = new Date(day + 'T12:00:00');
+      return { day, n, label: `${DIAS[dt.getDay()]} ${dt.getDate()}` };
+    });
+    const max = Math.max(1, ...rows.map((r) => r.n));
+    return rows.map((r) => ({ ...r, pct: Math.round((r.n / max) * 100) }));
+  });
+
+  /** Habilidades más usadas (opción elegida en el menú de WhatsApp). */
+  protected readonly topSkills = computed(() => {
+    const rows = this.live().flatMap((a) => a.usage!.skills.map((s) => ({ ...s, agent: a.name })));
+    rows.sort((x, y) => y.uses - x.uses);
+    const top = rows.slice(0, 6);
+    const max = Math.max(1, ...top.map((r) => r.uses));
+    return top.map((r) => ({ ...r, pct: Math.round((r.uses / max) * 100) }));
+  });
+
+  /** Mensajes de personas por hora (0-23). */
+  protected readonly hours = computed(() => {
+    const h = Array.from({ length: 24 }, () => 0);
+    for (const a of this.live()) a.usage!.hours.forEach((n, i) => (h[i] += n));
+    const max = Math.max(1, ...h);
+    const peak = h.indexOf(Math.max(...h));
+    return { bars: h.map((n, i) => ({ h: i, n, pct: Math.round((n / max) * 100), peak: n > 0 && i === peak })), peak: h[peak] ? peak : null };
+  });
+
+  protected readonly auths = computed(() => this.share(this.live().flatMap((a) => a.usage!.auth.map((x) => ({ label: AUTH_ES[x.result] ?? x.result, count: x.count, ok: /^(SUCCESS|OK|VERIFIED|VALID)$/.test(x.result) })))));
+  protected readonly closes = computed(() => this.share(this.live().flatMap((a) => a.usage!.closes.map((x) => ({ label: x.reason, count: x.count, ok: x.reason !== 'Cierre técnico' })))));
+
+  constructor() {
+    void this.refresh();
+    this.timer = setInterval(() => void this.refresh(), REFRESCO_MS);
+  }
+
+  ngOnDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  protected conversationsOf(a: AgentUsage) {
+    return a.usage?.totals.conversations ?? 0;
+  }
+
+  private async refresh() {
+    try {
+      const r = await this.api.get<{ data: AgentUsage[]; generatedAt: string }>('/admin/dashboard/usage');
+      this.agents.set(r.data ?? []);
+      this.updatedAt.set(new Date(r.generatedAt));
+      this.error.set('');
+    } catch {
+      this.error.set('No se pudo actualizar el tablero. Se reintenta en un minuto.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  /** Agrupa por etiqueta y calcula el porcentaje de cada parte. */
+  private share(rows: { label: string; count: number; ok: boolean }[]) {
+    const map = new Map<string, { label: string; count: number; ok: boolean }>();
+    for (const r of rows) {
+      const m = map.get(r.label);
+      if (m) m.count += r.count; else map.set(r.label, { ...r });
+    }
+    const list = [...map.values()].sort((x, y) => y.count - x.count);
+    const total = list.reduce((n, r) => n + r.count, 0);
+    return { total, list: list.map((r) => ({ ...r, pct: total ? Math.round((r.count / total) * 100) : 0 })) };
   }
 }

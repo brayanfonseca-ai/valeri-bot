@@ -11,15 +11,17 @@
   @if (!canEdit()) { <span class="ro">Solo lectura: tu rol no tiene <code>skills.manage</code>.</span> }
 </p>
 
-<!-- Selector de agente (oculto dentro de la ficha del agente) -->
-<nav class="agents" aria-label="Agente" [hidden]="fijo()">
+<!-- Selector de agente: solo en la pantalla general. Dentro de la ficha se ven únicamente las habilidades de ESE agente. -->
+@if (!fijo()) {
+<nav class="agents" aria-label="Agente">
   @for (a of agents; track a.code) {
     <button type="button" class="ag" [class.on]="agent().code === a.code" (click)="selected.set(a.code); msg.set(null)">
-      <span class="ini" [class]="'ini hue-' + a.hue">{{ a.name.charAt(0) }}</span>
+      <span class="ini">{{ a.name.charAt(0) }}</span>
       <span><b>{{ a.name }} <span class="idref" [title]="'UUID: ' + a.id">{{ a.ref }}</span></b><small>{{ a.skills.length }} habilidades · {{ a.type }}</small></span>
     </button>
   }
 </nav>
+}
 
 <section class="strip">
   <div><small>TOTAL</small><b>{{ stats().total }}</b></div>

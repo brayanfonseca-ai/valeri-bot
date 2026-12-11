@@ -66,53 +66,95 @@
 
 <div class="grid-cards">
   @for (c of cards(); track c.agent.code) {
-    <article class="card" [class.locked]="!c.access.allowed" [class.susp]="c.agent.status !== 'Activo'" [class]="'card hue-' + c.agent.hue">
-      <header>
-        <span class="ini">{{ c.agent.name.charAt(0) }}</span>
-        <div><h3>{{ c.agent.name }} <span class="idref" [title]="'UUID: ' + c.agent.id">{{ c.agent.ref }}</span></h3><small>{{ c.agent.type }} · {{ c.agent.channels.join(', ') }} · {{ c.agent.environment }}</small></div>
-        @if (c.agent.status !== 'Activo') { <span class="tag tone-orange">Suspendido</span> }
-        @else if (c.access.allowed) { <span class="tag tone-green">Con acceso</span> }
-        @else { <span class="tag tone-red"><ph-icon name="lock" [size]="11" /> Sin acceso</span> }
-      </header>
-      <p>{{ c.agent.tagline || 'Sin descripción.' }}</p>
-      <div class="facts">
-        <span><b>{{ c.agent.skills.length }}</b> habilidades</span>
-        <span><b>{{ c.agent.companies.length }}</b> empresas</span>
-        <span>Resp.: {{ c.agent.functionalOwner || '—' }}</span>
-      </div>
-      @if (!c.access.allowed) { <p class="lock-msg"><ph-icon name="shield" [size]="13" /> {{ c.access.reason }}</p> }
-      <footer>
-        <a class="lnk" [routerLink]="['/agentes', c.agent.code, 'ficha']" [queryParams]="{ tab: 'habilidades' }">Ver habilidades</a>
-        @if (canSuspend()) {
-          <button class="btn-ghost" type="button" (click)="toggleStatus(c.agent.code, c.agent.name, c.agent.status)">
-            {{ c.agent.status === 'Activo' ? 'Suspender' : 'Reactivar' }}
+    <article [class]="'card hue-' + c.agent.hue" [class.locked]="!c.access.allowed" [class.susp]="c.agent.status !== 'Activo'">
+      <!-- Portada: imagen del agente o identidad JAN. Solo Superadministrador / Administrador delegado la cambian. -->
+      <div class="cover" [class.empty]="!covers.url(c.agent.id)">
+        @if (covers.url(c.agent.id); as src) {
+          <img [src]="src" [alt]="'Imagen de ' + c.agent.name" [style]="coverStyle(c.agent.id)" loading="lazy" />
+        } @else {
+          <span class="cover-ini" aria-hidden="true">{{ c.agent.name.charAt(0) }}</span>
+        }
+        @if (covers.canEdit()) {
+          <button type="button" class="cover-edit" (click)="openCover(c.agent.id, c.agent.name)" [attr.aria-label]="'Cambiar la imagen de ' + c.agent.name">
+            <ph-icon name="editar" [size]="14" /> {{ covers.url(c.agent.id) ? 'Cambiar imagen' : 'Agregar imagen' }}
           </button>
         }
-        @if (canDelete()) {
-          <button class="btn-ghost danger" type="button" (click)="remove(c.agent.code, c.agent.name)">Archivar</button>
-        }
-        @if (c.access.allowed) {
-          <a class="btn-ghost mini" [routerLink]="['/agentes', c.agent.code, 'ficha']" [attr.aria-label]="'Ver ficha de ' + c.agent.name">Ver ficha <ph-icon name="arrow" [size]="14" /></a>
-        }
-      </footer>
+      </div>
+      <div class="body">
+        <header>
+          <div><h3>{{ c.agent.name }} <span class="idref" [title]="'UUID: ' + c.agent.id">{{ c.agent.ref }}</span></h3><small>{{ c.agent.type }} · {{ c.agent.channels.join(', ') }} · {{ c.agent.environment }}</small></div>
+          @if (c.agent.status !== 'Activo') { <span class="tag tone-orange">Suspendido</span> }
+          @else if (c.access.allowed) { <span class="tag tone-green">Con acceso</span> }
+          @else { <span class="tag tone-red"><ph-icon name="lock" [size]="11" /> Sin acceso</span> }
+        </header>
+        <div class="facts">
+          <span><b>{{ c.agent.skills.length }}</b> habilidades</span>
+          <span><b>{{ c.agent.companies.length }}</b> empresas</span>
+        </div>
+        @if (!c.access.allowed) { <p class="lock-msg"><ph-icon name="shield" [size]="13" /> {{ c.access.reason }}</p> }
+        <footer>
+          <a class="lnk" [routerLink]="['/agentes', c.agent.code, 'ficha']" [queryParams]="{ tab: 'habilidades' }">Ver habilidades</a>
+          @if (canSuspend()) {
+            <button class="btn-ghost" type="button" (click)="toggleStatus(c.agent.code, c.agent.name, c.agent.status)">
+              {{ c.agent.status === 'Activo' ? 'Suspender' : 'Reactivar' }}
+            </button>
+          }
+          @if (canDelete()) {
+            <button class="btn-ghost danger" type="button" (click)="remove(c.agent.code, c.agent.name)">Archivar</button>
+          }
+          @if (c.access.allowed) {
+            <a class="btn-ghost mini" [routerLink]="['/agentes', c.agent.code, 'ficha']" [attr.aria-label]="'Ver ficha de ' + c.agent.name">Ver ficha <ph-icon name="arrow" [size]="14" /></a>
+          }
+        </footer>
+      </div>
     </article>
   }
 </div>
 @if (delMsg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
 
-<h3 class="sec">Habilitación por empresa</h3>
-<div class="table" [style.--cols]="agents.length">
-  <div class="tr th"><span>Empresa</span>@for (a of agents; track a.code) { <span>{{ a.name }}</span> }</div>
-  @for (c of companies; track c.code) {
-    <div class="tr">
-      <span><b>{{ c.name }}</b> <small class="mono">{{ c.code }}</small> @if (c.status !== 'Activa') { <span class="tag tone-red">Suspendida</span> }</span>
-      @for (a of agents; track a.code) {
-        <span>
-          @if (a.companies.includes(c.code)) { <span class="tag tone-green">Habilitado</span> }
-          @else { <span class="tag dim">No habilitado</span> }
-        </span>
+<!-- Editor de la imagen de la tarjeta -->
+@if (coverFor(); as a) {
+  <div class="scrim" (click)="closeCover()"></div>
+  <section class="cover-dialog jan-card" role="dialog" aria-modal="true" aria-labelledby="t-cover">
+    <h2 id="t-cover">Imagen de {{ a.name }}</h2>
+    <p class="hint">Se muestra arriba en la tarjeta del Catálogo. PNG, JPG o WebP de hasta 2 MB. Recomendado 1200 × 400 px.</p>
+
+    <div class="cover preview" [class.empty]="!coverPreview()">
+      @if (coverPreview(); as src) {
+        <img [src]="src" alt="Vista previa" [style.object-fit]="coverFit()" [style.object-position]="'center ' + coverPos()" />
+      } @else {
+        <span class="cover-ini" aria-hidden="true">{{ a.name.charAt(0) }}</span>
       }
     </div>
-  }
-</div>
-<p class="note">Habilitado = el agente está disponible para la empresa (se cambia en <a routerLink="/empresas">Empresas</a>). Quién lo usa lo definen las políticas de acceso.</p>
+
+    <label class="btn-ghost file">
+      <ph-icon name="agregar" [size]="14" /> {{ coverPreview() ? 'Elegir otra imagen' : 'Elegir imagen' }}
+      <input type="file" accept="image/png,image/jpeg,image/webp" (change)="pickCover($event)" />
+    </label>
+
+    <div class="adjust">
+      <fieldset>
+        <legend>Ajuste</legend>
+        <label><input type="radio" name="fit" [checked]="coverFit() === 'cover'" (change)="coverFit.set('cover')" /> Rellenar la tarjeta</label>
+        <label><input type="radio" name="fit" [checked]="coverFit() === 'contain'" (change)="coverFit.set('contain')" /> Imagen completa</label>
+      </fieldset>
+      <fieldset [disabled]="coverFit() === 'contain'">
+        <legend>Posición</legend>
+        <label><input type="radio" name="pos" [checked]="coverPos() === 'top'" (change)="coverPos.set('top')" /> Arriba</label>
+        <label><input type="radio" name="pos" [checked]="coverPos() === 'center'" (change)="coverPos.set('center')" /> Centro</label>
+        <label><input type="radio" name="pos" [checked]="coverPos() === 'bottom'" (change)="coverPos.set('bottom')" /> Abajo</label>
+      </fieldset>
+    </div>
+
+    @if (coverMsg()) { <p class="msg err" role="alert">{{ coverMsg() }}</p> }
+
+    <div class="actions">
+      @if (covers.url(a.id)) {
+        <button type="button" class="btn-ghost danger" (click)="removeCover()" [disabled]="coverBusy()">Quitar imagen</button>
+      }
+      <span class="grow"></span>
+      <button type="button" class="btn-ghost" (click)="closeCover()" [disabled]="coverBusy()">Cancelar</button>
+      <button type="button" class="btn-grad" (click)="saveCover()" [disabled]="coverBusy()">{{ coverBusy() ? 'Guardando…' : 'Guardar imagen' }}</button>
+    </div>
+  </section>
+}

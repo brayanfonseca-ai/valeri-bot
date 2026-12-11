@@ -21,7 +21,8 @@
 .hint b { color: var(--amber); }
 
 .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 16px; }
-.card { display: flex; flex-direction: column; gap: 12px; padding: var(--jan-space-5); border-radius: var(--jan-radius-md); background: var(--jan-surface); border: 1px solid var(--jan-border); }
+.card { display: flex; flex-direction: column; padding: 0; overflow: hidden; border-radius: var(--jan-radius-md); background: var(--jan-surface); border: 1px solid var(--jan-border); }
+.card > .body { display: flex; flex-direction: column; gap: 12px; flex: 1; padding: var(--jan-space-4) var(--jan-space-5) var(--jan-space-5); }
 .card.locked, .card.susp { border-style: dashed; }
 .card.locked .ini, .card.susp .ini { filter: grayscale(1); }
 header { display: flex; align-items: center; gap: 12px; }
@@ -65,3 +66,39 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-t
   footer { flex-wrap: wrap; }
   .lnk { margin-right: 0; width: 100%; }
 }
+
+/* ---------- Portada de la tarjeta (imagen del agente o identidad JAN) ---------- */
+.cover { position: relative; height: 160px; background: var(--jan-surface); border-bottom: 1px solid var(--jan-border); overflow: hidden; }
+.cover img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.cover.empty { display: grid; place-items: center; background: var(--jan-brand-navy); border-bottom-color: transparent; }
+.cover-ini {
+  width: 64px; height: 64px; border-radius: var(--jan-radius-md); display: grid; place-items: center;
+  font-size: 30px; font-weight: 700; color: var(--jan-brand-gold); background: var(--jan-nav-selected);
+}
+.cover-edit {
+  position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px;
+  min-block-size: 32px; padding: 4px 10px; border-radius: var(--jan-radius-sm); border: 1px solid var(--jan-control-border);
+  font-size: var(--jan-type-caption); font-weight: 700; color: var(--jan-text); background: var(--jan-surface); cursor: pointer;
+}
+.cover-edit:hover { background: var(--jan-surface-alt); }
+.card.locked .cover img, .card.susp .cover img { filter: grayscale(1); opacity: .8; }
+
+/* ---------- Editor de imagen ---------- */
+.scrim { position: fixed; inset: 0; z-index: 60; background: rgba(6, 19, 35, .6); }
+.cover-dialog {
+  position: fixed; z-index: 61; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto;
+  display: flex; flex-direction: column; gap: 14px; padding: var(--jan-space-5); box-shadow: var(--shadow);
+}
+.cover-dialog h2 { margin: 0; font-size: var(--jan-type-section); }
+.cover-dialog .hint { margin: 0; }
+.cover.preview { height: 180px; border: 1px solid var(--jan-border); border-radius: var(--jan-radius-sm); }
+.file { position: relative; align-self: flex-start; cursor: pointer; }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.adjust { display: flex; flex-wrap: wrap; gap: 14px; }
+.adjust fieldset { flex: 1; min-width: 200px; margin: 0; padding: 10px 12px; border: 1px solid var(--jan-border); border-radius: var(--jan-radius-sm); display: flex; flex-direction: column; gap: 6px; }
+.adjust fieldset:disabled { opacity: .55; }
+.adjust legend { padding: 0 4px; font-size: var(--jan-type-caption); font-weight: 700; color: var(--jan-muted); }
+.adjust label { display: flex; align-items: center; gap: 8px; font-size: var(--jan-type-body); cursor: pointer; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.actions .grow { flex: 1; }

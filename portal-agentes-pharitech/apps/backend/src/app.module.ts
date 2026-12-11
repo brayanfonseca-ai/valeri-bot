@@ -30,6 +30,8 @@ import { RuntimeSkillsController } from './modules/runtime/runtime-skills.contro
 import { TemplatesController } from './modules/templates/templates.controller';
 import { TemplatesService } from './modules/templates/templates.service';
 import { MetaWhatsappClient } from './modules/templates/meta-whatsapp.client';
+import { AgentCoversController } from './modules/agents/agent-covers.controller';
+import { DashboardController } from './modules/dashboard/dashboard.controller';
 
 @Module({
   controllers: [
@@ -50,6 +52,8 @@ import { MetaWhatsappClient } from './modules/templates/meta-whatsapp.client';
     ArchiveController,
     RuntimeSkillsController,
     TemplatesController,
+    AgentCoversController,
+    DashboardController,
   ],
   providers: [
     PrismaService,

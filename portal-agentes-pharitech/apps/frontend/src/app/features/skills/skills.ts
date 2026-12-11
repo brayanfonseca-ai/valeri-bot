@@ -38,7 +38,11 @@ export class Skills {
   protected readonly canDelete = computed(() => this.auth.can('skills.delete'));
 
   protected readonly selected = signal('valeri');
-  protected readonly agent = computed(() => agentByCode(this.selected()) ?? AGENTS()[0]);
+  /** En la ficha (fijo) manda el agente de la ficha; en la pantalla general, el elegido en el selector. */
+  protected readonly agent = computed(() => {
+    const code = this.fijo() && this.agente() ? this.agente() : this.selected();
+    return agentByCode(code) ?? AGENTS()[0];
+  });
 
   protected readonly q = signal('');
   protected readonly fStatus = signal('');
