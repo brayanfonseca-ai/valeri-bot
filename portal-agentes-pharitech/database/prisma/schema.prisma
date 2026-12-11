@@ -418,3 +418,59 @@ model AuditEvent {
   @@index([companyId, createdAt])
   @@map("audit_events")
 }
+
+/// Plantilla de WhatsApp (Meta) de un agente. Habilidad "crear_plantilla"; permiso templates.manage.
+/// Reglas: máximo 3 vigentes por usuario, 1 edición cada 24 h, envío masivo solo tras una prueba
+/// exitosa de la versión actual. No se elimina: se archiva.
+model MessageTemplate {
+  id            String    @id @default(uuid()) @db.Uuid
+  ref           String    @unique @db.VarChar(16) // PLT-0001
+  agentId       String    @map("agent_id") @db.Uuid
+  title         String                               // nombre visible para el usuario
+  metaName      String    @map("meta_name")          // nombre en Meta (minúsculas y _)
+  language      String    @default("es")
+  category      String                               // MARKETING | UTILITY
+  bodyText      String    @map("body_text")          // con {{nombre}} opcional
+  footerText    String?   @map("footer_text")
+  headerType    String    @default("NONE") @map("header_type") // NONE | IMAGE
+  headerFile    String?   @map("header_file")        // ruta local de la imagen
+  headerMime    String?   @map("header_mime")
+  metaId        String?   @map("meta_id")
+  metaStatus    String    @default("DRAFT") @map("meta_status") // DRAFT|PENDING|APPROVED|REJECTED|PAUSED|DISABLED|ERROR
+  metaReason    String?   @map("meta_reason")
+  createdById   String    @map("created_by_id") @db.Uuid
+  createdByRef  String    @map("created_by_ref") @db.VarChar(16)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  lastEditedAt  DateTime? @map("last_edited_at")
+  testedAt      DateTime? @map("tested_at")      // última prueba exitosa (de la versión actual)
+  testedByRef   String?   @map("tested_by_ref") @db.VarChar(16)
+  archivedAt    DateTime? @map("archived_at")
+  archivedBy    String?   @map("archived_by") @db.VarChar(16)
+
+  sends TemplateSend[]
+
+  @@unique([agentId, metaName, language])
+  @@index([createdById])
+  @@map("message_templates")
+}
+
+/// Cada mensaje enviado con una plantilla (prueba o masivo). El teléfono se guarda enmascarado.
+model TemplateSend {
+  id          String   @id @default(uuid()) @db.Uuid
+  templateId  String   @map("template_id") @db.Uuid
+  kind        String                          // TEST | MASS
+  batchId     String?  @map("batch_id") @db.Uuid
+  name        String?
+  phoneMasked String   @map("phone_masked")
+  status      String                          // SENT | FAILED
+  waMessageId String?  @map("wa_message_id")
+  error       String?
+  actorRef    String   @map("actor_ref") @db.VarChar(16)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  template MessageTemplate @relation(fields: [templateId], references: [id])
+
+  @@index([templateId, createdAt])
+  @@index([batchId])
+  @@map("template_sends")
+}

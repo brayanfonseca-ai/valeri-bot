@@ -1,0 +1,43 @@
+# HTTPS automático (Let's Encrypt) en el 443. El puerto 80 de la máquina es de Protheo, así que el
+# certificado se valida por TLS-ALPN en el 443 (sin desafío HTTP).
+{
+	auto_https disable_redirects
+}
+
+{$DOMINIO} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	encode gzip
+
+	# ── Webhook de WhatsApp (Meta): PÚBLICO ──────────────────────────────
+	handle /webhook* {
+		reverse_proxy valeri:3010
+	}
+	handle /health {
+		reverse_proxy valeri:3010
+	}
+
+	# ── Portal y su API: SOLO desde las IPs permitidas (la API aún no exige sesión) ──
+	@fuera not remote_ip {$PORTAL_IPS}
+	handle @fuera {
+		respond "Acceso restringido" 403
+	}
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+	handle {
+		root * /srv/portal
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

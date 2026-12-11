@@ -62,6 +62,8 @@ tags:
     description: Lo que consulta cada bot para saber qué opciones ofrecer. Suspender una habilidad = ventana de mantenimiento.
   - name: Archivo
     description: Agentes y habilidades no se eliminan, se archivan. Ver y restaurar es solo del Superadministrador.
+  - name: Plantillas de WhatsApp
+    description: Habilidad "crear_plantilla" de cada agente. Permiso templates.manage; máx. 3 por usuario; 1 edición por día; envío masivo solo tras una prueba exitosa.
   - name: Portal
     description: Catálogo de lectura para la interfaz del portal.
 paths:
@@ -1440,6 +1442,202 @@ paths:
         '200': { description: Habilidad restaurada (en mantenimiento). }
         '400': { $ref: '#/components/responses/SolicitudInvalida' }
         '403': { description: No es Superadministrador. }
+  /admin/templates:
+    get:
+      tags: [Plantillas de WhatsApp]
+      operationId: listarPlantillas
+      summary: Plantillas de un agente y el cupo del usuario
+      description: |
+        Requiere `X-Actor-Id` de un usuario activo con el permiso `templates.manage` (o SUPERADMIN); si no, 403.
+        Devuelve si la habilidad `crear_plantilla` está activa (`skillEnabled`), si el agente tiene número
+        conectado (`channel`), el cupo del usuario (`quota`, máximo 3) y, por plantilla: `nextEditAt`
+        (cuándo se puede volver a editar, 1 vez cada 24 h) y `canMassSend` (aprobada + prueba exitosa de la versión actual).
+      parameters:
+        - { name: agent, in: query, required: true, description: 'Código del agente (`valeri`, `paula`).', schema: { type: string, example: valeri } }
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Plantillas vigentes (no archivadas) del agente.
+          content:
+            application/json:
+              example:
+                agent: { code: valeri, name: Valeri }
+                skillEnabled: true
+                channel: true
+                quota: { used: 1, max: 3 }
+                data:
+                  - { id: 7c1b2a3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d, ref: PLT-0001, title: Recordatorio pago, metaName: valeri_recordatorio_pago, category: UTILITY, bodyText: 'Hola {{nombre}}, tu pago vence mañana.', metaStatus: APPROVED, hasImage: false, nextEditAt: null, canMassSend: true }
+        '403': { description: Sin el permiso templates.manage. }
+    post:
+      tags: [Plantillas de WhatsApp]
+      operationId: crearPlantilla
+      summary: Crea una plantilla y la envía a revisión de Meta
+      description: |
+        `multipart/form-data`. Reglas: la habilidad `crear_plantilla` del agente debe estar ACTIVA; máximo **3 plantillas
+        vigentes por usuario**; la única variable permitida es `{{nombre}}` (una vez, ni al inicio ni al final); imagen
+        opcional JPG/PNG hasta 5 MB. Meta la deja `PENDING` mientras la revisa.
+      parameters:
+        - { name: agent, in: query, required: true, schema: { type: string, example: valeri } }
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, category, bodyText]
+              properties:
+                title: { type: string, maxLength: 60, example: Recordatorio pago }
+                category: { type: string, enum: [UTILITY, MARKETING] }
+                bodyText: { type: string, maxLength: 1024, example: 'Hola {{nombre}}, te recordamos que tu pago vence mañana.' }
+                footerText: { type: string, maxLength: 60 }
+                image: { type: string, format: binary }
+      responses:
+        '201': { description: Creada (PENDING en Meta). }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '403': { description: Sin el permiso templates.manage. }
+        '502': { description: Meta rechazó la solicitud (el mensaje explica el motivo). }
+  /admin/templates/recipients/validate:
+    post:
+      tags: [Plantillas de WhatsApp]
+      operationId: validarDestinatarios
+      summary: Valida un Excel/CSV de destinatarios (no envía nada)
+      description: |
+        Columnas de la fila 1: `nombre` (opcional) y `telefono` (también `celular`, `numero`). Celulares colombianos de 10
+        dígitos se convierten a `57…`; internacionales con `+código`. Marca repetidos e inválidos. Máximo 1.000 filas, 5 MB.
+      parameters:
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses:
+        '200':
+          description: Resultado por fila.
+          content:
+            application/json:
+              example:
+                data:
+                  total: 3
+                  valid: 2
+                  invalid: 1
+                  hasNameColumn: true
+                  rows:
+                    - { row: 2, name: Juan Pérez, phone: '573001234567', phoneMasked: ••• ••• 4567, ok: true, error: null }
+                    - { row: 3, name: Malo, phone: '', phoneMasked: '12345', ok: false, error: Teléfono inválido }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+  /admin/templates/batches/{batchId}:
+    get:
+      tags: [Plantillas de WhatsApp]
+      operationId: avanceEnvioMasivo
+      summary: Avance de un envío masivo
+      parameters:
+        - { name: batchId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: 'Avance.', content: { application/json: { example: { data: { id: 0f1e2d3c-4b5a-4968-8776-655443322110, total: 120, sent: 80, failed: 2, done: false } } } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /admin/templates/{id}:
+    patch:
+      tags: [Plantillas de WhatsApp]
+      operationId: editarPlantilla
+      summary: Edita una plantilla (máximo 1 vez cada 24 h)
+      description: |
+        `multipart/form-data` con los mismos campos de la creación (opcionales) y `removeImage=true` para quitar la imagen.
+        No se puede editar mientras Meta la revisa (`PENDING`). Al editar vuelve a `PENDING` y **se borra la prueba**: hay que
+        probarla otra vez antes del envío masivo.
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Editada y enviada de nuevo a revisión. }
+        '400': { description: 'Ya se editó en las últimas 24 h, está en revisión o el contenido no es válido.' }
+  /admin/templates/{id}/sync:
+    post:
+      tags: [Plantillas de WhatsApp]
+      operationId: actualizarEstadoPlantilla
+      summary: Trae de Meta el estado de revisión
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: 'Estado actualizado (PENDING, APPROVED, REJECTED, PAUSED, DISABLED).' }
+  /admin/templates/{id}/test:
+    post:
+      tags: [Plantillas de WhatsApp]
+      operationId: probarPlantilla
+      summary: Prueba a UNA persona (habilita el envío masivo)
+      description: 'Solo plantillas `APPROVED`. Si llega bien, la versión actual queda probada y se habilita el envío masivo.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, phone], properties: { name: { type: string, example: Brayan }, phone: { type: string, example: '3001234567' } } }
+      responses:
+        '200': { description: 'Prueba enviada.', content: { application/json: { example: { data: { ok: true, to: ••• ••• 4567, massSendEnabled: true } } } } }
+        '400': { description: 'No aprobada aún, teléfono inválido o Meta no pudo entregarla.' }
+  /admin/templates/{id}/send:
+    post:
+      tags: [Plantillas de WhatsApp]
+      operationId: envioMasivoPlantilla
+      summary: Envío masivo (en segundo plano)
+      description: |
+        Solo si la versión actual tuvo una prueba exitosa. Máximo 1.000 destinatarios por envío; se quitan repetidos e
+        inválidos. Responde 202 con el lote; el avance se consulta en `GET /admin/templates/batches/{batchId}`.
+        Cada mensaje tiene costo en Meta.
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipients]
+              properties:
+                recipients:
+                  type: array
+                  maxItems: 1000
+                  items: { type: object, required: [phone], properties: { name: { type: string }, phone: { type: string } } }
+            example: { recipients: [{ name: Juan Pérez, phone: '573001234567' }] }
+      responses:
+        '202': { description: 'Lote creado.', content: { application/json: { example: { data: { id: 0f1e2d3c-4b5a-4968-8776-655443322110, total: 1, sent: 0, failed: 0, done: false } } } } }
+        '400': { description: Falta la prueba exitosa o no hay destinatarios válidos. }
+  /admin/templates/{id}/sends:
+    get:
+      tags: [Plantillas de WhatsApp]
+      operationId: historialEnviosPlantilla
+      summary: Últimos 50 envíos (teléfonos enmascarados)
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Historial. }
+  /admin/templates/{id}/archive:
+    post:
+      tags: [Plantillas de WhatsApp]
+      operationId: archivarPlantilla
+      summary: Archiva la plantilla (no se elimina; libera el cupo)
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Archivada. }
+  /admin/templates/{id}/image:
+    get:
+      tags: [Plantillas de WhatsApp]
+      operationId: imagenPlantilla
+      summary: Imagen del encabezado (vista previa)
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+      responses:
+        '200': { description: 'Imagen JPG o PNG.', content: { image/jpeg: {}, image/png: {} } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
   /portal/agents:
     get:
       tags: [Portal]

@@ -1,7 +1,12 @@
 <div class="console">
   <header class="bar">
     <!-- Lanzador de agentes (estilo Google): agente actual + cuadrícula con todos -->
-    <ph-agent-switcher code="paula" />
+    <div class="bar-left">
+      <ph-agent-switcher code="paula" />
+      @if (canTemplates()) {
+        <button type="button" class="bar-item" (click)="showTemplates.set(true)" title="Crear y enviar plantillas de WhatsApp">📨 Plantillas</button>
+      }
+    </div>
 
     <nav class="tabs">
       @for (t of tabs; track t) {
@@ -12,6 +17,8 @@
       </select>
     </nav>
   </header>
+
+  @if (showTemplates()) { <ph-templates-panel agentCode="paula" agentName="Paula" (close)="showTemplates.set(false)" /> }
 
   <div class="panes" [class.has-sel]="!!selected()">
     <!-- Lista -->

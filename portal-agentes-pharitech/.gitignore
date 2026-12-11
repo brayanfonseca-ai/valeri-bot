@@ -4,5 +4,4 @@ dist
 .env
 *.log
 coverage
-*.tsbuildinfo
-*.txt.tmp
+uploads/

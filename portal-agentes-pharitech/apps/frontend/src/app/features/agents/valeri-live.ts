@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { TopSearchService } from '../../core/top-search.service';
 import { AgentSwitcher } from './agent-switcher';
+import { TemplatesPanel } from './templates-panel';
+import { AuthService } from '../../core/auth.service';
 import { Icon } from '../../shared/icon';
 
 /**
@@ -25,12 +27,17 @@ const POLL_MS = 4000;
 
 @Component({
   selector: 'ph-valeri-live',
-  imports: [FormsModule, DatePipe, Icon, AgentSwitcher],
+  imports: [FormsModule, DatePipe, Icon, AgentSwitcher, TemplatesPanel],
   template: `
     <div class="console">
       <header class="bar">
         <!-- Lanzador de agentes (estilo Google): agente actual + cuadrícula con todos -->
-        <ph-agent-switcher code="valeri" />
+        <div class="bar-left">
+          <ph-agent-switcher code="valeri" />
+          @if (canTemplates()) {
+            <button type="button" class="bar-item" (click)="showTemplates.set(true)" title="Crear y enviar plantillas de WhatsApp">📨 Plantillas</button>
+          }
+        </div>
 
         <nav class="tabs">
           @for (t of tabs; track t) {
@@ -42,6 +49,8 @@ const POLL_MS = 4000;
           @if (error()) { <span class="dot-off" [title]="error()">● sin conexión</span> }
         </nav>
       </header>
+
+      @if (showTemplates()) { <ph-templates-panel agentCode="valeri" agentName="Valeri" (close)="showTemplates.set(false)" /> }
 
       <div class="panes" [class.has-sel]="!!selected()">
         <aside class="list">
@@ -129,6 +138,10 @@ const POLL_MS = 4000;
 })
 export class ValeriLive {
   private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
+  /** Plantillas de WhatsApp: solo con el permiso templates.manage (Roles → Matriz). */
+  protected readonly canTemplates = computed(() => this.auth.can('templates.manage'));
+  protected readonly showTemplates = signal(false);
   protected readonly tabs = TABS;
   protected readonly pollSeconds = POLL_MS / 1000;
 

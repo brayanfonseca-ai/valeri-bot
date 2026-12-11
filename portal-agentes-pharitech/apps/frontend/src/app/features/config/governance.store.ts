@@ -66,6 +66,7 @@ const SEED_PERMISSIONS: NoIds<Permission>[] = [
   { code: 'agents.create', label: 'Crear agentes', help: 'Registrar un agente nuevo.', action: 'Crear', risk: 'Medio', module: 'agents' },
   { code: 'agents.update', label: 'Editar agentes', help: 'Cambiar ficha y capacidades.', action: 'Editar', risk: 'Medio', module: 'agents' },
   { code: 'agents.suspend', label: 'Suspender agentes', help: 'Detener el uso de un agente.', action: 'Administrar', risk: 'Alto', module: 'agents' },
+  { code: 'templates.manage', label: 'Crear y enviar plantillas', help: 'Crear plantillas de WhatsApp de un agente (máx. 3 por persona), probarlas y enviarlas de forma masiva.', action: 'Administrar', risk: 'Alto', module: 'agents' },
   { code: 'agents.delete', label: 'Eliminar agentes', help: 'Borrar definitivamente un agente sin habilidades ni políticas activas.', action: 'Eliminar', risk: 'Alto', module: 'agents' },
   { code: 'roles.delete', label: 'Eliminar roles', help: 'Borrar definitivamente un rol personalizado sin personas asignadas.', action: 'Eliminar', risk: 'Alto', module: 'users' },
   { code: 'audit.read', label: 'Ver auditoría', help: 'Consultar la bitácora.', action: 'Ver', risk: 'Bajo', module: 'audit' },

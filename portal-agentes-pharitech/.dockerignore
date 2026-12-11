@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+**/dist
+**/.angular
+.env
+.env.*
+!.env.example
+*.log
+apps/backend/uploads
+apps/frontend/valeri-bot

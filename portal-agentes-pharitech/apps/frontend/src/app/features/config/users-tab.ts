@@ -115,25 +115,20 @@ import { GovernanceStore } from './governance.store';
     }
 
     <div class="table">
-      <div class="th">
-        <span>USUARIO</span><span>ROL</span><span>ESTADO</span><span>AGENTES</span><span>ÚLTIMO ACCESO</span><span></span>
+      <!-- Mismo formato que la tabla de Políticas de acceso -->
+      <div class="tr th">
+        <span>ID</span><span>Usuario</span><span>Empresa</span><span>Rol</span><span>Agentes</span><span>Último acceso</span><span>Estado</span><span></span>
       </div>
       @for (u of rows(); track u.email) {
         @let role = store.roleByCode(u.role);
-        <div class="tr">
+        <div class="tr" [class.off]="u.status === 'Suspendido'">
+          <span class="mono" [title]="'UUID: ' + u.id">{{ u.ref }}</span>
           <span class="who">
-            <i class="av">{{ u.name.charAt(0) }}</i>
-            <span class="who-txt">
-              <b>{{ u.name }}</b>
-              @if (u.email === auth.user()?.email) { <em class="you">tú</em> }
-              <small>
-                <span class="idref" [title]="'UUID: ' + u.id">{{ u.ref }}</span> · {{ u.email }}
-              </small>
-              <small class="co-line"><ph-icon name="building" [size]="11" /> {{ companyName(u.company) }} <span class="idref">{{ companyRef(u.company) }}</span></small>
-            </span>
+            <b>{{ u.name }}</b>@if (u.email === auth.user()?.email) { <em class="you">tú</em> }
+            <em class="block">{{ u.email }}</em>
           </span>
+          <span class="small"><ph-icon name="building" [size]="13" /> {{ companyName(u.company) }}</span>
           <span><span class="tag" [class]="'tag tone-' + role?.tone">{{ role?.name }}</span></span>
-          <span class="state" [class.on]="u.status === 'Activo'" [class.warn]="u.status === 'Pendiente'" [class.off]="u.status === 'Suspendido'">● {{ u.status }}</span>
           <span class="agents">
             @for (a of agents; track a.code) {
               @let d = store.agentAccess(u, a.code);
@@ -142,7 +137,8 @@ import { GovernanceStore } from './governance.store';
               </span>
             }
           </span>
-          <span class="mono last">{{ u.lastAccess }}</span>
+          <span class="mono small last">{{ u.lastAccess }}</span>
+          <span><span class="st" [class.on]="u.status === 'Activo'" [class.warn]="u.status === 'Pendiente'">● {{ u.status }}</span></span>
           <span class="acts">
             @if (auth.can('users.manage')) {
               <button class="btn-ghost" type="button" (click)="openEdit(u)">Editar</button>

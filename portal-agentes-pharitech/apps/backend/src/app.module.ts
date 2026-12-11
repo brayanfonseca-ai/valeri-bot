@@ -27,6 +27,9 @@ import { ValeriSource } from './modules/valeri/valeri-source';
 import { ConversationsController } from './modules/conversations/conversations.controller';
 import { ArchiveController, ArchiveService } from './modules/archive/archive.controller';
 import { RuntimeSkillsController } from './modules/runtime/runtime-skills.controller';
+import { TemplatesController } from './modules/templates/templates.controller';
+import { TemplatesService } from './modules/templates/templates.service';
+import { MetaWhatsappClient } from './modules/templates/meta-whatsapp.client';
 
 @Module({
   controllers: [
@@ -46,6 +49,7 @@ import { RuntimeSkillsController } from './modules/runtime/runtime-skills.contro
     ConversationsController,
     ArchiveController,
     RuntimeSkillsController,
+    TemplatesController,
   ],
   providers: [
     PrismaService,
@@ -61,6 +65,8 @@ import { RuntimeSkillsController } from './modules/runtime/runtime-skills.contro
     AuthorizationEngine,
     ValeriSource,
     ArchiveService,
+    TemplatesService,
+    MetaWhatsappClient,
   ],
 })
 export class AppModule implements NestModule {

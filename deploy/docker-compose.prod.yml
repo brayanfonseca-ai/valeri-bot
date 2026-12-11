@@ -1,0 +1,93 @@
+# Producción en AWS (EC2 compartida con Protheo). Proyecto "pharitech": nombres, red y volúmenes propios.
+# NO publica el 80 (es de Protheo) ni el 5432. Solo el 443 (Caddy, HTTPS automático).
+#
+#   cd /opt/pharitech/deploy && docker compose -p pharitech -f docker-compose.prod.yml up -d --build
+#
+# Secretos: deploy/.env (POSTGRES_PASSWORD, DOMINIO, PORTAL_IPS), deploy/.env.portal y deploy/.env.valeri (chmod 600, fuera de git).
+name: pharitech
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: pharitech-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pharitech
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD en deploy/.env}
+      POSTGRES_DB: gobierno_agentes
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pharitech -d gobierno_agentes"]
+      interval: 5s
+      retries: 20
+    mem_limit: 512m
+    logging: &logs
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  backend:
+    build:
+      context: ../portal-agentes-pharitech
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    image: pharitech-backend:latest
+    container_name: pharitech-backend
+    restart: unless-stopped
+    env_file: .env.portal
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgresql://pharitech:${POSTGRES_PASSWORD}@db:5432/gobierno_agentes?schema=public
+      VALERI_DATABASE_URL: postgresql://pharitech:${POSTGRES_PASSWORD}@db:5432/valeri_bot?schema=public
+      UPLOADS_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 512m
+    logging: *logs
+
+  valeri:
+    build:
+      context: ../valeri-bot
+    image: pharitech-valeri:latest
+    container_name: pharitech-valeri
+    restart: unless-stopped
+    env_file: .env.valeri
+    environment:
+      PORT: 3010
+      DATABASE_URL: postgresql://pharitech:${POSTGRES_PASSWORD}@db:5432/valeri_bot?schema=public
+      # Gobierno de opciones desde el portal (red interna de Docker)
+      PORTAL_API_URL: http://backend:3000/api/v1
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 512m
+    logging: *logs
+
+  web:
+    build:
+      context: ../portal-agentes-pharitech
+      dockerfile: infrastructure/docker/web.Dockerfile
+    image: pharitech-web:latest
+    container_name: pharitech-web
+    restart: unless-stopped
+    environment:
+      DOMINIO: ${DOMINIO:?falta DOMINIO en deploy/.env}
+      PORTAL_IPS: ${PORTAL_IPS:?falta PORTAL_IPS en deploy/.env}
+    ports:
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - valeri
+    mem_limit: 256m
+    logging: *logs
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

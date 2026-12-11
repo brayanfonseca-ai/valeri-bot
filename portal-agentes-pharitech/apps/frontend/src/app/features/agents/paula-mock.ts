@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
 import { AgentSwitcher } from './agent-switcher';
 import { TopSearchService } from '../../core/top-search.service';
+import { TemplatesPanel } from './templates-panel';
 import { COMPANIES, agentByCode, companyName } from '../../core/catalog';
 import { newIds } from '../../core/ids';
 import { Icon } from '../../shared/icon';
@@ -91,12 +92,15 @@ type Tab = (typeof TABS)[number];
 
 @Component({
   selector: 'ph-paula-mock',
-  imports: [FormsModule, Icon, AgentSwitcher],
+  imports: [FormsModule, Icon, AgentSwitcher, TemplatesPanel],
   templateUrl: './paula-mock.html',
   styleUrl: './paula-mock.scss',
 })
 export class PaulaMock {
   private readonly auth = inject(AuthService);
+  /** Plantillas de WhatsApp: solo con el permiso templates.manage (Roles → Matriz). */
+  protected readonly canTemplates = computed(() => this.auth.can('templates.manage'));
+  protected readonly showTemplates = signal(false);
   protected get agent() { return agentByCode('paula')!; }
   protected readonly companyName = companyName;
   protected get companies() { return COMPANIES().filter((c) => this.agent.companies.includes(c.code)); }

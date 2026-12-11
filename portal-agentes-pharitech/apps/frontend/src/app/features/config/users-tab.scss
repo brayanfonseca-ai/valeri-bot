@@ -15,34 +15,33 @@
 .table::-webkit-scrollbar { height: 10px; }
 .table::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 10px; }
 .table::-webkit-scrollbar-track { background: transparent; }
-.th, .tr {
+/* Mismo formato que la tabla de Políticas de acceso (estándar del portal) */
+.tr {
   display: grid;
-  grid-template-columns: minmax(280px, 2.4fr) 170px 110px minmax(170px, 1.2fr) 120px 270px;
-  align-items: center; gap: 12px; padding: 11px 16px; min-width: 1140px;
+  grid-template-columns: 80px minmax(200px, 1.6fr) 150px 160px minmax(150px, 1fr) 130px 100px 240px;
+  align-items: center; gap: 12px; padding: 11px 16px; min-width: 1240px;
+  border-bottom: 1px solid var(--line); font-size: 13px;
 }
-/* Mismo encabezado que la tabla de Políticas de acceso (estilo estándar del portal) */
-.th { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
-.tr { border-bottom: 1px solid var(--line); font-size: 13px; }
+.th { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .tr:last-child { border-bottom: 0; }
-.tr:hover { background: rgba(var(--accent-rgb), 0.05); }
+.tr:not(.th):hover { background: rgba(var(--accent-rgb), .05); }
+.tr.off { opacity: .55; }
+.tr em { font-style: normal; font-size: 11px; color: var(--muted); }
+.tr ph-icon { color: var(--muted); vertical-align: -2px; }
+.block { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.small { font-size: 12px; }
 
-.who { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-.who-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.who-txt b { display: inline; }
-.who-txt small { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.co-line ph-icon { color: var(--accent-text); flex: none; }
-.av { width: 34px; height: 34px; flex: none; display: grid; place-items: center; font-style: normal; font-weight: 700; border-radius: 8px; color: var(--accent-text); background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.35); }
-.you { font-style: normal; font-size: 10px; padding: 1px 7px; border-radius: 4px; color: #1d1300; background: var(--accent); margin-left: 6px; }
+.who { min-width: 0; }
+.you { font-style: normal; font-size: 10px; padding: 1px 7px; border-radius: 4px; color: #1d1300 !important; background: var(--accent); margin-left: 6px; }
 
-.state { font-size: 12px; white-space: nowrap; }
-.state.on { color: var(--ok); }
-.state.warn { color: var(--warn); }
-.state.off { color: var(--bad); }
+.st { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.st.on { color: var(--ok); }
+.st.warn { color: var(--warn); }
 
-.last { color: var(--muted); font-size: 12px; white-space: nowrap; }
-/* Acciones en una sola fila: Editar · Suspender/Activar · Eliminar */
+.last { color: var(--muted); white-space: nowrap; }
+/* Acciones en una sola fila, mismo tamaño que en Políticas */
 .acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
-.acts .btn-ghost { height: 30px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
+.acts .btn-ghost { height: 28px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .btn-ghost.danger { color: var(--bad-text); border-color: rgba(239,68,68,.35); }
 .btn-ghost.danger:hover { background: rgba(239,68,68,.08); }
 .note { margin-top: 14px; font-size: 12px; color: var(--muted); max-width: 900px; }

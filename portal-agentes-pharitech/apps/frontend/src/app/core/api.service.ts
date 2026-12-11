@@ -18,6 +18,8 @@ function resolveBase(): string {
   // Solo el dev-server de Angular (puerto 4200, ng serve) tiene proxy a /api (proxy.conf.json).
   // Cualquier otro puerto (8090 = Nginx de la demo, estatico) debe llamar al backend directo.
   if (isLocal && port === '4200') return '/api/v1';
+  // Producción: el portal se sirve por HTTPS (443) detrás de Caddy, que reenvía /api al backend.
+  if (port === '' || port === '443' || port === '80') return '/api/v1';
   return `${protocol}//${hostname}:3000/api/v1`;
 }
 
@@ -28,6 +30,11 @@ export class ApiService {
 
   private actorRef = '';
   private actorId = '';
+
+  /** Base de la API (para recursos que carga el navegador directo, como imágenes). */
+  baseUrl() {
+    return this.base;
+  }
 
   setActor(ref: string, id: string) {
     this.actorRef = ref;
