@@ -55,6 +55,8 @@ import {
   mesesDisponibles,
   OPCIONES_MENU,
 } from './menu'
+import { iniciarCierreJornada } from './queos'
+import { opcionHabilitada, refrescarGobernanza } from './gobernanza'
 import { obtenerRegistro } from './registros'
 import {
   aniosInicio,
@@ -92,6 +94,21 @@ export type Siguiente = 'menu' | 'nada'
 
 const oculto = (waId: string) => `******${(waId ?? '').slice(-4)}`
 
+/** Opción del menú a la que pertenece un id (la fila misma o una sub-lista suya). */
+function opcionPadre(id: string): string | null {
+  if (esOpcionMenu(id)) return id
+  if (leerIdComprobante(id)) return 'comprobante'
+  if (leerIdSolicitud(id) || leerIdInicio(id)) return 'solicitar_vacaciones'
+  return null
+}
+
+/** Respuesta estándar de una opción deshabilitada en el portal, y cierre con "¿otra consulta?". */
+async function enviarMantenimiento(opcion: string, waId: string, provider: MetaProvider, enviar: Enviar) {
+  const titulo = OPCIONES_MENU.find((o) => o.id === opcion)?.title ?? 'Esta opción'
+  await enviar(MSG.opcionEnMantenimiento(titulo))
+  await enviarOtraConsulta(provider, waId)
+}
+
 /** true si el id corresponde a algo que este módulo sabe atender. */
 export function esSeleccionConocida(id: unknown): id is string {
   return (
@@ -110,6 +127,19 @@ export async function atenderSeleccion(id: string, waId: string, provider: MetaP
 
   // "🏠 Menú principal" desde cualquier lista: solo se muestra el menú.
   if (id === ID_VOLVER_MENU) return 'menu'
+
+  // ── Gobierno desde el portal: opción (o sub-lista de ella) deshabilitada = en mantenimiento ──
+  // Cubre la fila del menú, listas viejas reenviadas y el botón "Hablar con agente".
+  const padre = opcionPadre(id)
+  if (padre) {
+    await refrescarGobernanza()
+    if (!opcionHabilitada(padre)) {
+      console.log(`[gobernanza] ${oculto(waId)} pidió "${padre}" y está deshabilitada en el portal`)
+      if (padre === 'solicitar_vacaciones') borrarEnCurso(waId)
+      await enviarMantenimiento(padre, waId, provider, enviar)
+      return 'nada'
+    }
+  }
 
   // ── "Solicitar vacaciones": fecha de inicio (año, mes, día) ──
   const ini = leerIdInicio(id)
@@ -182,6 +212,15 @@ export async function atenderSeleccion(id: string, waId: string, provider: MetaP
       }
       const opcion = OPCIONES_MENU.find((o) => o.id === id)
       await enviar(MSG.opcionEnConstruccion(opcion?.title ?? 'Hablar con agente'))
+      await enviarOtraConsulta(provider, waId)
+      return 'nada'
+    }
+    case 'cierre_jornada': {
+      // QUEOS con la cédula de la autenticación (no se le vuelve a pedir). Los botones de motivo y
+      // la captura los atiende el enrutador de queos.ts, antes de BuilderBot.
+      const r = await iniciarCierreJornada(waId, registro.cedula)
+      if (r === 'iniciado') return 'nada'
+      await enviar(r === 'no_configurado' ? MSG.opcionEnConstruccion('Cierre de jornada') : MSG.errorConsulta)
       await enviarOtraConsulta(provider, waId)
       return 'nada'
     }
@@ -435,6 +474,12 @@ export async function atenderCalendario(
   enviar: Enviar,
 ): Promise<void> {
   if (!(await obtenerRegistro(waId))) return
+  await refrescarGobernanza()
+  if (!opcionHabilitada('solicitar_vacaciones')) {
+    borrarEnCurso(waId)
+    await enviarMantenimiento('solicitar_vacaciones', waId, provider, enviar)
+    return
+  }
   const inicio = respuesta ? leerFechaIso(respuesta.fecha) : null
   if (!respuesta || !inicio || !inicioPermitido(inicio)) {
     console.log(`[calendario] fecha no válida de ${oculto(waId)}: ${respuesta?.fecha ?? '(ilegible)'}`)
@@ -484,6 +529,13 @@ export async function atenderResumen(
 ): Promise<Siguiente> {
   const registro = await obtenerRegistro(waId)
   if (!registro) return 'nada'
+  // Una solicitud abierta no se puede confirmar si la habilidad quedó en mantenimiento.
+  await refrescarGobernanza()
+  if (!opcionHabilitada('solicitar_vacaciones')) {
+    borrarEnCurso(waId)
+    await enviarMantenimiento('solicitar_vacaciones', waId, provider, enviar)
+    return 'nada'
+  }
   const sol = obtenerEnCurso(waId)
   if (!sol) {
     await enviar(MSG.solicitud.vencida)

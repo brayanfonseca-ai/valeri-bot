@@ -7,14 +7,17 @@ import { dirname, resolve } from 'node:path'
 import { createBot, createFlow, createProvider, MemoryDB } from '@builderbot/bot'
 import { MetaProvider } from '@builderbot/provider-meta'
 import { agenteConfigurado, agenteVialConfigurado } from './agente'
+import { recordarUserId } from './autenticador'
 import { config } from './config'
 import { prisma } from './db'
 import { bienvenidaFlow } from './flows/bienvenida.flow'
 import { confirmacionFlow } from './flows/registro.flow'
 import { MSG } from './mensajes'
-import { enrutadorQueos, queosConfigurado, queosEnCurso } from './queos'
+import { enrutadorQueos, queosConfigurado, queosEnCurso, usarCedulaAutenticada } from './queos'
+import { obtenerRegistro } from './registros'
 import { guardarJsonContacts, iniciarBarridoSesiones, registrarEntrante, registrarSaliente } from './sesiones'
 import { borrarEnCurso } from './solicitud'
+import { iniciarGobernanza } from './gobernanza'
 
 // Un error en un mensaje no debe tumbar el bot completo: se registra y se sigue.
 process.on('unhandledRejection', (error) => console.error('[valeri-bot] error no controlado:', error))
@@ -50,6 +53,8 @@ async function main() {
   // QUEOS (cierre de jornada): va PRIMERO. Saca del webhook los mensajes del cierre para que
   // BuilderBot (registro, menú, agentes) nunca los vea. Ver src/queos.ts.
   if (queosConfigurado()) {
+    // El cierre usa la cédula con la que el empleado se autenticó (nunca se la vuelve a pedir).
+    usarCedulaAutenticada(async (waId) => (await obtenerRegistro(waId))?.cedula)
     ;(adapterProvider.server as unknown as { use: (fn: ReturnType<typeof enrutadorQueos>) => void }).use(enrutadorQueos())
   }
 
@@ -82,6 +87,7 @@ async function main() {
     console.log(`[sesiones] aviso de cierre por inactividad enviado a ******${waId.slice(-4)}`)
   })
   console.log(`[valeri-bot] escuchando en el puerto ${config.port} (webhook: /webhook, health: /health)`)
+  iniciarGobernanza()
   console.log(`[valeri-bot] sesiones: cierre por inactividad a los ${config.sesion.timeoutMin} min`)
   console.log(`[valeri-bot] validación de empleados: modo "${config.validacion.modo}"`)
   // Estado del agente de IA ("Hablar con agente").
@@ -102,6 +108,8 @@ async function main() {
     const total = await prisma.user.count({ where: { active: true } })
     console.log(`[valeri-bot] empleados autorizados en la tabla users: ${total}`)
     if (total === 0) console.warn('[valeri-bot] la tabla users está vacía: nadie podrá validarse (npm run db:importar-usuarios).')
+  } else if (config.validacion.modo === 'otp') {
+    console.log(`[valeri-bot] autenticador OTP: ${config.otp.baseUrl} (bot ${config.otp.botId})`)
   } else if (config.validacion.modo === 'abierta') {
     console.warn('[valeri-bot] MODO PRUEBAS: todo el que confirme sus datos queda autorizado (VALERI_VALIDACION=abierta).')
   } else if (!config.validacion.etlUrl) {
@@ -159,8 +167,23 @@ function conectarJsonContacts(provider: MetaProvider) {
           for (const cambio of entrada?.changes ?? []) {
             const valor = cambio?.value
             // Solo mensajes de alguien (no notificaciones de entregado/leído).
+            // Avisos de entrega de Meta (enviado / entregado / leído / fallido). Los fallidos se dejan
+            // en el log con el código de error de Meta: así se sabe por qué un mensaje (ej. el OTP) no llegó.
+            for (const st of Array.isArray(valor?.statuses) ? valor.statuses : []) {
+              const destino = `******${String(st?.recipient_id ?? '').slice(-4)}`
+              if (st?.status === 'failed') {
+                for (const e of Array.isArray(st?.errors) ? st.errors : [{}]) {
+                  console.warn(`[entrega] FALLÓ a ${destino}: código ${e?.code ?? '?'} ${e?.title ?? ''} ${e?.error_data?.details ?? e?.message ?? ''}`.trim())
+                }
+              } else if (st?.status) {
+                const tipo = st?.pricing?.category ? ` (${st.pricing.category})` : ''
+                console.log(`[entrega] ${st.status} a ${destino}${tipo}`)
+              }
+            }
             if (Array.isArray(valor?.messages) && valor.messages.length && Array.isArray(valor?.contacts)) {
               void guardarJsonContacts(valor.contacts)
+              // user_id de Meta = id_celular del autenticador OTP (ver src/autenticador.ts).
+              recordarUserId(valor.contacts)
             }
           }
         }

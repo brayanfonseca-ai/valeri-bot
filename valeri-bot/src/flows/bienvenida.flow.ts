@@ -5,12 +5,16 @@ import { MSG } from '../mensajes'
 import { enviarMenu } from '../menu'
 import { atenderCalendario, atenderOtraConsulta, atenderResumen, atenderSeleccion, esSeleccionConocida, leerOtraConsulta } from '../opciones'
 import { leerBotonResumen } from '../solicitud'
-import { obtenerRegistro } from '../registros'
+import { guardarRegistro, obtenerRegistro, revocarRegistro } from '../registros'
+import { buscarActivo, validarLinea } from '../autenticador'
 import { consumirCierrePorInactividad, estadoAgente, finalizarSesion } from '../sesiones'
 import { agenteDisponiblePara, agenteVialConfigurado } from '../agente'
 import { atenderConAgente, salirModoAgente } from '../modo-agente'
 import { esBoton, formatearCedula, formatearTelefono } from '../validadores'
 import { confirmacionFlow } from './registro.flow'
+import { config } from '../config'
+import { atenderAutenticacion } from '../registro-otp'
+import { opcionHabilitada, refrescarGobernanza } from '../gobernanza'
 
 /**
  * Punto de entrada: todo mensaje que no responde a una pregunta en curso.
@@ -36,8 +40,36 @@ export const bienvenidaFlow = addKeyword<MetaProvider, MemoryDB>(EVENTS.WELCOME)
     // (contacts/users) es permanente, así que un empleado ya validado va directo al menú.
     if (consumirCierrePorInactividad(ctx.from)) await state.clear()
 
+    // ── Puerta de entrada con el autenticador OTP (CADA mensaje, cualquier persona) ──
+    // Con el CO (user_id de Meta) se consulta Validar_linea:
+    //   false -> va directo al autenticador (se borra cualquier registro local);
+    //   true  -> sigue al menú sin autenticarse. Si Valeri aún no lo tiene registrado, se confirma
+    //            que esté "Activo" (Validar_linea también responde true a quien solo se identificó sin
+    //            validar el código) y se toma de ahí su cédula para el menú.
+    // No aplica mientras está a mitad de la autenticación (formulario, empresa o código).
+    let registro = await obtenerRegistro(ctx.from)
+    const enAutenticacion = Boolean(state.get('otpPaso')) || Boolean((ctx as { nfm_reply?: unknown }).nfm_reply)
+    if (config.validacion.modo === 'otp' && !enAutenticacion) {
+      const existe = await validarLinea(ctx.from)
+      if (existe === false && registro) {
+        console.log(`[otp] Validar_linea=false: ******${(ctx.from ?? '').slice(-4)} va al autenticador`)
+        await revocarRegistro(ctx.from).catch(() => undefined)
+        registro = undefined
+      }
+      const activo = existe === true && !registro ? await buscarActivo(ctx.from) : undefined
+      if (activo) {
+        try {
+          await guardarRegistro(ctx.from, { cedula: activo.cedula, telefono: activo.telefono, confirmadoEn: new Date().toISOString() }, 'BUK')
+          registro = await obtenerRegistro(ctx.from)
+          console.log(`[otp] ******${(ctx.from ?? '').slice(-4)} ya estaba Activo en el autenticador: entra sin código`)
+        } catch (error) {
+          console.error('[otp] no se pudo registrar al usuario activo:', error instanceof Error ? error.message : error)
+        }
+      }
+    }
+
     // ── Usuario autorizado: menú ───────────────────────────────────────────
-    if (await obtenerRegistro(ctx.from)) {
+    if (registro) {
       // ── Modo agente de IA ("Hablar con agente") ──────────────────────────
       const estado = await estadoAgente(ctx.from)
       if (estado?.agentMode) {
@@ -46,7 +78,11 @@ export const bienvenidaFlow = addKeyword<MetaProvider, MemoryDB>(EVENTS.WELCOME)
         const texto = String(c.body ?? '').trim()
         const pideMenu = !interactivo && ['menú', 'menu', 'salir', 'volver'].some((p) => esBoton(texto, p))
         const esVial = estado.tipoAgente === 'vial'
-        const disponible = esVial ? agenteVialConfigurado() : agenteDisponiblePara(ctx.from)
+        // Si en el portal se deshabilitó la habilidad (mantenimiento), quien ya estaba dentro sale al menú.
+        await refrescarGobernanza()
+        const habilitada = opcionHabilitada(esVial ? 'novedades_viales' : 'agente')
+        const disponible = habilitada && (esVial ? agenteVialConfigurado() : agenteDisponiblePara(ctx.from))
+        if (!habilitada && !pideMenu) await flowDynamic(MSG.opcionEnMantenimiento(esVial ? 'Novedades viales' : 'Hablar con agente'))
         if (pideMenu || !disponible) {
           await salirModoAgente(ctx.from, pideMenu ? 'usuario' : 'agente_no_disponible')
           if (pideMenu) await flowDynamic(esVial ? MSG.vial.salida : MSG.agente.salida)
@@ -116,6 +152,11 @@ export const bienvenidaFlow = addKeyword<MetaProvider, MemoryDB>(EVENTS.WELCOME)
         if (siguiente === 'nada') return
       }
       await enviarMenu(provider, ctx.from)
+      return
+    }
+
+    // ── Usuario sin registrar con el autenticador OTP: empresa y código ────
+    if (config.validacion.modo === 'otp' && (await atenderAutenticacion(ctx, { provider, state, flowDynamic: (t) => flowDynamic(t) }))) {
       return
     }
 

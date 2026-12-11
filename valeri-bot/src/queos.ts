@@ -4,8 +4,10 @@
  * Valeri y QUEOS comparten el número de WhatsApp, y Meta permite UNA sola URL de webhook.
  * Este módulo recibe el webhook ANTES que BuilderBot y decide quién es el dueño de cada mensaje:
  *
- *   - QUEOS (stack AWS `valeri-queos-whatsapp`, sin cambios) sigue enviando las plantillas
- *     desde la Lambda `notify` y guarda la sesión del empleado en DynamoDB.
+ *   - QUEOS (stack AWS `valeri-queos-whatsapp`) envía la plantilla desde la Lambda `notify`, que pasa a
+ *     ser SOLO INFORMATIVA. El cierre se inicia desde el menú de Valeri ("Cierre de jornada", ver
+ *     iniciarCierreJornada) con la cédula de la autenticación: ya no se pide el documento.
+ *     Por transición, un botón "Sí, finalizar" de una plantilla vieja también usa esa cédula.
  *   - Valeri lee esa misma sesión. Si el mensaje pertenece al cierre de jornada, lo atiende
  *     aquí (misma lógica que la Lambda `webhook`) y lo QUITA del webhook: BuilderBot nunca lo ve,
  *     así que no hay registro, menú ni agente de por medio. Todo lo demás sigue a Valeri intacto.
@@ -77,6 +79,10 @@ const TXT = {
   done: (h: string) => `Listo, tu jornada quedó finalizada a las ${h}.`,
   evidenceOk: ' Recibimos tu captura; tu jefe inmediato revisará el caso.',
   alreadyClosed: 'Tu jornada ya se encuentra cerrada. No necesitas hacer nada más.',
+  /** La cédula con la que se autenticó en Valeri no existe en QUEOS (ya no se le pide escribirla). */
+  docNotInQueos: 'No encontramos tu documento en QUEOS. Por favor marca tu salida directamente en QUEOS o comunícate con tu jefe inmediato.',
+  /** Botón de una plantilla vieja ("Sí, finalizar") de alguien que aún no se autentica en Valeri. */
+  needsAuth: 'Para finalizar tu jornada escríbeme cualquier mensaje, verifica tu identidad y elige *Cierre de jornada* en el menú.',
   imageInvalid: 'La imagen no es válida o supera 10 MB. Envía otra captura o escribe NO para continuar sin ella.',
   retryLater: 'No pudimos finalizar tu jornada en este momento. Elige de nuevo el motivo para reintentar.',
   failed: 'No pudimos finalizar tu jornada por WhatsApp. Por favor márcala directamente en QUEOS.',
@@ -400,8 +406,9 @@ async function cerrar(tel: string, s: Sesion, evidencia?: { base64: string; cont
       await enviarTexto(tel, TXT.alreadyClosed)
       return
     case 'EMP_002':
-      await guardarSesion(tel, { ...s, state: 'AWAITING_DOCUMENT', reason: undefined, identificationNumber: undefined })
-      await enviarTexto(tel, TXT.docNotFound(String(s.identificationNumber ?? '')))
+      // La cédula viene de la autenticación de Valeri: no se le pide escribirla de nuevo.
+      await borrarSesion(tel)
+      await enviarTexto(tel, TXT.docNotInQueos)
       return
     case 'VAL_007':
       await guardarSesion(tel, { ...s, state: 'AWAITING_EVIDENCE' })
@@ -435,17 +442,23 @@ async function atender(m: MensajeMeta): Promise<void> {
 
   switch (s.state) {
     case 'AWAITING_DECISION': {
+      // Transición: plantilla vieja con botones. La plantilla nueva es solo informativa y el cierre
+      // se inicia desde el menú de Valeri ("Cierre de jornada"). En ambos casos se usa la cédula
+      // con la que el empleado se autenticó; nunca se le pide escribirla.
       const d = decision(m)
       if (d === 'NO') return enviarTexto(tel, TXT.later)
       if (d !== 'YES') return
+      const cedula = await cedulaAutenticada?.(tel)
+      if (!cedula) return enviarTexto(tel, TXT.needsAuth)
       const ts = Number(m.timestamp) * 1000
       await guardarSesion(tel, {
         ...s,
-        state: 'AWAITING_DOCUMENT',
+        state: 'AWAITING_REASON',
+        identificationNumber: cedula,
         confirmedAt: isoLocal(Number.isFinite(ts) && ts > 0 ? ts : Date.now(), config.queos.zona),
         conversationId: `wa-${m.id}`.slice(0, 100),
       })
-      return enviarTexto(tel, TXT.askDocument)
+      return enviarMotivos(tel, TXT.askReason)
     }
     case 'AWAITING_DOCUMENT': {
       const doc = documentoDe(m)
@@ -480,6 +493,48 @@ async function atender(m: MensajeMeta): Promise<void> {
       if (m.type === 'text' && /^no\b/.test(norm(m.text?.body))) return cerrar(tel, { ...s, reason: 'MARK_ERROR' })
       return enviarTexto(tel, TXT.askEvidenceAgain)
     }
+  }
+}
+
+// ── Cierre de jornada desde el menú de Valeri ──────────────────────────────
+
+/**
+ * Cómo obtener la cédula del empleado autenticado (la registra app.ts con obtenerRegistro).
+ * Se inyecta para no crear una dependencia circular queos -> registros -> ...
+ */
+let cedulaAutenticada: ((waId: string) => Promise<string | undefined>) | undefined
+export function usarCedulaAutenticada(fn: (waId: string) => Promise<string | undefined>): void {
+  cedulaAutenticada = fn
+}
+
+export type InicioCierre = 'iniciado' | 'no_configurado' | 'error'
+
+/**
+ * Opción "Cierre de jornada" del menú (empleado YA autenticado). Crea o reemplaza la sesión de QUEOS
+ * directamente en "motivo" con la cédula de la autenticación, la hora de ahora como confirmedAt,
+ * y envía los botones de motivo. Desde aquí el enrutador del webhook atiende el resto del cierre.
+ */
+export async function iniciarCierreJornada(waId: string, cedula: string): Promise<InicioCierre> {
+  if (!queosConfigurado()) return 'no_configurado'
+  try {
+    const previa = await leerSesion(waId)
+    await guardarSesion(waId, {
+      ...(previa ?? {}),
+      state: 'AWAITING_REASON',
+      identificationNumber: cedula,
+      reason: undefined,
+      confirmedAt: isoLocal(Date.now(), config.queos.zona),
+      conversationId: `wa-menu-${waId.slice(-4)}-${Date.now()}`.slice(0, 100),
+    })
+    if (previa?.queosIdentificationNumber && previa.queosIdentificationNumber !== cedula) {
+      console.warn(`[queos] la cédula autenticada no coincide con la del aviso de QUEOS (${oculto(waId)})`)
+    }
+    await enviarMotivos(waId, TXT.askReason)
+    console.log(`[queos] cierre de jornada iniciado desde el menú por ${oculto(waId)}`)
+    return 'iniciado'
+  } catch (error) {
+    console.error(`[queos] no se pudo iniciar el cierre de ${oculto(waId)}:`, error instanceof Error ? error.message : error)
+    return 'error'
   }
 }
 

@@ -11,12 +11,18 @@ function requerida(nombre: string): string {
   return valor
 }
 
-export type ModoValidacion = 'bd' | 'abierta' | 'etl'
+export type ModoValidacion = 'bd' | 'abierta' | 'etl' | 'otp'
 
 function leerModoValidacion(): ModoValidacion {
-  const valor = process.env.VALERI_VALIDACION?.trim().toLowerCase() || 'bd'
-  if (valor !== 'bd' && valor !== 'abierta' && valor !== 'etl') {
-    throw new Error(`VALERI_VALIDACION debe ser "bd", "abierta" o "etl" (llegó "${valor}").`)
+  // Método oficial: Autenticador OTP (APIs). Por defecto se usa si su configuración está completa;
+  // "bd", "abierta" y "etl" quedan solo como respaldo explícito.
+  const otpListo = Boolean(process.env.OTP_API_BASE?.trim() && process.env.OTP_BOT_TOKEN?.trim())
+  const valor = process.env.VALERI_VALIDACION?.trim().toLowerCase() || (otpListo ? 'otp' : 'bd')
+  if (valor !== 'bd' && valor !== 'abierta' && valor !== 'etl' && valor !== 'otp') {
+    throw new Error(`VALERI_VALIDACION debe ser "bd", "abierta", "etl" u "otp" (llegó "${valor}").`)
+  }
+  if (valor === 'otp' && !(process.env.OTP_API_BASE?.trim() && process.env.OTP_BOT_TOKEN?.trim())) {
+    throw new Error('VALERI_VALIDACION=otp necesita OTP_API_BASE y OTP_BOT_TOKEN en el .env.')
   }
   return valor
 }
@@ -89,6 +95,23 @@ export const config = {
     /** Minutos sin actividad tras los cuales un cierre a medias se cancela y el chat vuelve a Valeri. */
     inactividadMin: Number(process.env.QUEOS_INACTIVIDAD_MIN ?? 30),
   },
+  /**
+   * Autenticador OTP (tv-qa-api-autenticador-otp_v2). Solo se usa con VALERI_VALIDACION=otp.
+   * Ver src/autenticador.ts. Las rutas POST usan el bearer del bot (<bot_id>.<credencial>).
+   */
+  otp: {
+    /** Base de las rutas, sin "/" final. Ej. https://xxxx.execute-api.us-east-2.amazonaws.com/qa/v1 */
+    baseUrl: (process.env.OTP_API_BASE?.trim() || '').replace(/\/+$/, '') || undefined,
+    botToken: process.env.OTP_BOT_TOKEN?.trim() || undefined,
+    /** bot_id: la parte antes del primer "." del bearer, salvo que se defina OTP_BOT_ID. */
+    botId: process.env.OTP_BOT_ID?.trim() || process.env.OTP_BOT_TOKEN?.trim().split('.')[0] || undefined,
+    timeoutMs: Number(process.env.OTP_TIMEOUT_MS ?? 30000),
+    /**
+     * Bearer administrativo de GET /data (opcional). Con él, quien ya está "Activo" en el autenticador
+     * entra directo al menú aunque Valeri no lo tenga registrado (Validar_linea no devuelve estado ni cédula).
+     */
+    adminToken: process.env.OTP_ADMIN_TOKEN?.trim() || undefined,
+  },
   /** Control de sesiones (base valeri_bot). */
   sesion: {
     /** Minutos sin actividad para cerrar una sesión (TIMEOUT) y avisar al empleado. Igual que Paula: 10. */
@@ -125,6 +148,17 @@ export const config = {
   flowCalendario: {
     id: process.env.META_FLOW_CALENDARIO_ID?.trim() || undefined,
     pantalla: 'FECHA_INICIO',
+  },
+  /**
+   * Portal de gobierno de agentes: decide qué opciones del menú están habilitadas.
+   * Sin PORTAL_API_URL el bot funciona como antes (todas las opciones). Ver src/gobernanza.ts.
+   */
+  portal: {
+    baseUrl: (process.env.PORTAL_API_URL?.trim() || '').replace(/\/+$/, '') || undefined,
+    agente: process.env.PORTAL_AGENTE_CODE?.trim() || 'valeri',
+    /** Cada cuánto se refresca el estado de las habilidades (segundos). */
+    refrescoSeg: Number(process.env.PORTAL_REFRESCO_SEG ?? 20),
+    timeoutMs: Number(process.env.PORTAL_TIMEOUT_MS ?? 5000),
   },
   flowRegistro: {
     id: requerida('META_FLOW_ID'),

@@ -87,6 +87,43 @@ export const MSG = {
     'Por favor intenta de nuevo en unos minutos.',
   ].join('\n'),
 
+  /**
+   * Autenticador OTP (VALERI_VALIDACION=otp): empresa y código de verificación.
+   * Lista: encabezado ≤ 60, botón ≤ 20, título de fila ≤ 24, descripción ≤ 72.
+   */
+  otp: {
+    encabezadoEmpresa: '🏢 Tu empresa',
+    preguntaEmpresa: '¡Gracias! Ahora elige la *empresa* en la que trabajas:',
+    botonEmpresa: 'Elegir empresa', // 14
+    seccionEmpresa: 'Empresas',
+    /** Escribió texto en vez de elegir de la lista. */
+    usaLaLista: 'Por favor elige tu empresa tocando *Elegir empresa* 👇',
+    codigoEnviado: [
+      '📲 Te enviamos un *código de verificación de 6 dígitos* por WhatsApp al celular registrado.',
+      'Escríbelo aquí para continuar. Vence en *5 minutos*.',
+    ].join('\n'),
+    codigoFormato: 'Escribe solo los *6 números* del código que te llegó por WhatsApp.',
+    /** Código incorrecto: se cierra la sesión; puede volver a intentar a partir de `hora` (vence el código actual). */
+    codigoIncorrecto: (hora?: string) =>
+      [
+        '❌ El código no es correcto. Por seguridad cerré la sesión.',
+        hora
+          ? `Puedes volver a intentarlo a partir de las *${hora}*: escríbeme y te enviaré un código nuevo.`
+          : 'Escríbeme de nuevo para volver a intentarlo.',
+      ].join('\n'),
+    /** Ya hay un código vigente: todavía no se puede pedir otro. */
+    esperarCodigo: (hora?: string) =>
+      hora
+        ? `⏳ Ya te enviamos un código hace poco. Puedes intentarlo de nuevo a partir de las *${hora}*.`
+        : '⏳ Ya te enviamos un código hace poco. Intenta de nuevo en unos minutos.',
+    codigoVencido: '⌛ El código venció. Escríbeme de nuevo para enviarte uno nuevo.',
+    bloqueado: [
+      '🔒 Por seguridad bloqueamos la verificación de este número después de varios intentos fallidos.',
+      'Comunícate con el área de *Gestión Humana* para desbloquearla.',
+    ].join('\n'),
+    errorEnvio: 'No pude enviarte el código en este momento 🙏 Intenta de nuevo en unos minutos.',
+  },
+
   /** Menú principal (lista). Ver límites en menu.ts. */
   menu: {
     encabezado: '📋 Menú principal',
@@ -157,6 +194,11 @@ export const MSG = {
 
   /** Respuesta temporal mientras una opción del menú no está desarrollada. */
   opcionEnConstruccion: (titulo: string) => `🚧 *${titulo}* estará disponible muy pronto.`,
+  /** Habilidad deshabilitada en el portal de gobierno (ventana de mantenimiento). */
+  opcionEnMantenimiento: (titulo: string) =>
+    `🛠️ *${titulo}* está en mantenimiento en este momento. Por favor intenta más tarde.`,
+  /** Todas las opciones deshabilitadas (o el agente suspendido) en el portal. */
+  servicioEnMantenimiento: '🛠️ Valeri está en mantenimiento en este momento. Por favor escríbenos más tarde. 🙏',
 
   /** Falla al consultar ETL (sin API Key, ETL caído, error 5xx). No es culpa del usuario. */
   errorConsulta: [

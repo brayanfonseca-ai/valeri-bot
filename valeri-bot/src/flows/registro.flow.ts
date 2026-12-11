@@ -1,5 +1,6 @@
 import { addKeyword, MemoryDB, utils } from '@builderbot/bot'
 import type { MetaProvider } from '@builderbot/provider-meta'
+import { enviarEmpresas } from '../autenticador'
 import { config } from '../config'
 import { consumirCierrePorInactividad, registrarIntento } from '../sesiones'
 import { enviarFormulario } from '../formulario'
@@ -64,6 +65,13 @@ export const confirmacionFlow = addKeyword<MetaProvider, MemoryDB>(utils.setEven
         console.log(`[registro] cédula ya vinculada a otro número; rechazado ${oculto}`)
         void registrarIntento(waId, { documento: cedula, telefono, resultado: 'CEDULA_EN_OTRO_NUMERO' })
         return endFlow(MSG.cedulaYaVinculada)
+      }
+
+      // 2a. Modo "otp": se pide la empresa (lista) y el resto lo hace registro-otp.ts desde bienvenida.
+      if (config.validacion.modo === 'otp') {
+        await state.update({ otpPaso: 'empresa' })
+        await enviarEmpresas(provider, waId)
+        return endFlow()
       }
 
       // 2. Validación: tabla users (modo "bd"), ETL (modo "etl") o abierta (pruebas).

@@ -208,20 +208,6 @@ model JsonContacts {
 }
 
 // ----------------------------------------------------------------------------
-// autentication: traza de la autenticación por código (PREVISTA, aún no se usa).
-// Flujo futuro: el usuario escribe cédula y teléfono -> una API envía por WhatsApp un código
-// -> el usuario lo digita. Cada intento queda aquí: status 1 = aprobado, 0 = no pasó.
+// (La tabla `autentication` se eliminó en 20261209120000_drop_autentication: la autenticación
+// por código vive solo en el Autenticador OTP, ver src/autenticador.ts.)
 // ----------------------------------------------------------------------------
-model Autentication {
-  id        String   @id @default(uuid())
-  document  String   // cédula que escribió el usuario
-  phone     String   // teléfono que escribió el usuario
-  code      String   // código de autenticación enviado por WhatsApp
-  status    Int      @default(0) @db.SmallInt // 1 = aprobado, 0 = no pasó la autenticación
-  createdAt DateTime @default(now()) @map("created_at")
-
-  @@index([document])
-  @@index([phone])
-  @@index([createdAt])
-  @@map("autentication")
-}

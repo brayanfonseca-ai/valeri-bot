@@ -1,7 +1,17 @@
 # Valeri — Autenticación por código (diseño previsto)
 
-> **Estado:** PREVISTO. Solo existe la tabla `autentication` en la base `valeri_bot` (vacía).
-> **No hay código que la use** y el flujo actual de registro **no se ha modificado**.
+> **Estado (actualizado):** IMPLEMENTADO con el **Autenticador OTP** (`tv-qa-api-autenticador-otp_v2`, QA).
+> Es el método oficial (`VALERI_VALIDACION=otp`, o vacío con `OTP_API_BASE` + `OTP_BOT_TOKEN`).
+> Flujo: ventana (cédula + celular) → confirmación → lista **"Elegir empresa"** (company_id 1, 1, 34, 35, 36, 37)
+> → `POST /post_indentificar` → `POST /post_autenticar_otp` (la API envía el código con la plantilla `tv_auth_otp`)
+> → el empleado escribe el código → `POST /post_validar_otp` → registro en `contacts` + menú.
+> `id_celular` = `contacts[].user_id` del webhook de Meta. El código, los intentos y el estado viven SOLO en
+> la API (DynamoDB del autenticador). **La tabla `autentication` se eliminó** (migración
+> `20261209120000_drop_autentication`). Estados de la API: `post_indentificar` deja **"Validado"** (id_estado 1,
+> falta el OTP) y solo `post_validar_otp` deja **"Activo"**: Valeri siempre envía el OTP tras identificar.
+> Con un número ya registrado, `Validar_linea` se consulta una vez por sesión: si responde `existe:false`, se borra
+> la verificación local y se vuelve a autenticar. Código: `src/autenticador.ts`, `src/registro-otp.ts`.
+> El resto de este documento es el diseño original y se conserva como contexto.
 > Este documento guarda todo el contexto para que, cuando se pida "implementa la autenticación",
 > se pueda hacer sin volver a preguntar lo ya definido.
 >

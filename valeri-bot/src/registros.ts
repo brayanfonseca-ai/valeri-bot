@@ -34,6 +34,11 @@ export async function obtenerRegistro(waId: string): Promise<Registro | undefine
   }
 }
 
+/** Quita la verificación local del número (la API del autenticador ya no lo reconoce). */
+export async function revocarRegistro(waId: string): Promise<void> {
+  await prisma.contact.update({ where: { waId }, data: { verifiedAt: null, userId: null } })
+}
+
 /** wa_id que ya tiene vinculada esa cédula (validado), si existe. */
 export async function buscarNumeroPorCedula(cedula: string): Promise<string | undefined> {
   const c = await prisma.contact.findFirst({

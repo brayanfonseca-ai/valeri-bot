@@ -1,5 +1,6 @@
 import type { MetaProvider } from '@builderbot/provider-meta'
 import { BOTONES_OTRA_CONSULTA, MSG } from './mensajes'
+import { opcionHabilitada, refrescarGobernanza } from './gobernanza'
 
 /**
  * Menús tipo lista de WhatsApp.
@@ -19,6 +20,8 @@ export const OPCIONES_MENU = [
   { id: 'agente', title: 'Hablar con agente', description: 'Pregúntale al agente lo que necesites en tus palabras' },
   // Agente de novedades viales (AgentCore, independiente del de RR. HH.). Sin VIAL_AGENTE_ARN: "en desarrollo".
   { id: 'novedades_viales', title: 'Novedades viales', description: 'Cierres, accidentes y restricciones en tu ruta' },
+  // QUEOS: cierre de jornada con la cédula de la autenticación (src/queos.ts → iniciarCierreJornada).
+  { id: 'cierre_jornada', title: 'Cierre de jornada', description: 'Finaliza tu jornada si no marcaste la salida' },
 ] as const
 
 export type IdOpcion = (typeof OPCIONES_MENU)[number]['id']
@@ -27,14 +30,22 @@ export function esOpcionMenu(id: unknown): id is IdOpcion {
   return OPCIONES_MENU.some((o) => o.id === id)
 }
 
-export function enviarMenu(provider: MetaProvider, to: string) {
+/** Menú principal con SOLO las opciones habilitadas en el portal (gobernanza.ts). */
+export async function enviarMenu(provider: MetaProvider, to: string) {
+  await refrescarGobernanza()
+  const filas = OPCIONES_MENU.filter((o) => opcionHabilitada(o.id)).map((o) => ({ ...o }))
+  if (!filas.length) {
+    // Meta no acepta una lista vacía: todo el agente está en mantenimiento.
+    await provider.sendText(to, MSG.servicioEnMantenimiento)
+    return
+  }
   const m = MSG.menu
   return enviarLista(provider, to, {
     encabezado: m.encabezado,
     cuerpo: m.cuerpo,
     boton: m.boton,
     seccion: m.seccion,
-    filas: OPCIONES_MENU.map((o) => ({ ...o })),
+    filas,
   })
 }
 
@@ -138,7 +149,8 @@ export function enviarOtraConsulta(provider: MetaProvider, to: string, queSeEntr
   return enviarBotones(provider, to, MSG.otraConsulta(queSeEntrego), [
     { id: 'otra_si', titulo: b.si },
     { id: 'otra_finalizar', titulo: b.finalizar },
-    { id: 'otra_agente', titulo: b.agente },
+    // "Hablar con agente" solo si esa habilidad está habilitada en el portal.
+    ...(opcionHabilitada('agente') ? [{ id: 'otra_agente', titulo: b.agente }] : []),
   ])
 }
 

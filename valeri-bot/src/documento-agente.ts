@@ -8,8 +8,9 @@ import { descargarPdf, obtenerCertificado, obtenerComprobante } from './etl'
 import { enviarPdf } from './media'
 import { MSG } from './mensajes'
 import { MESES } from './menu'
+import { opcionHabilitada } from './gobernanza'
 
-export type MotivoDocumento = 'no_encontrado' | 'datos_incompletos' | 'error_tecnico' | 'pedido_invalido'
+export type MotivoDocumento = 'no_encontrado' | 'datos_incompletos' | 'error_tecnico' | 'pedido_invalido' | 'en_mantenimiento'
 
 /**
  * Entrega por WhatsApp el PDF que pidió el agente. La cédula es SIEMPRE la del registro
@@ -27,6 +28,8 @@ export async function entregarDocumentoAgente(
   if (tipo !== 'comprobante' && tipo !== 'certificado') return { enviado: false, motivo: 'pedido_invalido' }
   if (year !== undefined && !entero(year, 2000, 2100)) return { enviado: false, motivo: 'pedido_invalido' }
   if (month !== undefined && !entero(month, 1, 12)) return { enviado: false, motivo: 'pedido_invalido' }
+  // El agente IA tampoco entrega un documento cuya opción está deshabilitada en el portal.
+  if (!opcionHabilitada(tipo === 'certificado' ? 'certificado' : 'comprobante')) return { enviado: false, motivo: 'en_mantenimiento' }
 
   try {
     const r = tipo === 'certificado' ? await obtenerCertificado(cedula) : await obtenerComprobante(cedula, year, month)
