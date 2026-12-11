@@ -4,8 +4,10 @@ import { Router } from '@angular/router';
 import { AGENTS, AgentInfo } from '../../core/catalog';
 import { AuthService } from '../../core/auth.service';
 
-/** Consolas en vivo disponibles; el resto de agentes abre su ficha (/agentes/:code). */
-const CONSOLAS = new Set(['valeri', 'paula']);
+/** Consolas en vivo disponibles (bandeja de Conversaciones); el resto de agentes abre su ficha. */
+export const CONSOLAS = new Set(['valeri', 'paula']);
+/** Última bandeja abierta: "Conversaciones" vuelve a ella. */
+export const ULTIMA_CONSOLA = 'ph-ultima-consola';
 
 /** Paleta por agente (estable por código) para la tarjeta y la inicial. */
 const PALETA = [
@@ -139,7 +141,8 @@ export class AgentSwitcher {
 
   protected go(a: AgentInfo) {
     this.open.set(false);
-    void this.router.navigate(['/agentes', a.code]);
+    // Con bandeja: se abre su bandeja de conversaciones. Sin bandeja: su ficha del catálogo.
+    void this.router.navigate(CONSOLAS.has(a.code) ? ['/agentes', a.code] : ['/agentes', a.code, 'ficha']);
   }
 
   protected goAll() {

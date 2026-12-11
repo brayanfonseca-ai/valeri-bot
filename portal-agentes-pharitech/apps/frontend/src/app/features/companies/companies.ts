@@ -58,7 +58,7 @@ import { GovernanceStore } from '../config/governance.store';
             @for (a of agents; track a.code) {
               @let on = a.companies.includes(c.code);
               <div class="ag-row">
-                <a [routerLink]="['/agentes', a.code]">{{ a.name }}</a>
+                <a [routerLink]="['/agentes', a.code, 'ficha']" [queryParams]="{ tab: 'empresas' }">{{ a.name }}</a>
                 <small>{{ on ? skillsOn(a.code, c.code) + ' habilidades' : '' }}</small>
                 @if (canEnable()) {
                   <button type="button" class="sw" [class.on]="on" (click)="run(store.toggleAgentCompany(a.code, c.code))" [disabled]="busy() || (c.status !== 'Activa' && !on)"

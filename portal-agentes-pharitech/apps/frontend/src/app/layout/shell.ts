@@ -1,5 +1,8 @@
 import { Component, HostListener, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter } from 'rxjs';
+import { CONSOLAS } from '../features/agents/agent-switcher';
 import { AuthService } from '../core/auth.service';
 import { companyName } from '../core/catalog';
 import { AppNotification, NotificationService } from '../core/notifications.service';
@@ -8,35 +11,46 @@ import { TopSearchService } from '../core/top-search.service';
 import { HelpContent } from '../features/help/help-content';
 import { Icon } from '../shared/icon';
 
-export interface NavItem { label: string; path: string; icon: string; perm?: string | string[]; superadmin?: boolean; }
+export interface NavItem {
+  label: string; path: string; icon: string; perm?: string | string[];
+  /** Solo el Superadministrador. */
+  superadmin?: boolean;
+  /** Solo si el usuario tiene acceso (políticas) a alguna bandeja de agente. */
+  consoles?: boolean;
+  /** Rutas que dejan el ítem resaltado (por defecto: las que empiezan por `path`). */
+  match?: RegExp;
+}
+export interface NavGroup { title?: string; items: NavItem[]; }
 
-// Menu dinamico segun permisos efectivos (RF14). Es UX: el backend sigue validando todo.
-export const NAV_MAIN: NavItem[] = [
-  { label: 'Inicio', path: '/inicio', icon: 'home' },
-  { label: 'Empresas', path: '/empresas', icon: 'building', perm: 'agents.read' },
-  { label: 'Agentes y bots', path: '/agentes', icon: 'bot', perm: 'agents.read' },
-  { label: 'Habilidades', path: '/habilidades', icon: 'bolt', perm: ['skills.manage', 'agents.read'] },
+// Menú dinámico según permisos efectivos (RF14). Es UX: el backend sigue validando todo.
+// Las rutas anteriores siguen vivas (/habilidades, /configuracion/matriz, /agentes/valeri…).
+const BANDEJAS = /^\/agentes\/(valeri|paula)\/?$/;
+export const NAV: NavGroup[] = [
+  { items: [
+    { label: 'Inicio', path: '/inicio', icon: 'home' },
+    { label: 'Conversaciones', path: '/conversaciones', icon: 'chat', consoles: true, match: BANDEJAS },
+  ] },
+  { title: 'Agentes', items: [
+    { label: 'Catálogo', path: '/agentes', icon: 'grid', perm: 'agents.read', match: /^\/(agentes(?!\/(valeri|paula)\/?$)|habilidades)/ },
+    { label: 'Archivo de agentes y habilidades', path: '/archivo', icon: 'archive', superadmin: true },
+    { label: 'Empresas', path: '/empresas', icon: 'building', perm: 'agents.read' },
+  ] },
+  { title: 'Usuarios y accesos', items: [
+    { label: 'Usuarios del portal', path: '/configuracion/usuarios', icon: 'users', perm: 'users.read' },
+    { label: 'Usuarios de WhatsApp', path: '/usuarios-autenticados', icon: 'chat', perm: 'users.read' },
+    { label: 'Roles y permisos', path: '/configuracion/roles', icon: 'shield', perm: 'roles.read', match: /^\/configuracion\/(roles|matriz)/ },
+    { label: 'Políticas de acceso', path: '/politicas', icon: 'scale', perm: ['policies.manage', 'audit.read'] },
+    { label: 'Auditoría', path: '/configuracion/auditoria', icon: 'list', perm: 'audit.read' },
+  ] },
 ];
-export const NAV_ACCESS: NavItem[] = [
-  { label: 'Usuarios del portal', path: '/configuracion/usuarios', icon: 'users', perm: 'users.read' },
-  { label: 'Usuarios autenticados', path: '/usuarios-autenticados', icon: 'users', perm: 'users.read' },
-  { label: 'Roles', path: '/configuracion/roles', icon: 'shield', perm: 'roles.read' },
-  { label: 'Permisos', path: '/configuracion/matriz', icon: 'key', perm: 'roles.read' },
-  { label: 'Políticas de acceso', path: '/politicas', icon: 'scale', perm: ['policies.manage', 'audit.read'] },
-  { label: 'Auditoría', path: '/configuracion/auditoria', icon: 'list', perm: 'audit.read' },
-  // Agentes y habilidades archivados (nada se elimina). Solo lo ve el Superadministrador.
-  { label: 'Archivo', path: '/archivo', icon: 'book', superadmin: true },
-];
-export const NAV_SETTINGS: NavItem[] = [
-  { label: 'Preferencias', path: '/preferencias', icon: 'gear' },
-  { label: 'Ayuda', path: '/ayuda', icon: 'help' },
-];
+/** Pie de la barra lateral (junto a "Contraer menú"). Preferencias está en el menú del perfil. */
+export const NAV_FOOTER: NavItem[] = [{ label: 'Ayuda', path: '/ayuda', icon: 'help' }];
 
 type Panel = 'none' | 'notif' | 'help';
 
 @Component({
   selector: 'ph-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, HelpContent],
+  imports: [RouterOutlet, RouterLink, Icon, HelpContent],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
 })
@@ -49,7 +63,9 @@ export class Shell {
 
   protected readonly collapsed = signal(this.prefs.prefs().ui.sidebarCollapsed);
   protected readonly companyName = companyName;
-  protected readonly settings = NAV_SETTINGS;
+  protected readonly footer = NAV_FOOTER;
+  /** URL actual, para resaltar el ítem correcto (Conversaciones vs. Catálogo comparten /agentes). */
+  protected readonly url = signal(this.router.url);
   protected readonly catLabel = CATEGORY_LABEL;
 
   protected readonly panel = signal<Panel>('none');
@@ -58,11 +74,30 @@ export class Shell {
     this.notifTab() === 'unread' ? this.notif.visible().filter((n) => !n.read) : this.notif.visible(),
   );
 
-  protected main() {
-    return NAV_MAIN.filter((n) => this.auth.can(n.perm));
+  constructor() {
+    this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed())
+      .subscribe((e) => this.url.set(e.urlAfterRedirects));
   }
-  protected access() {
-    return NAV_ACCESS.filter((n) => (n.superadmin ? this.auth.user()?.role === 'SUPERADMIN' : this.auth.can(n.perm)));
+
+  private visible(n: NavItem) {
+    if (n.superadmin) return this.auth.user()?.role === 'SUPERADMIN';
+    if (n.consoles) return [...CONSOLAS].some((c) => this.auth.agentAccess(c).allowed);
+    return this.auth.can(n.perm);
+  }
+  /** Grupos con solo los ítems permitidos (un grupo sin ítems no se muestra). */
+  protected groups() {
+    return NAV.map((g) => ({ ...g, items: g.items.filter((n) => this.visible(n)) })).filter((g) => g.items.length);
+  }
+  protected isActive(n: NavItem) {
+    const u = this.url().split('?')[0];
+    return n.match ? n.match.test(u) : u === n.path || u.startsWith(n.path + '/');
+  }
+
+  // ----- Menú del perfil (Preferencias, Cerrar sesión) -----
+  protected readonly profileOpen = signal(false);
+  protected goPreferences() {
+    this.profileOpen.set(false);
+    void this.router.navigateByUrl('/preferencias');
   }
 
   protected initials() {
@@ -97,10 +132,12 @@ export class Shell {
   @HostListener('document:keydown.escape')
   protected closePanels() {
     this.panel.set('none');
+    this.profileOpen.set(false);
   }
 
   protected logout() {
     this.panel.set('none');
+    this.profileOpen.set(false);
     this.auth.logout();
     this.router.navigateByUrl('/login');
   }

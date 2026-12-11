@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
-import { AgentSwitcher } from './agent-switcher';
+import { AgentSwitcher, ULTIMA_CONSOLA } from './agent-switcher';
 import { TopSearchService } from '../../core/top-search.service';
 import { TemplatesPanel } from './templates-panel';
 import { COMPANIES, agentByCode, companyName } from '../../core/catalog';
@@ -140,6 +140,7 @@ export class PaulaMock {
   }));
 
   constructor() {
+    localStorage.setItem(ULTIMA_CONSOLA, 'paula');
     this.search.claim('Buscar conversación por nombre, placa o teléfono…');
     inject(DestroyRef).onDestroy(() => this.search.release());
   }

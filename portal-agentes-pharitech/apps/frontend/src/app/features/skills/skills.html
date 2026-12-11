@@ -1,16 +1,18 @@
+@if (!fijo()) {
 <h1 class="page-title">
   Habilidades
   <ph-hint title="Por qué nace en Borrador" text="Toda habilidad nueva se crea en Borrador a propósito: así nadie la ve ni la usa por accidente mientras la terminas de configurar. Tres pasos para que alguien la pueda usar: activarla, habilitarla por empresa y concederla a un rol." />
 </h1>
-<p class="page-sub">
+}
+<p class="page-sub" [class.inline]="fijo()">
   Catálogo de acciones de cada agente. Una habilidad solo se puede usar si está <b>activa</b>, <b>habilitada para la empresa</b>
   y <b>concedida a un rol de bot</b> con su alcance de datos. Crear una habilidad nunca la habilita automáticamente.
   <b>Mantenimiento</b> la saca del menú de WhatsApp del agente (en unos 20 s) hasta que la vuelvas a activar.
   @if (!canEdit()) { <span class="ro">Solo lectura: tu rol no tiene <code>skills.manage</code>.</span> }
 </p>
 
-<!-- Selector de agente -->
-<nav class="agents" aria-label="Agente">
+<!-- Selector de agente (oculto dentro de la ficha del agente) -->
+<nav class="agents" aria-label="Agente" [hidden]="fijo()">
   @for (a of agents; track a.code) {
     <button type="button" class="ag" [class.on]="agent().code === a.code" (click)="selected.set(a.code); msg.set(null)">
       <span class="ini" [class]="'ini hue-' + a.hue">{{ a.name.charAt(0) }}</span>

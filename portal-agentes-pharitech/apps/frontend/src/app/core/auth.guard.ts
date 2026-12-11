@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from './auth.service';
+import { CONSOLAS, ULTIMA_CONSOLA } from '../features/agents/agent-switcher';
 
 // Los guards son solo experiencia de usuario; la seguridad real se aplica en el backend.
 // Todos esperan whenReady() antes de decidir: al recargar la pagina, restoreSession() es
@@ -28,6 +29,21 @@ export const superadminGuard: CanActivateFn = async () => {
   const router = inject(Router);
   await auth.whenReady();
   return auth.user()?.role === 'SUPERADMIN' ? true : router.createUrlTree(['/inicio']);
+};
+
+/**
+ * "Conversaciones": abre directamente la bandeja del agente (la última usada, o la primera a la que
+ * el usuario tiene acceso por sus políticas). Sin ninguna autorizada, vuelve al catálogo con el motivo.
+ */
+export const conversationsGuard: CanActivateFn = async () => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  await auth.whenReady();
+  const permitidas = [...CONSOLAS].filter((c) => auth.agentAccess(c).allowed);
+  const ultima = localStorage.getItem(ULTIMA_CONSOLA) ?? '';
+  const destino = permitidas.includes(ultima) ? ultima : permitidas[0];
+  if (destino) return router.createUrlTree(['/agentes', destino]);
+  return router.createUrlTree(['/agentes'], { queryParams: { denegado: [...CONSOLAS][0] } });
 };
 
 /** Bloquea la ficha de un agente si las politicas de acceso no lo conceden al usuario actual. */

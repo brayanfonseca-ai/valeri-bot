@@ -1,6 +1,6 @@
 <div class="head">
   <div>
-    <h1 class="page-title">Agentes y bots</h1>
+    <h1 class="page-title">Catálogo de agentes</h1>
     <p class="page-sub">
       Inventario de agentes. Tu acceso depende de tu empresa (<b>{{ myCompany() }}</b>) y de las
       <a routerLink="/politicas">políticas de acceso</a>.
@@ -82,7 +82,7 @@
       </div>
       @if (!c.access.allowed) { <p class="lock-msg"><ph-icon name="shield" [size]="13" /> {{ c.access.reason }}</p> }
       <footer>
-        <a class="lnk" [routerLink]="['/habilidades']" [queryParams]="{ agente: c.agent.code }">Ver habilidades</a>
+        <a class="lnk" [routerLink]="['/agentes', c.agent.code, 'ficha']" [queryParams]="{ tab: 'habilidades' }">Ver habilidades</a>
         @if (canSuspend()) {
           <button class="btn-ghost" type="button" (click)="toggleStatus(c.agent.code, c.agent.name, c.agent.status)">
             {{ c.agent.status === 'Activo' ? 'Suspender' : 'Reactivar' }}
@@ -92,7 +92,7 @@
           <button class="btn-ghost danger" type="button" (click)="remove(c.agent.code, c.agent.name)">Archivar</button>
         }
         @if (c.access.allowed) {
-          <a class="btn-grad mini" [routerLink]="[c.agent.code]">{{ c.agent.simulation ? 'Abrir simulación' : 'Abrir ficha' }} <ph-icon name="arrow" [size]="13" /></a>
+          <a class="btn-grad mini" [routerLink]="['/agentes', c.agent.code, 'ficha']">Ver ficha <ph-icon name="arrow" [size]="13" /></a>
         }
       </footer>
     </article>

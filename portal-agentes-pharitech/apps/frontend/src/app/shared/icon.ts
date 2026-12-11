@@ -27,6 +27,9 @@ const PATHS: Record<string, string> = {
   check: 'M20 6 9 17l-5-5',
   close: 'M18 6 6 18M6 6l12 12',
   book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
+  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12zM8 11h.01M12 11h.01M16 11h.01',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
 };
 
 @Component({

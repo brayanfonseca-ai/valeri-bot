@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { agentGuard, authGuard, permGuard, superadminGuard } from './core/auth.guard';
+import { agentGuard, authGuard, conversationsGuard, permGuard, superadminGuard } from './core/auth.guard';
 
 export const routes: Routes = [
   {
@@ -16,6 +16,10 @@ export const routes: Routes = [
         path: 'inicio',
         loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.Dashboard),
       },
+      // Conversaciones: abre directo la bandeja del agente autorizado (con su selector y Plantillas)
+      { path: 'conversaciones', canActivate: [conversationsGuard], children: [] },
+      // Alias "Roles y permisos" -> pantalla existente
+      { path: 'roles-permisos', pathMatch: 'full', redirectTo: 'configuracion/roles' },
       {
         path: 'empresas', canActivate: [permGuard], data: { perm: 'agents.read' },
         loadComponent: () => import('./features/companies/companies').then((m) => m.Companies),
@@ -26,6 +30,8 @@ export const routes: Routes = [
           { path: '', loadComponent: () => import('./features/agents/agents-list').then((m) => m.AgentsList) },
           { path: 'valeri', canActivate: [agentGuard], data: { agent: 'valeri' }, loadComponent: () => import('./features/agents/valeri-live').then((m) => m.ValeriLive) },
           { path: 'paula', canActivate: [agentGuard], data: { agent: 'paula' }, loadComponent: () => import('./features/agents/paula-mock').then((m) => m.PaulaMock) },
+          // Ficha del catálogo (Resumen · Habilidades · Disponibilidad por empresa) de cualquier agente
+          { path: ':code/ficha', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
           { path: ':code', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
         ],
       },

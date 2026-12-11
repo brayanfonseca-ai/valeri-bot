@@ -29,6 +29,8 @@ export class Skills {
 
   /** ?agente=paula preselecciona el agente. */
   readonly agente = input<string>('');
+  /** true = incrustada en la ficha del agente: sin título ni selector de agente. */
+  readonly fijo = input(false);
 
   protected get agents() { return AGENTS(); }
   protected get companies() { return COMPANIES(); }

@@ -5,26 +5,25 @@
       <img class="word" src="brand/pharitech-logo-white.png" alt="PhariTech" height="22" />
     </a>
 
-    <span class="group">Operación</span>
-    @for (n of main(); track n.path) {
-      <a [routerLink]="n.path" routerLinkActive="on" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
-    }
-
-    @if (access().length) {
-      <span class="group">Gobierno de accesos</span>
-      @for (n of access(); track n.path) {
-        <a [routerLink]="n.path" routerLinkActive="on" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
+    <div class="nav-scroll">
+      @for (g of groups(); track $index) {
+        @if (g.title) { <span class="group">{{ g.title }}</span> }
+        @for (n of g.items; track n.path) {
+          <a [routerLink]="n.path" [class.on]="isActive(n)" [title]="n.label" [attr.aria-current]="isActive(n) ? 'page' : null">
+            <ph-icon [name]="n.icon" /><span>{{ n.label }}</span>
+          </a>
+        }
       }
-    }
+    </div>
 
-    <div class="spacer"></div>
-    <span class="group">Configuración</span>
-    @for (n of settings; track n.path) {
-      <a [routerLink]="n.path" routerLinkActive="on" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
-    }
-    <button class="collapse" type="button" (click)="collapsed.set(!collapsed())" [attr.aria-label]="collapsed() ? 'Expandir menú' : 'Contraer menú'">
-      <ph-icon name="menu" /><span>Contraer</span>
-    </button>
+    <div class="side-foot">
+      @for (n of footer; track n.path) {
+        <a [routerLink]="n.path" [class.on]="isActive(n)" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
+      }
+      <button class="collapse" type="button" (click)="collapsed.set(!collapsed())" [attr.aria-label]="collapsed() ? 'Expandir menú' : 'Contraer menú'" [title]="collapsed() ? 'Expandir menú' : 'Contraer menú'">
+        <ph-icon name="menu" /><span>Contraer menú</span>
+      </button>
+    </div>
   </nav>
 
   <header class="top">
@@ -96,14 +95,25 @@
         <ph-icon name="help" />
       </button>
 
-      <div class="me">
-        <span class="avatar">{{ initials() }}</span>
-        <span class="who">
-          <b>{{ auth.user()?.name }}</b>
-          <small>{{ auth.role()?.name }} · {{ companyName(auth.user()?.company ?? '') }}</small>
-        </span>
+      <!-- Menú del perfil: Preferencias y Cerrar sesión -->
+      <div class="pop-wrap">
+        <button type="button" class="me" (click)="profileOpen.set(!profileOpen())" [attr.aria-expanded]="profileOpen()" aria-label="Menú del perfil" title="Mi perfil">
+          <span class="avatar">{{ initials() }}</span>
+          <span class="who">
+            <b>{{ auth.user()?.name }}</b>
+            <small>{{ auth.role()?.name }} · {{ companyName(auth.user()?.company ?? '') }}</small>
+          </span>
+          <span class="caret" aria-hidden="true">▾</span>
+        </button>
+        @if (profileOpen()) {
+          <div class="scrim" (click)="profileOpen.set(false)"></div>
+          <section class="pop profile" role="menu" aria-label="Mi perfil">
+            <div class="ph"><b>{{ auth.user()?.name }}</b><small>{{ auth.user()?.email }}</small></div>
+            <button type="button" role="menuitem" (click)="goPreferences()"><ph-icon name="gear" [size]="16" /> Preferencias</button>
+            <button type="button" role="menuitem" class="out" (click)="logout()"><ph-icon name="logout" [size]="16" /> Cerrar sesión</button>
+          </section>
+        }
       </div>
-      <button class="icon-btn" type="button" (click)="logout()" aria-label="Cerrar sesión" title="Cerrar sesión"><ph-icon name="logout" /></button>
     </div>
   </header>
 

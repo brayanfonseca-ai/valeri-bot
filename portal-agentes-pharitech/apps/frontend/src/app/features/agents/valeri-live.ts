@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { TopSearchService } from '../../core/top-search.service';
-import { AgentSwitcher } from './agent-switcher';
+import { AgentSwitcher, ULTIMA_CONSOLA } from './agent-switcher';
 import { TemplatesPanel } from './templates-panel';
 import { AuthService } from '../../core/auth.service';
 import { Icon } from '../../shared/icon';
@@ -172,6 +172,7 @@ export class ValeriLive {
   }));
 
   constructor() {
+    localStorage.setItem(ULTIMA_CONSOLA, 'valeri');
     this.search.claim('Buscar conversación por nombre o últimos 4 dígitos…');
     void this.tick();
     const timer = setInterval(() => void this.tick(), POLL_MS);
