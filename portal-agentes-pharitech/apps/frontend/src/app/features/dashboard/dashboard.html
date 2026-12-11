@@ -1,6 +1,6 @@
 <ph-welcome-tour />
 
-<!-- Bienvenida (azul JAN fijo, en ambos temas) -->
+<!-- Bienvenida (azul JAN fijo, en ambos temas). Solo informa: para operar está el menú lateral. -->
 <section class="hero jan-brand-on-navy" aria-labelledby="t-hola">
   <svg class="net" viewBox="0 0 600 300" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
     <g class="lines">
@@ -15,35 +15,14 @@
 
   <div class="hero-in">
     <img class="iso" src="jan/marca/jan_isotipo_oscuro.svg" alt="" width="56" height="46" />
-    <p class="hola">{{ greeting() }}, {{ firstName() }}</p>
+    <p class="hola">{{ greeting() }}{{ firstName() ? ', ' + firstName() : '' }}</p>
     <h1 id="t-hola">Bienvenido a JAN</h1>
-    <p class="lead">El punto de encuentro de tus agentes. Desde aquí operas conversaciones, configuras habilidades y decides quién usa cada agente.</p>
-    <div class="cta">
-      @if (canCatalog()) {
-        <a class="btn-grad" routerLink="/agentes">Explorar los agentes <ph-icon name="arrow" [size]="16" /></a>
-      }
-      <button type="button" class="ghost-on-navy" (click)="startTour()"><ph-icon name="simular" [size]="15" /> Recorrido guiado</button>
-    </div>
+    <p class="lead">JAN es la Central de agentes de Pharitech. Desde un mismo portal, los equipos operan conversaciones, configuran habilidades y administran el acceso a los agentes por empresa.</p>
+    <p class="meaning"><b>J</b>unction of <b>A</b>gent <b>N</b>etworks · el punto de encuentro de los agentes.</p>
   </div>
 </section>
 
-<!-- Puertas de entrada -->
-<section aria-labelledby="t-hoy">
-  <h2 id="t-hoy" class="sec">¿Qué quieres hacer hoy?</h2>
-  <div class="doors">
-    @for (d of doors(); track d.path) {
-      <a class="door jan-card" [routerLink]="d.path">
-        <span class="ico"><ph-icon [name]="d.icon" [size]="22" /></span>
-        <span class="txt"><b>{{ d.title }}</b><small>{{ d.text }}</small></span>
-        <ph-icon class="go" name="arrow" [size]="16" />
-      </a>
-    } @empty {
-      <p class="empty">Tu rol todavía no tiene secciones asignadas. Pide acceso a un administrador.</p>
-    }
-  </div>
-</section>
-
-<!-- Cómo funciona -->
+<!-- Cómo se decide un acceso -->
 <section class="flow-wrap jan-card" aria-labelledby="t-flow">
   <h2 id="t-flow" class="sec">Así funciona JAN</h2>
   <p class="flow-sub">Para que una persona use un agente, la decisión pasa por cuatro puntos. Si falla uno, la respuesta es no.</p>
@@ -58,24 +37,26 @@
   </ol>
 </section>
 
-<!-- Consejo y ayuda -->
-<section class="pair">
-  <article class="tip jan-card" aria-labelledby="t-tip">
-    <span class="ico gold"><ph-icon name="verificado" [size]="20" /></span>
-    <div>
-      <h2 id="t-tip">Consejo del día</h2>
-      <p>{{ tip().text }}</p>
-      <a class="lnk" [routerLink]="tip().link">{{ tip().label }} <ph-icon name="arrow" [size]="14" /></a>
-    </div>
-  </article>
-  <article class="tip jan-card" aria-labelledby="t-help">
-    <span class="ico"><ph-icon name="ayuda" [size]="20" /></span>
-    <div>
-      <h2 id="t-help">¿Te perdiste?</h2>
-      <p>El Centro de ayuda tiene guías paso a paso, preguntas frecuentes y el glosario de JAN.</p>
-      <a class="lnk" routerLink="/ayuda">Abrir el Centro de ayuda <ph-icon name="arrow" [size]="14" /></a>
-    </div>
-  </article>
+<!-- Conceptos -->
+<section aria-labelledby="t-conc">
+  <h2 id="t-conc" class="sec">Conceptos clave</h2>
+  <dl class="concepts">
+    @for (c of concepts; track c.title) {
+      <div class="concept jan-card">
+        <span class="ico"><ph-icon [name]="c.icon" [size]="20" /></span>
+        <div><dt>{{ c.title }}</dt><dd>{{ c.text }}</dd></div>
+      </div>
+    }
+  </dl>
 </section>
+
+<!-- Dato del día -->
+<aside class="tip jan-card" aria-labelledby="t-tip">
+  <span class="ico gold"><ph-icon name="ayuda" [size]="20" /></span>
+  <div>
+    <h2 id="t-tip">¿Sabías que…?</h2>
+    <p>{{ tip() }}</p>
+  </div>
+</aside>
 
 <p class="firma">JAN · Central de agentes · Una plataforma de Pharitech</p>

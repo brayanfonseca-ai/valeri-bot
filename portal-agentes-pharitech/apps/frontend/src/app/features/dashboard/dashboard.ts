@@ -1,83 +1,58 @@
-import { Component, computed, inject, viewChild } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, computed, inject } from '@angular/core';
 import { AuthService } from '../../core/auth.service';
 import { Icon } from '../../shared/icon';
 import { WelcomeTour } from '../../shared/welcome-tour';
-import { CONSOLAS } from '../agents/agent-switcher';
-
-/** Puerta de entrada a una sección: dice PARA QUÉ sirve, nunca muestra su contenido. */
-interface Door {
-  icon: string; title: string; text: string; path: string;
-  perm?: string | string[]; superadmin?: boolean; consoles?: boolean;
-}
-
-/** Verbos directos con objeto (Textos de marca JAN). El orden sigue el menú. */
-const DOORS: Door[] = [
-  { icon: 'agentes', title: 'Conocer los agentes', text: 'Mira quién es cada agente, qué sabe hacer y en qué empresas está disponible.', path: '/agentes', perm: 'agents.read' },
-  { icon: 'conversaciones', title: 'Ver conversaciones', text: 'Entra a la bandeja de un agente y sigue lo que pasa en WhatsApp.', path: '/conversaciones', consoles: true },
-  { icon: 'empresas', title: 'Habilitar un agente', text: 'Decide qué empresas del grupo pueden contar con cada agente.', path: '/empresas', perm: 'agents.read' },
-  { icon: 'politicas', title: 'Decidir quién lo usa', text: 'Da o niega el acceso a una empresa completa o a una persona, y pruébalo antes.', path: '/politicas', perm: ['policies.manage', 'audit.read'] },
-  { icon: 'usuarios', title: 'Dar acceso al portal', text: 'Invita a alguien, asígnale su rol y su empresa.', path: '/configuracion/usuarios', perm: 'users.read' },
-  { icon: 'roles', title: 'Ajustar permisos', text: 'Arma paquetes de permisos y revisa qué puede hacer cada rol.', path: '/configuracion/roles', perm: 'roles.read' },
-  { icon: 'auditoria', title: 'Revisar quién hizo qué', text: 'Cada cambio y cada intento de acceso queda con su código único.', path: '/configuracion/auditoria', perm: 'audit.read' },
-  { icon: 'archivo', title: 'Recuperar algo archivado', text: 'Nada se borra: aquí vuelves a traer un agente o una habilidad.', path: '/archivo', superadmin: true },
-];
 
 /** Recorrido de una decisión de acceso: el punto de encuentro (Junction of Agent Networks). */
 const FLOW = [
-  { icon: 'agentes', title: 'Un agente', text: 'Paula, Valeri y los que vengan. Cada uno con su identidad.' },
-  { icon: 'habilidades', title: 'Sus habilidades', text: 'Lo que sabe hacer. Nacen en borrador y nadie las ve hasta activarlas.' },
-  { icon: 'empresas', title: 'Una empresa', text: 'El agente llega solo a las empresas donde lo habilitas.' },
+  { icon: 'agentes', title: 'Un agente', text: 'Paula, Valeri y los que vengan. Cada uno con su nombre y su identidad.' },
+  { icon: 'habilidades', title: 'Sus habilidades', text: 'Lo que sabe hacer. Nacen en borrador y nadie las ve hasta que se activan.' },
+  { icon: 'empresas', title: 'Una empresa', text: 'El agente llega solo a las empresas del grupo donde está habilitado.' },
   { icon: 'usuarios', title: 'Una persona', text: 'Una política decide quién lo usa. Sin política, la respuesta es no.' },
 ];
 
-/** Un consejo distinto cada día (rota por fecha). */
+/** Conceptos de JAN (solo explicación, sin accesos directos: para operar está el menú). */
+const CONCEPTS = [
+  { icon: 'agentes', title: 'Agente', text: 'Un asistente que atiende por un canal, como WhatsApp. Paula y Valeri son agentes.' },
+  { icon: 'habilidades', title: 'Habilidad', text: 'Una acción concreta del agente: un certificado, un comprobante, una consulta.' },
+  { icon: 'politicas', title: 'Política de acceso', text: 'La regla que permite o niega el uso de un agente a una empresa o a una persona.' },
+  { icon: 'roles', title: 'Denegación por defecto', text: 'Si nada lo permite, no se permite. Y si algo permite y algo niega, gana la negación.' },
+  { icon: 'alerta', title: 'Mantenimiento', text: 'Saca una habilidad del menú del agente por un tiempo, sin borrarla.' },
+  { icon: 'archivo', title: 'Archivo', text: 'En JAN nada se borra: lo que se retira queda archivado y se puede restaurar.' },
+  { icon: 'auditoria', title: 'Auditoría', text: 'Cada cambio y cada intento de acceso queda registrado con su propio código.' },
+  { icon: 'verificado', title: 'Códigos únicos', text: 'Todo tiene un código corto y legible: USR-0007, AGT-0002, POL-0008.' },
+];
+
+/** Un dato distinto cada día (rota por fecha). Solo informa. */
 const TIPS = [
-  { text: 'Antes de dar acceso, usa «Probar acceso» en Políticas: te dice si se permite y por qué, sin cambiar nada.', link: '/politicas', label: 'Ir a Políticas' },
-  { text: 'Poner una habilidad en «Mantenimiento» la saca del menú de WhatsApp del agente en unos segundos, sin borrarla.', link: '/agentes', label: 'Ir al Catálogo' },
-  { text: 'Si hay una política que permite y otra que niega, siempre gana la que niega.', link: '/politicas', label: 'Ver políticas' },
-  { text: 'Archivar no borra: el Superadministrador puede restaurar un agente o una habilidad desde Archivo.', link: '/ayuda', label: 'Leer más' },
-  { text: 'Cada registro tiene un código corto (USR-0007, AGT-0002…). Úsalo para buscarlo en la barra superior.', link: '/ayuda', label: 'Ver ayuda' },
-  { text: 'Cambia entre tema claro y oscuro con el botón de la luna en la barra superior o desde Preferencias.', link: '/preferencias', label: 'Abrir Preferencias' },
-  { text: 'Una habilidad nueva nunca se habilita sola: actívala, habilítala para la empresa y concédela a un rol.', link: '/agentes', label: 'Ir al Catálogo' },
+  'Antes de dar un acceso se puede probar: el resultado dice si se permite y por qué, sin cambiar nada.',
+  'Poner una habilidad en mantenimiento la retira del menú de WhatsApp del agente en unos segundos.',
+  'Si una política permite y otra niega, siempre gana la que niega.',
+  'Archivar no borra: el Superadministrador puede restaurar un agente o una habilidad cuando haga falta.',
+  'Cada registro tiene un código corto (USR-0007, AGT-0002…) que sirve para encontrarlo en la búsqueda.',
+  'JAN tiene tema claro y oscuro; cada persona elige el suyo y se recuerda en su navegador.',
+  'Una habilidad nueva nunca se habilita sola: hay que activarla, habilitarla para la empresa y concederla a un rol.',
 ];
 
 /**
- * Inicio de JAN: bienvenida y puntos de partida para explorar. No muestra cifras ni el contenido de
- * las secciones (cada una conserva su sentido). Solo aparecen las puertas que el rol puede abrir.
+ * Inicio de JAN: netamente INFORMATIVO. Sin accesos directos ni acciones (para operar está el menú
+ * lateral) y sin cifras ni contenido de las secciones, para que cada una conserve su sentido.
  */
 @Component({
   selector: 'ph-dashboard',
-  imports: [RouterLink, Icon, WelcomeTour],
+  imports: [Icon, WelcomeTour],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss',
 })
 export class Dashboard {
   private readonly auth = inject(AuthService);
-  private readonly tour = viewChild(WelcomeTour);
-  protected readonly user = this.auth.user;
   protected readonly flow = FLOW;
+  protected readonly concepts = CONCEPTS;
 
-  protected readonly firstName = computed(() => (this.user()?.name ?? '').trim().split(/\s+/)[0] || 'de nuevo');
+  protected readonly firstName = computed(() => (this.auth.user()?.name ?? '').trim().split(/\s+/)[0] || '');
   protected readonly greeting = computed(() => {
     const h = new Date().getHours();
     return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
   });
-
-  protected readonly doors = computed(() => DOORS.filter((d) => this.allowed(d)));
-  protected readonly canCatalog = computed(() => this.auth.can('agents.read'));
-  protected readonly tip = computed(() => {
-    const day = Math.floor(Date.now() / 86_400_000);
-    return TIPS[day % TIPS.length];
-  });
-
-  protected startTour() {
-    this.tour()?.open();
-  }
-
-  private allowed(d: Door) {
-    if (d.superadmin) return this.auth.user()?.role === 'SUPERADMIN';
-    if (d.consoles) return [...CONSOLAS].some((c) => this.auth.agentAccess(c).allowed);
-    return this.auth.can(d.perm);
-  }
+  protected readonly tip = computed(() => TIPS[Math.floor(Date.now() / 86_400_000) % TIPS.length]);
 }

@@ -7,6 +7,11 @@
   background: var(--bg-0);
 }
 .app.collapsed { --side: 68px; }
+/* Contraer automático: la columna queda en 68 px y la barra se abre POR ENCIMA del contenido (no lo empuja). */
+.app.auto { --side: 68px; }
+.app.auto .side { width: 248px; z-index: 30; transition: width .18s ease, box-shadow .18s ease; }
+.app.auto.collapsed .side { width: 68px; }
+.app.auto:not(.collapsed) .side { box-shadow: 12px 0 32px rgba(6, 19, 35, .35); }
 
 /* ---------- Barra lateral (azul de marca) ---------- */
 .side {
@@ -204,6 +209,7 @@
 
 @media (max-width: 900px) {
   .app { --side: 68px; }
+  .app.auto .side { width: 68px; box-shadow: none; }
   .side span, .word, .env, .who { display: none; }
   .faro { display: block; }
   .brand { justify-content: center; padding-inline: 0; }

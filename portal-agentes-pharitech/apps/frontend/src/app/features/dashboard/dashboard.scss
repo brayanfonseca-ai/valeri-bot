@@ -1,25 +1,19 @@
-/* Inicio JAN: bienvenida + exploración. Colores solo con tokens --jan-*. */
+/* Inicio JAN: solo informativo. Colores solo con tokens --jan-*. */
 :host { display: block; }
 
 /* ---------- Bienvenida ---------- */
 .hero {
-  position: relative; overflow: hidden; margin-bottom: 28px;
+  position: relative; overflow: hidden; margin-bottom: 24px;
   padding: 36px 40px; border-radius: var(--jan-radius-lg);
   background: var(--jan-brand-navy); color: var(--jan-nav-text);
 }
-.hero-in { position: relative; z-index: 1; max-width: 620px; }
+.hero-in { position: relative; z-index: 1; max-width: 640px; }
 .iso { display: block; width: 56px; height: auto; margin-bottom: 18px; }
 .hola { margin: 0 0 4px; font-size: var(--jan-type-body); color: var(--jan-nav-muted); }
 .hero h1 { margin: 0 0 12px; font: 700 var(--jan-type-page)/1.14 var(--jan-font); letter-spacing: -.035em; color: var(--jan-nav-text); }
-.lead { margin: 0 0 24px; font-size: 16px; line-height: 1.6; color: var(--jan-nav-muted); }
-.cta { display: flex; flex-wrap: wrap; gap: 10px; }
-.ghost-on-navy {
-  display: inline-flex; align-items: center; gap: 8px; min-block-size: var(--jan-control-height); padding: 7px 13px;
-  border-radius: var(--jan-radius-sm); border: 1px solid var(--jan-nav-muted); background: transparent;
-  color: var(--jan-nav-text); font-weight: 700; cursor: pointer;
-}
-.ghost-on-navy:hover { background: var(--jan-nav-selected); }
-.ghost-on-navy:focus-visible { outline-color: #91c4ff; }
+.lead { margin: 0 0 14px; font-size: 16px; line-height: 1.6; color: var(--jan-nav-muted); }
+.meaning { margin: 0; font-size: var(--jan-type-caption); letter-spacing: .02em; color: var(--jan-nav-muted); }
+.meaning b { color: var(--jan-brand-gold); }
 
 .net { position: absolute; right: 0; top: 0; width: 60%; height: 100%; pointer-events: none; }
 .net line { stroke: rgba(184, 201, 219, .22); stroke-width: 1.2; }
@@ -28,30 +22,12 @@
 .net .halo { fill: none; stroke: var(--jan-brand-gold); stroke-width: 1.2; transform-box: fill-box; transform-origin: center; animation: ping 3.4s ease-out infinite; }
 @keyframes ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(3.4); opacity: 0; } }
 
-/* ---------- Puertas ---------- */
 .sec { margin: 0 0 14px; font-size: var(--jan-type-section); font-weight: 700; color: var(--jan-text); }
-.doors { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-bottom: 28px; }
-.door {
-  display: flex; align-items: flex-start; gap: 14px; padding: var(--jan-space-4) var(--jan-space-5);
-  color: inherit; transition: border-color .15s, transform .15s;
-}
-.door:hover { border-color: var(--jan-brand-gold); transform: translateY(-2px); }
-.door:hover .go { color: var(--jan-text); transform: translateX(3px); }
-.ico {
-  flex: none; width: 44px; height: 44px; border-radius: var(--jan-radius-sm); display: grid; place-items: center;
-  color: var(--jan-brand-gold); background: var(--jan-brand-navy);
-}
-.ico.gold { color: var(--jan-on-gold); background: var(--jan-brand-gold); }
-.txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.txt b { font-size: 16px; color: var(--jan-text); }
-.txt small { font-size: var(--jan-type-body); line-height: 1.45; color: var(--jan-muted); }
-.go { flex: none; align-self: center; color: var(--jan-muted); transition: transform .15s, color .15s; }
-.empty { margin: 0; color: var(--jan-muted); }
 
 /* ---------- Así funciona ---------- */
-.flow-wrap { padding: var(--jan-space-5); margin-bottom: 28px; }
+.flow-wrap { padding: var(--jan-space-5); margin-bottom: 24px; }
 .flow-sub { margin: -6px 0 20px; font-size: var(--jan-type-body); color: var(--jan-muted); }
-.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; position: relative; }
+.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .flow li { position: relative; display: flex; flex-direction: column; gap: 6px; }
 .flow li:not(:last-child)::after {
   content: ''; position: absolute; top: 22px; left: 54px; right: -12px; height: 2px;
@@ -62,19 +38,21 @@
   color: var(--jan-brand-gold); background: var(--jan-brand-navy); box-shadow: 0 0 0 4px var(--jan-surface);
 }
 .flow b { margin-top: 6px; font-size: 16px; color: var(--jan-text); display: flex; align-items: center; gap: 8px; }
-.flow .n {
-  width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center;
-  font-size: 11px; color: var(--jan-on-gold); background: var(--jan-brand-gold);
-}
+.flow .n { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; color: var(--jan-on-gold); background: var(--jan-brand-gold); }
 .flow small { font-size: var(--jan-type-body); line-height: 1.45; color: var(--jan-muted); }
 
-/* ---------- Consejo y ayuda ---------- */
-.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* ---------- Conceptos ---------- */
+.concepts { margin: 0 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.concept { display: flex; align-items: flex-start; gap: 14px; padding: var(--jan-space-4) var(--jan-space-5); }
+.ico { flex: none; width: 40px; height: 40px; border-radius: var(--jan-radius-sm); display: grid; place-items: center; color: var(--jan-brand-gold); background: var(--jan-brand-navy); }
+.ico.gold { color: var(--jan-on-gold); background: var(--jan-brand-gold); }
+.concept dt { margin: 0 0 4px; font-size: 16px; font-weight: 700; color: var(--jan-text); }
+.concept dd { margin: 0; font-size: var(--jan-type-body); line-height: 1.45; color: var(--jan-muted); }
+
+/* ---------- Dato del día ---------- */
 .tip { display: flex; gap: 14px; padding: var(--jan-space-5); }
 .tip h2 { margin: 0 0 6px; font-size: 16px; color: var(--jan-text); }
-.tip p { margin: 0 0 10px; font-size: var(--jan-type-body); line-height: 1.5; color: var(--jan-muted); }
-.lnk { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--jan-link); text-underline-offset: 3px; }
-.lnk:hover { text-decoration: underline; }
+.tip p { margin: 0; font-size: var(--jan-type-body); line-height: 1.5; color: var(--jan-muted); }
 
 .firma { margin: 24px 0 0; font-size: var(--jan-type-caption); color: var(--jan-muted); text-align: center; }
 
@@ -86,7 +64,6 @@
 @media (max-width: 760px) {
   .hero { padding: 26px 22px; }
   .net { width: 100%; opacity: .45; }
-  .pair { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
   .flow { grid-template-columns: 1fr; }

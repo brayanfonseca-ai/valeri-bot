@@ -1,5 +1,5 @@
-<div class="app" [class.collapsed]="collapsed()">
-  <nav class="side" aria-label="Principal">
+<div class="app" [class.collapsed]="collapsed()" [class.auto]="!fijo()">
+  <nav class="side" aria-label="Principal" (pointerenter)="menuEnter($event)" (pointerleave)="menuLeave()" (focusin)="menuEnter()" (focusout)="menuFocusOut($event)">
     <a class="brand" routerLink="/inicio" title="JAN · Central de agentes">
       <img class="faro" src="jan/marca/jan_isotipo_oscuro.svg" alt="JAN · Inicio" width="28" height="23" />
       <img class="word" src="jan/marca/jan_horizontal_oscuro.svg" alt="JAN · Central de agentes" width="160" height="53" />
@@ -36,8 +36,9 @@
       @for (n of footer; track n.path) {
         <a [routerLink]="n.path" [class.on]="isActive(n)" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
       }
-      <button class="collapse" type="button" (click)="collapsed.set(!collapsed())" [attr.aria-label]="collapsed() ? 'Expandir menú' : 'Contraer menú'" [title]="collapsed() ? 'Expandir menú' : 'Contraer menú'">
-        <ph-icon name="menu" /><span>Contraer menú</span>
+      <button class="collapse" type="button" (click)="toggleFijo()" [attr.aria-pressed]="fijo()"
+        [title]="fijo() ? 'Soltar el menú (se contrae solo)' : 'Fijar el menú abierto'">
+        <ph-icon [name]="fijo() ? 'panel' : 'menu'" /><span>{{ fijo() ? 'Soltar menú' : 'Fijar menú' }}</span>
       </button>
     </div>
   </nav>

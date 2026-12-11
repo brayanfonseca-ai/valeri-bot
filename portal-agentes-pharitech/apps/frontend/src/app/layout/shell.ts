@@ -23,6 +23,9 @@ export interface NavItem {
 /** Nodo del menú: sin `title` son ítems sueltos (Inicio); con `title` es un nodo que se abre y se cierra. */
 export interface NavGroup { key?: string; title?: string; icon?: string; items: NavItem[]; }
 const MENU_ABIERTO = 'ph-menu-abierto';
+const MENU_FIJO = 'ph-menu-fijo';
+/** La barra se contrae sola tras este tiempo sin usarla (salvo que esté fijada). */
+const AUTO_CONTRAER_MS = 1000;
 
 // Menú dinámico según permisos efectivos (RF14). Es UX: el backend sigue validando todo.
 // Las rutas anteriores siguen vivas (/habilidades, /configuracion/matriz, /agentes/valeri…).
@@ -63,7 +66,11 @@ export class Shell {
   protected readonly search = inject(TopSearchService);
   private readonly router = inject(Router);
 
-  protected readonly collapsed = signal(this.prefs.prefs().ui.sidebarCollapsed);
+  /** Menú fijado abierto (botón del pie). Si no, se contrae solo y se abre al pasar el mouse o con el teclado. */
+  protected readonly fijo = signal(localStorage.getItem(MENU_FIJO) === '1');
+  protected readonly collapsed = signal(false);
+  private contraerTimer?: ReturnType<typeof setTimeout>;
+  private hovering = false;
   protected readonly companyName = companyName;
   protected readonly footer = NAV_FOOTER;
   /** URL actual, para resaltar el ítem correcto (Conversaciones vs. Catálogo comparten /agentes). */
@@ -78,8 +85,9 @@ export class Shell {
 
   constructor() {
     this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed())
-      .subscribe((e) => { this.url.set(e.urlAfterRedirects); this.abrirNodoActual(); });
+      .subscribe((e) => { this.url.set(e.urlAfterRedirects); this.abrirNodoActual(); if (!this.hovering) this.programarContraer(); });
     queueMicrotask(() => this.abrirNodoActual());
+    this.programarContraer();
   }
 
   private visible(n: NavItem) {
@@ -119,6 +127,33 @@ export class Shell {
   private abrirNodoActual() {
     const g = NAV.find((x) => x.key && x.items.some((n) => this.isActive(n)));
     if (g?.key && !this.abiertos().has(g.key)) this.setAbiertos(new Set(this.abiertos()).add(g.key));
+  }
+
+  // ----- Contraer automático -----
+  protected menuEnter(ev?: PointerEvent) {
+    if (ev?.pointerType !== 'touch') this.hovering = true;
+    clearTimeout(this.contraerTimer);
+    this.collapsed.set(false);
+  }
+  protected menuLeave() {
+    this.hovering = false;
+    this.programarContraer();
+  }
+  /** Con el teclado: se abre al entrar con Tab y se contrae al salir del menú. */
+  protected menuFocusOut(ev: FocusEvent) {
+    const next = ev.relatedTarget as Node | null;
+    if (!next || !(ev.currentTarget as HTMLElement).contains(next)) this.menuLeave();
+  }
+  private programarContraer() {
+    clearTimeout(this.contraerTimer);
+    if (this.fijo()) return;
+    this.contraerTimer = setTimeout(() => { if (!this.hovering && !this.fijo()) this.collapsed.set(true); }, AUTO_CONTRAER_MS);
+  }
+  protected toggleFijo() {
+    const v = !this.fijo();
+    this.fijo.set(v);
+    localStorage.setItem(MENU_FIJO, v ? '1' : '0');
+    if (v) { clearTimeout(this.contraerTimer); this.collapsed.set(false); } else this.programarContraer();
   }
 
   // ----- Menú del perfil (Preferencias, Cerrar sesión) -----
