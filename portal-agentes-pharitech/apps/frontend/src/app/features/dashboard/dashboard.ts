@@ -80,7 +80,7 @@ export class Dashboard implements OnDestroy {
     for (const a of this.live()) for (const d of a.usage!.daily) map.set(d.day, (map.get(d.day) ?? 0) + d.conversations);
     const rows = [...map.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([day, n]) => {
       const dt = new Date(day + 'T12:00:00');
-      return { day, n, label: `${DIAS[dt.getDay()]} ${dt.getDate()}` };
+      return { day, n, label: String(dt.getDate()), title: `${DIAS[dt.getDay()]} ${dt.getDate()}` };
     });
     const max = Math.max(1, ...rows.map((r) => r.n));
     return rows.map((r) => ({ ...r, pct: Math.round((r.n / max) * 100) }));

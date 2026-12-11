@@ -37,7 +37,7 @@
 
 /* Barras horizontales (habilidades) */
 .hbars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.hbars li { display: grid; grid-template-columns: minmax(120px, 1.1fr) 2fr 36px; align-items: center; gap: 10px; font-size: var(--jan-type-body); }
+.hbars li { display: grid; grid-template-columns: minmax(150px, 1.4fr) 1.6fr 36px; align-items: center; gap: 10px; font-size: var(--jan-type-body); }
 .hbars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hbars .name small { margin-left: 4px; font-size: 11px; color: var(--jan-muted); }
 .hbars .track { height: 12px; border-radius: 999px; background: var(--jan-surface-alt); overflow: hidden; }

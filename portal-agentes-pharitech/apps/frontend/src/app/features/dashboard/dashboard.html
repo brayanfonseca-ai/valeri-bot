@@ -31,7 +31,7 @@
     @if (daily().length) {
       <div class="cols" role="img" [attr.aria-label]="'Conversaciones por día: ' + totals().conversations + ' en 30 días'">
         @for (d of daily(); track d.day) {
-          <div class="col" [title]="d.label + ': ' + d.n + ' conversaciones'">
+          <div class="col" [title]="d.title + ': ' + d.n + ' conversaciones'">
             <span class="val">{{ d.n || '' }}</span>
             <i [style.height.%]="d.pct"></i>
             <span class="lbl">{{ d.label }}</span>
@@ -48,7 +48,7 @@
       <ul class="hbars">
         @for (s of topSkills(); track s.agent + s.id) {
           <li>
-            <span class="name">{{ s.label }} <small>{{ s.agent }}</small></span>
+            <span class="name" [title]="s.label + ' · ' + s.agent">{{ s.label }}@if (live().length > 1) { <small>{{ s.agent }}</small> }</span>
             <span class="track"><i [style.width.%]="s.pct"></i></span>
             <b>{{ s.uses }}</b>
           </li>
