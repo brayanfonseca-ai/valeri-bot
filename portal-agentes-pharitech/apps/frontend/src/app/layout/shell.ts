@@ -20,7 +20,9 @@ export interface NavItem {
   /** Rutas que dejan el ítem resaltado (por defecto: las que empiezan por `path`). */
   match?: RegExp;
 }
-export interface NavGroup { title?: string; items: NavItem[]; }
+/** Nodo del menú: sin `title` son ítems sueltos (Inicio); con `title` es un nodo que se abre y se cierra. */
+export interface NavGroup { key?: string; title?: string; icon?: string; items: NavItem[]; }
+const MENU_ABIERTO = 'ph-menu-abierto';
 
 // Menú dinámico según permisos efectivos (RF14). Es UX: el backend sigue validando todo.
 // Las rutas anteriores siguen vivas (/habilidades, /configuracion/matriz, /agentes/valeri…).
@@ -28,14 +30,14 @@ const BANDEJAS = /^\/agentes\/(valeri|paula)\/?$/;
 export const NAV: NavGroup[] = [
   { items: [
     { label: 'Inicio', path: '/inicio', icon: 'home' },
-    { label: 'Conversaciones', path: '/conversaciones', icon: 'chat', consoles: true, match: BANDEJAS },
   ] },
-  { title: 'Agentes', items: [
+  { key: 'agentes', title: 'Agentes', icon: 'bot', items: [
     { label: 'Catálogo', path: '/agentes', icon: 'grid', perm: 'agents.read', match: /^\/(agentes(?!\/(valeri|paula)\/?$)|habilidades)/ },
-    { label: 'Archivo de agentes y habilidades', path: '/archivo', icon: 'archive', superadmin: true },
+    { label: 'Archivo', path: '/archivo', icon: 'archive', superadmin: true },
+    { label: 'Conversaciones', path: '/conversaciones', icon: 'chat', consoles: true, match: BANDEJAS },
     { label: 'Empresas', path: '/empresas', icon: 'building', perm: 'agents.read' },
   ] },
-  { title: 'Usuarios y accesos', items: [
+  { key: 'accesos', title: 'Usuarios y accesos', icon: 'shield', items: [
     { label: 'Usuarios del portal', path: '/configuracion/usuarios', icon: 'users', perm: 'users.read' },
     { label: 'Usuarios de WhatsApp', path: '/usuarios-autenticados', icon: 'chat', perm: 'users.read' },
     { label: 'Roles y permisos', path: '/configuracion/roles', icon: 'shield', perm: 'roles.read', match: /^\/configuracion\/(roles|matriz)/ },
@@ -76,7 +78,8 @@ export class Shell {
 
   constructor() {
     this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed())
-      .subscribe((e) => this.url.set(e.urlAfterRedirects));
+      .subscribe((e) => { this.url.set(e.urlAfterRedirects); this.abrirNodoActual(); });
+    queueMicrotask(() => this.abrirNodoActual());
   }
 
   private visible(n: NavItem) {
@@ -91,6 +94,31 @@ export class Shell {
   protected isActive(n: NavItem) {
     const u = this.url().split('?')[0];
     return n.match ? n.match.test(u) : u === n.path || u.startsWith(n.path + '/');
+  }
+
+  // ----- Nodos que se abren y se cierran (se recuerda cuáles dejó abiertos) -----
+  protected readonly abiertos = signal<Set<string>>(new Set(JSON.parse(localStorage.getItem(MENU_ABIERTO) ?? '["agentes","accesos"]') as string[]));
+  /** ¿Se ven los hijos del nodo? Con el menú contraído se muestran todos los íconos. */
+  protected shown(g: NavGroup) {
+    return !g.key || this.collapsed() || this.abiertos().has(g.key);
+  }
+  protected groupActive(g: NavGroup) {
+    return g.items.some((n) => this.isActive(n));
+  }
+  protected toggleGroup(g: NavGroup) {
+    if (!g.key) return;
+    const s = new Set(this.abiertos());
+    if (s.has(g.key)) s.delete(g.key); else s.add(g.key);
+    this.setAbiertos(s);
+  }
+  private setAbiertos(s: Set<string>) {
+    this.abiertos.set(s);
+    localStorage.setItem(MENU_ABIERTO, JSON.stringify([...s]));
+  }
+  /** Al llegar a una pantalla que está dentro de un nodo cerrado, ese nodo se abre (para ver dónde estás). */
+  private abrirNodoActual() {
+    const g = NAV.find((x) => x.key && x.items.some((n) => this.isActive(n)));
+    if (g?.key && !this.abiertos().has(g.key)) this.setAbiertos(new Set(this.abiertos()).add(g.key));
   }
 
   // ----- Menú del perfil (Preferencias, Cerrar sesión) -----

@@ -7,11 +7,27 @@
 
     <div class="nav-scroll">
       @for (g of groups(); track $index) {
-        @if (g.title) { <span class="group">{{ g.title }}</span> }
-        @for (n of g.items; track n.path) {
-          <a [routerLink]="n.path" [class.on]="isActive(n)" [title]="n.label" [attr.aria-current]="isActive(n) ? 'page' : null">
-            <ph-icon [name]="n.icon" /><span>{{ n.label }}</span>
-          </a>
+        @if (g.title) {
+          <!-- Nodo principal: clic abre/cierra sus nodos hijos -->
+          <button type="button" class="node" [class.has-on]="groupActive(g)" [class.open]="shown(g)" (click)="toggleGroup(g)"
+            [attr.aria-expanded]="shown(g)" [title]="g.title">
+            <ph-icon [name]="g.icon ?? 'menu'" /><span>{{ g.title }}</span><i class="chev" aria-hidden="true"></i>
+          </button>
+          @if (shown(g)) {
+            <div class="branch" role="group" [attr.aria-label]="g.title">
+              @for (n of g.items; track n.path) {
+                <a class="leaf" [routerLink]="n.path" [class.on]="isActive(n)" [title]="n.label" [attr.aria-current]="isActive(n) ? 'page' : null">
+                  <ph-icon [name]="n.icon" [size]="16" /><span>{{ n.label }}</span>
+                </a>
+              }
+            </div>
+          }
+        } @else {
+          @for (n of g.items; track n.path) {
+            <a [routerLink]="n.path" [class.on]="isActive(n)" [title]="n.label" [attr.aria-current]="isActive(n) ? 'page' : null">
+              <ph-icon [name]="n.icon" /><span>{{ n.label }}</span>
+            </a>
+          }
         }
       }
     </div>

@@ -34,6 +34,34 @@
 .spacer { flex: 1; }
 /* Ítems con desplazamiento propio; Ayuda y Contraer menú quedan fijos al pie */
 .nav-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.15) transparent; }
+/* ---------- Árbol: nodo principal -> nodos hijos ---------- */
+.node {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 6px; padding: 9px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: #c4d2ea; font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer;
+}
+.node:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.node.has-on { color: #fff; }
+.node.has-on ph-icon { color: var(--accent); }
+.node span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.chev { width: 7px; height: 7px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .18s; opacity: .7; flex: none; }
+.node.open .chev { transform: rotate(45deg); }
+
+/* Hijos colgando de una línea vertical, cada uno con su rama (como nodos de una red) */
+.branch { position: relative; display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px 21px; padding-left: 14px; animation: abrir .16s ease-out; }
+.branch::before { content: ''; position: absolute; left: 0; top: 0; bottom: 18px; width: 1.5px; background: rgba(214, 226, 245, 0.22); border-radius: 2px; }
+@keyframes abrir { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.side a.leaf { position: relative; padding: 7px 10px; font-size: 13px; gap: 10px; }
+.side a.leaf::before { content: ''; position: absolute; left: -14px; top: 50%; width: 11px; height: 1.5px; background: rgba(214, 226, 245, 0.22); }
+.side a.leaf::after { content: ''; position: absolute; left: -17px; top: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: rgba(214, 226, 245, 0.35); }
+.side a.leaf.on::after { background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .25); }
+.side a.leaf.on { box-shadow: none; background: rgba(255, 255, 255, 0.1); }
+
+/* Menú contraído: solo íconos, sin líneas */
+.collapsed .node { justify-content: center; padding: 10px 0; }
+.collapsed .chev { display: none; }
+.collapsed .branch { margin-left: 0; padding-left: 0; }
+.collapsed .branch::before, .collapsed .side a.leaf::before, .collapsed .side a.leaf::after { display: none; }
+
 .side-foot { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; margin-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .collapse {
   display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 6px;
