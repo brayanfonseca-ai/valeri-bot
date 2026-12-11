@@ -1,0 +1,23 @@
+{
+  "name": "pharitech-agent-governance",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Portal centralizado de gobierno de agentes y bots - PhariTech Analitica",
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev:backend": "npm run start:dev -w @pharitech/backend",
+    "dev:frontend": "npm run start -w @pharitech/frontend",
+    "build": "npm run build -w @pharitech/backend && npm run build -w @pharitech/frontend",
+    "db:generate": "prisma generate --schema database/prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema database/prisma/schema.prisma",
+    "db:seed": "tsx database/prisma/seed.ts"
+  },
+  "devDependencies": {
+    "prisma": "^6.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "~5.8.0"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0"
+  }
+}

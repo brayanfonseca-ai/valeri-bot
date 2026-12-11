@@ -1,0 +1,2267 @@
+openapi: 3.0.3
+info:
+  title: API del Portal de Gobierno de Agentes PhariTech
+  version: 1.0.0
+  description: |
+    API REST del backend del **Portal de Gobierno de Agentes PhariTech** (NestJS 11 + Prisma 6 + PostgreSQL).
+    Permite administrar empresas, agentes, habilidades, roles, permisos y políticas de acceso, además de
+    consultar los usuarios autenticados por WhatsApp y las conversaciones de cualquier agente.
+
+    ## Convenciones
+    - Prefijo global: `/api/v1`.
+    - Cabecera `X-Actor-Ref` (opcional): referencia de quien ejecuta la operación (por ejemplo `USR-0001`), para la
+      auditoría. Si no se envía, se registra `desconocido`.
+    - Las respuestas exitosas llevan el cuerpo en `{ "data": ... }`. Los `DELETE` responden `{ "ok": true }`.
+      Excepciones (no siguen `{ data }`): `system/health/*` (`{ "status": ... }`), `admin/whatsapp-users` y
+      `admin/conversations/search` (añaden metadatos junto a `data`).
+    - Conversaciones: un solo endpoint para todos los agentes. Se envía `agentId` con el agente que se quiere
+      (`valeri`, `paula`, su UUID o su `AGT-`) o vacío para traer las de todos.
+    - Los `POST` que crean recursos responden `201`; los de consulta (`admin/conversations/*`) responden `200`.
+      `duplicate` de roles y `evaluate` de autorización responden `201` (valor por defecto de NestJS).
+    - Validación global: `whitelist` + `forbidNonWhitelisted` + `transform`. Un campo desconocido en el cuerpo
+      produce `400`; un identificador que no es UUID en la ruta también.
+    - Errores: `{ "statusCode", "message" (texto o lista de textos), "error" }`. Los errores de base de datos
+      (Prisma) añaden `code` y `requestId`.
+    - Cada respuesta incluye la cabecera `X-Request-Id`, generada por el servidor (nunca se acepta la del cliente).
+    - Los identificadores internos son UUID v4; cada entidad tiene además una referencia legible (`ref`) como
+      `EMP-0001`, `AGT-0001`, `HAB-0001`, `ROL-0001`, `PER-0001`, `USR-0001`, `POL-0001`, `AUD-0001`.
+    - Estados de entidad: `PENDING`, `ACTIVE`, `SUSPENDED`, `INACTIVE`.
+  contact:
+    name: Equipo PhariTech
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local
+  - url: http://{host}:3000/api/v1
+    description: Red local
+    variables:
+      host:
+        default: localhost
+        description: Nombre o IP del servidor dentro de la red local.
+tags:
+  - name: Sistema
+    description: Comprobaciones de salud del servicio.
+  - name: Empresas
+    description: Alta, edición y baja de empresas. Permisos relacionados `companies.manage`, `companies.delete`.
+  - name: Agentes
+    description: Administración de agentes y su habilitación por empresa. Permisos `agents.create`, `agents.update`, `agents.suspend`, `agents.delete`.
+  - name: Habilidades
+    description: Habilidades de los agentes, su habilitación por empresa y su concesión a roles de bot. Permisos `skills.manage`, `skills.delete`.
+  - name: Roles
+    description: Roles de portal, bot y servicio. Permisos `roles.manage`, `roles.delete`.
+  - name: Permisos
+    description: Catálogo fijo de permisos (solo lectura).
+  - name: Políticas de acceso
+    description: Políticas ALLOW/DENY por empresa o usuario sobre un agente. Permisos `policies.manage`, `policies.delete`.
+  - name: Autorización (runtime)
+    description: Motor de autorización consumido por los bots (esqueleto, deniega por defecto).
+  - name: Usuarios autenticados (WhatsApp)
+    description: Usuarios que se autenticaron por WhatsApp (proxy del Autenticador OTP, datos personales enmascarados).
+  - name: Conversaciones
+    description: Conversaciones de todos los agentes (solo lectura, teléfonos enmascarados). Se filtra por `agentId`; vacío = todos los agentes.
+  - name: Gobierno de habilidades (bots)
+    description: Lo que consulta cada bot para saber qué opciones ofrecer. Suspender una habilidad = ventana de mantenimiento.
+  - name: Archivo
+    description: Agentes y habilidades no se eliminan, se archivan. Ver y restaurar es solo del Superadministrador.
+  - name: Portal
+    description: Catálogo de lectura para la interfaz del portal.
+paths:
+  /system/health/live:
+    get:
+      tags: [Sistema]
+      operationId: comprobarVida
+      summary: Comprueba que el proceso está vivo
+      description: 'No consulta la base de datos. Responde `{ "status": "ok" }` (sin envoltorio `data`).'
+      responses:
+        '200':
+          description: El servicio está vivo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoSalud'
+              example:
+                status: ok
+  /system/health/ready:
+    get:
+      tags: [Sistema]
+      operationId: comprobarDisponibilidad
+      summary: Comprueba que el servicio está listo
+      description: 'Ejecuta `SELECT 1` contra PostgreSQL. No revela detalles internos. Responde `{ "status": "ready" }` (sin envoltorio `data`).'
+      responses:
+        '200':
+          description: El servicio y la base de datos están disponibles.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadoSalud'
+              example:
+                status: ready
+        '503':
+          $ref: '#/components/responses/ServicioNoDisponible'
+  /admin/companies:
+    get:
+      tags: [Empresas]
+      operationId: listarEmpresas
+      summary: Lista las empresas
+      description: Devuelve todas las empresas ordenadas por `ref`.
+      responses:
+        '200':
+          description: Lista de empresas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmpresaListaRespuesta'
+              example:
+                data:
+                  - id: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+                    ref: EMP-0001
+                    source: PENDIENTE_FUENTE_MAESTRA
+                    externalId: PHARITECH
+                    code: PHARITECH
+                    name: PhariTech
+                    status: ACTIVE
+                    createdAt: '2025-01-10T12:00:00.000Z'
+                    updatedAt: '2025-01-10T12:00:00.000Z'
+    post:
+      tags: [Empresas]
+      operationId: crearEmpresa
+      summary: Crea una empresa
+      description: |
+        Crea la empresa en estado `ACTIVE`. El `code` se guarda en mayúsculas. Si no se envían `source` ni
+        `externalId`, se usan `PENDIENTE_FUENTE_MAESTRA` y el propio `code`. Permiso relacionado: `companies.manage`.
+        Errores 409: código repetido o par (`source`, `externalId`) repetido.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCompanyDto'
+            example:
+              name: Transportes del Norte
+              code: TRANSNORTE
+              externalId: '900123456'
+              source: ERP
+      responses:
+        '201':
+          description: Empresa creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmpresaRespuesta'
+              example:
+                data:
+                  id: 7a2f9d10-3c4b-4a5e-b6d7-8e9f0a1b2c3d
+                  ref: EMP-0002
+                  source: ERP
+                  externalId: '900123456'
+                  code: TRANSNORTE
+                  name: Transportes del Norte
+                  status: ACTIVE
+                  createdAt: '2025-02-01T09:00:00.000Z'
+                  updatedAt: '2025-02-01T09:00:00.000Z'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/companies/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdRuta'
+    get:
+      tags: [Empresas]
+      operationId: obtenerEmpresa
+      summary: Obtiene una empresa
+      description: Devuelve una empresa por su UUID.
+      responses:
+        '200':
+          description: Empresa encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmpresaRespuesta'
+              example:
+                data:
+                  id: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+                  ref: EMP-0001
+                  source: PENDIENTE_FUENTE_MAESTRA
+                  externalId: PHARITECH
+                  code: PHARITECH
+                  name: PhariTech
+                  status: ACTIVE
+                  createdAt: '2025-01-10T12:00:00.000Z'
+                  updatedAt: '2025-01-10T12:00:00.000Z'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    patch:
+      tags: [Empresas]
+      operationId: actualizarEmpresa
+      summary: Actualiza nombre o estado de una empresa
+      description: 'Solo se pueden cambiar `name` y `status`. El código y el identificador externo no se editan. Permiso relacionado: `companies.manage`.'
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCompanyDto'
+            example:
+              status: SUSPENDED
+      responses:
+        '200':
+          description: Empresa actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmpresaRespuesta'
+              example:
+                data:
+                  id: 7a2f9d10-3c4b-4a5e-b6d7-8e9f0a1b2c3d
+                  ref: EMP-0002
+                  source: ERP
+                  externalId: '900123456'
+                  code: TRANSNORTE
+                  name: Transportes del Norte
+                  status: SUSPENDED
+                  createdAt: '2025-02-01T09:00:00.000Z'
+                  updatedAt: '2025-02-02T10:00:00.000Z'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Empresas]
+      operationId: eliminarEmpresa
+      summary: Elimina una empresa
+      description: |
+        Solo se elimina si no tiene usuarios asignados, agentes habilitados ni políticas de acceso propias
+        (en caso contrario responde 400 con el detalle). Permiso relacionado: `companies.delete`.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkEliminado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/agents:
+    get:
+      tags: [Agentes]
+      operationId: listarAgentes
+      summary: Lista los agentes con sus empresas y habilidades
+      description: Devuelve todos los agentes ordenados por `ref`, con las empresas donde están habilitados y sus habilidades.
+      responses:
+        '200':
+          description: Lista de agentes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgenteDetalleListaRespuesta'
+              example:
+                data:
+                  - id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                    ref: AGT-0001
+                    code: valeri
+                    name: Valeri
+                    description: Asistente de novedades viales por WhatsApp
+                    type: AI_AGENT
+                    mode: HYBRID
+                    status: ACTIVE
+                    ownerCompanyId: null
+                    companies:
+                      - { agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f, companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11, status: ACTIVE }
+                    skills: []
+    post:
+      tags: [Agentes]
+      operationId: crearAgente
+      summary: Crea un agente
+      description: 'Crea el agente en estado `ACTIVE`. El `code` se guarda en minúsculas. Error 409 si el código ya existe. Permiso relacionado: `agents.create`.'
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAgentDto'
+            example:
+              name: Valeri
+              code: valeri
+              description: Asistente de novedades viales por WhatsApp
+              type: AI_AGENT
+              mode: HYBRID
+      responses:
+        '201':
+          description: Agente creado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgenteRespuesta'
+              example:
+                data:
+                  id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  ref: AGT-0001
+                  code: valeri
+                  name: Valeri
+                  description: Asistente de novedades viales por WhatsApp
+                  type: AI_AGENT
+                  mode: HYBRID
+                  status: ACTIVE
+                  ownerCompanyId: null
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/agents/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdRuta'
+    get:
+      tags: [Agentes]
+      operationId: obtenerAgente
+      summary: Obtiene un agente con sus empresas y habilidades
+      description: Devuelve un agente por su UUID.
+      responses:
+        '200':
+          description: Agente encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgenteDetalleRespuesta'
+              example:
+                data:
+                  id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  ref: AGT-0001
+                  code: valeri
+                  name: Valeri
+                  description: Asistente de novedades viales por WhatsApp
+                  type: AI_AGENT
+                  mode: HYBRID
+                  status: ACTIVE
+                  ownerCompanyId: null
+                  companies: []
+                  skills: []
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    patch:
+      tags: [Agentes]
+      operationId: actualizarAgente
+      summary: Actualiza un agente
+      description: |
+        Permite cambiar nombre, descripción, tipo, modo y estado. El `code` no se edita. Cambiar `status` a
+        `SUSPENDED` corresponde al permiso `agents.suspend`; el resto, a `agents.update`.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAgentDto'
+            example:
+              status: SUSPENDED
+      responses:
+        '200':
+          description: Agente actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgenteRespuesta'
+              example:
+                data:
+                  id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  ref: AGT-0001
+                  code: valeri
+                  name: Valeri
+                  description: Asistente de novedades viales por WhatsApp
+                  type: AI_AGENT
+                  mode: HYBRID
+                  status: SUSPENDED
+                  ownerCompanyId: null
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Agentes]
+      operationId: eliminarAgente
+      summary: Elimina un agente
+      description: |
+        Responde 400 si el agente tiene habilidades activas, empresas habilitadas, políticas de acceso o
+        habilidades concedidas a roles. Las habilidades en borrador o inactivas se borran junto con el agente.
+        Permiso relacionado: `agents.delete`.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkEliminado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/agents/{id}/companies/{companyId}:
+    patch:
+      tags: [Agentes]
+      operationId: habilitarAgenteEnEmpresa
+      summary: Habilita o retira un agente en una empresa
+      description: |
+        Con `enabled: true` habilita el agente en la empresa (la empresa debe estar `ACTIVE`). Con `enabled: false`
+        lo retira y elimina también las habilidades de ese agente habilitadas en esa empresa. Devuelve el agente
+        completo con sus empresas y habilidades. Permiso relacionado: `agents.update`.
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - name: companyId
+          in: path
+          required: true
+          description: UUID de la empresa.
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleAgentCompanyDto'
+            example:
+              enabled: true
+      responses:
+        '200':
+          description: Agente con su habilitación actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgenteDetalleRespuesta'
+              example:
+                data:
+                  id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  ref: AGT-0001
+                  code: valeri
+                  name: Valeri
+                  description: Asistente de novedades viales por WhatsApp
+                  type: AI_AGENT
+                  mode: HYBRID
+                  status: ACTIVE
+                  ownerCompanyId: null
+                  companies:
+                    - { agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f, companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11, status: ACTIVE }
+                  skills: []
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/skills:
+    get:
+      tags: [Habilidades]
+      operationId: listarHabilidades
+      summary: Lista las habilidades
+      description: |
+        Devuelve las habilidades ordenadas por `ref`, con las empresas donde están habilitadas y los roles a los que
+        están concedidas. El filtro `agentId` no se valida como UUID en el controlador: un valor que no sea UUID puede
+        terminar en error de base de datos.
+      parameters:
+        - name: agentId
+          in: query
+          required: false
+          description: Filtra por agente (UUID).
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lista de habilidades.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HabilidadDetalleListaRespuesta'
+              example:
+                data:
+                  - id: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                    ref: HAB-0001
+                    agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                    code: reportar_novedad
+                    name: Reportar novedad vial
+                    type: ACTION
+                    riskLevel: LOW
+                    status: ACTIVE
+                    toolRef: tools/reportar-novedad
+                    companyAgentSkill: []
+                    roleSkills: []
+    post:
+      tags: [Habilidades]
+      operationId: crearHabilidad
+      summary: Crea una habilidad en borrador
+      description: |
+        Crea la habilidad en estado `PENDING`, sin empresas ni roles: nunca se habilita automáticamente.
+        El `code` se guarda en minúsculas. Errores: 400 si el agente no existe; 409 si el agente ya tiene una
+        habilidad con ese código. Permiso relacionado: `skills.manage`.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSkillDto'
+            example:
+              agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+              name: Reportar novedad vial
+              code: reportar_novedad
+              type: ACTION
+              riskLevel: LOW
+              toolRef: tools/reportar-novedad
+      responses:
+        '201':
+          description: Habilidad creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HabilidadRespuesta'
+              example:
+                data:
+                  id: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                  ref: HAB-0001
+                  agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  code: reportar_novedad
+                  name: Reportar novedad vial
+                  type: ACTION
+                  riskLevel: LOW
+                  status: PENDING
+                  toolRef: tools/reportar-novedad
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/skills/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdRuta'
+    get:
+      tags: [Habilidades]
+      operationId: obtenerHabilidad
+      summary: Obtiene una habilidad
+      description: Devuelve una habilidad con sus empresas habilitadas y roles concedidos.
+      responses:
+        '200':
+          description: Habilidad encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HabilidadDetalleRespuesta'
+              example:
+                data:
+                  id: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                  ref: HAB-0001
+                  agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  code: reportar_novedad
+                  name: Reportar novedad vial
+                  type: ACTION
+                  riskLevel: LOW
+                  status: ACTIVE
+                  toolRef: null
+                  companyAgentSkill: []
+                  roleSkills: []
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Habilidades]
+      operationId: eliminarHabilidad
+      summary: Elimina una habilidad
+      description: |
+        Responde 400 si la habilidad está `ACTIVE`, sigue habilitada en alguna empresa o sigue concedida a algún rol.
+        Permiso relacionado: `skills.delete`.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkEliminado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/skills/{id}/status:
+    patch:
+      tags: [Habilidades]
+      operationId: cambiarEstadoHabilidad
+      summary: Cambia el estado de una habilidad
+      description: 'Establece el estado (`PENDING`, `ACTIVE`, `SUSPENDED`, `INACTIVE`). Permiso relacionado: `skills.manage`.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSkillStatusDto'
+            example:
+              status: ACTIVE
+      responses:
+        '200':
+          description: Habilidad actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HabilidadRespuesta'
+              example:
+                data:
+                  id: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                  ref: HAB-0001
+                  agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  code: reportar_novedad
+                  name: Reportar novedad vial
+                  type: ACTION
+                  riskLevel: LOW
+                  status: ACTIVE
+                  toolRef: null
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/skills/{id}/company:
+    patch:
+      tags: [Habilidades]
+      operationId: habilitarHabilidadEnEmpresa
+      summary: Habilita o deshabilita una habilidad en una empresa
+      description: |
+        Solo es posible si el agente de la habilidad ya está habilitado en esa empresa (si no, 400).
+        Con `enabled: false` se elimina la habilitación. Devuelve la habilidad con sus vínculos.
+        Permiso relacionado: `skills.manage`.
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleSkillCompanyDto'
+            example:
+              companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+              enabled: true
+      responses:
+        '200':
+          description: Habilidad con su habilitación actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HabilidadDetalleRespuesta'
+              example:
+                data:
+                  id: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                  ref: HAB-0001
+                  agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  code: reportar_novedad
+                  name: Reportar novedad vial
+                  type: ACTION
+                  riskLevel: LOW
+                  status: ACTIVE
+                  toolRef: null
+                  companyAgentSkill:
+                    - companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+                      agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                      skillId: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                      enabled: true
+                  roleSkills: []
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/skills/{id}/grant:
+    patch:
+      tags: [Habilidades]
+      operationId: concederHabilidadARol
+      summary: Concede o retira una habilidad a un rol de bot
+      description: |
+        Con `dataScope` concede (o actualiza) la habilidad al rol con ese alcance de datos. Sin `dataScope`
+        retira la concesión. Solo roles de tipo `BOT` o `SERVICE` (si no, 400). Devuelve la habilidad con sus vínculos.
+        Permiso relacionado: `skills.manage`.
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetGrantDto'
+            example:
+              roleId: 8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+              dataScope: TEAM
+      responses:
+        '200':
+          description: Habilidad con su concesión actualizada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HabilidadDetalleRespuesta'
+              example:
+                data:
+                  id: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                  ref: HAB-0001
+                  agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  code: reportar_novedad
+                  name: Reportar novedad vial
+                  type: ACTION
+                  riskLevel: LOW
+                  status: ACTIVE
+                  toolRef: null
+                  companyAgentSkill: []
+                  roleSkills:
+                    - roleId: 8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d
+                      skillId: d4e5f6a7-b8c9-4d0e-a1b2-c3d4e5f6a7b8
+                      dataScope: TEAM
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/roles:
+    get:
+      tags: [Roles]
+      operationId: listarRoles
+      summary: Lista los roles con sus permisos
+      description: Devuelve todos los roles ordenados por `ref`, con sus permisos y el número de usuarios (`_count.users`).
+      responses:
+        '200':
+          description: Lista de roles.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolDetalleListaRespuesta'
+              example:
+                data:
+                  - id: 9b0d4f7a-2c11-4e8d-8a60-7f1c5b3e9d02
+                    ref: ROL-0001
+                    code: SUPERADMIN
+                    name: Superadministrador
+                    roleType: PORTAL
+                    status: ACTIVE
+                    permissions: []
+                    _count: { users: 1 }
+    post:
+      tags: [Roles]
+      operationId: crearRol
+      summary: Crea un rol
+      description: 'Crea el rol en estado `ACTIVE`. El `code` se guarda en mayúsculas. Error 409 si el código ya existe. Permiso relacionado: `roles.manage`.'
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoleDto'
+            example:
+              name: Coordinador de flota
+              code: COORD_FLOTA
+              roleType: PORTAL
+      responses:
+        '201':
+          description: Rol creado (sin permisos).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolRespuesta'
+              example:
+                data:
+                  id: 1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5
+                  ref: ROL-0011
+                  code: COORD_FLOTA
+                  name: Coordinador de flota
+                  roleType: PORTAL
+                  status: ACTIVE
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/roles/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdRuta'
+    get:
+      tags: [Roles]
+      operationId: obtenerRol
+      summary: Obtiene un rol con sus permisos
+      description: Devuelve un rol por su UUID.
+      responses:
+        '200':
+          description: Rol encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolDetalleRespuesta'
+              example:
+                data:
+                  id: 9b0d4f7a-2c11-4e8d-8a60-7f1c5b3e9d02
+                  ref: ROL-0001
+                  code: SUPERADMIN
+                  name: Superadministrador
+                  roleType: PORTAL
+                  status: ACTIVE
+                  permissions:
+                    - roleId: 9b0d4f7a-2c11-4e8d-8a60-7f1c5b3e9d02
+                      permissionId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      permission: { id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e, ref: PER-0001, code: users.manage, description: Gestionar usuarios }
+                  _count: { users: 1 }
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    patch:
+      tags: [Roles]
+      operationId: actualizarRol
+      summary: Actualiza nombre o estado de un rol
+      description: 'Solo se editan `name` y `status`. El rol `SUPERADMIN` es protegido (400). Permiso relacionado: `roles.manage`.'
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoleDto'
+            example:
+              name: Coordinador de flotas
+      responses:
+        '200':
+          description: Rol actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolRespuesta'
+              example:
+                data:
+                  id: 1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5
+                  ref: ROL-0011
+                  code: COORD_FLOTA
+                  name: Coordinador de flotas
+                  roleType: PORTAL
+                  status: ACTIVE
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Roles]
+      operationId: eliminarRol
+      summary: Elimina un rol personalizado
+      description: |
+        Los roles de fábrica (SUPERADMIN, DELEGATED_ADMIN, SUPERVISOR, OPERATOR, AUDITOR, CONSULTANT, DEVELOPER,
+        BOT_EMPLOYEE, BOT_TEAM_LEAD, BOT_DRIVER) no se eliminan. Responde 400 si hay usuarios con el rol, habilidades
+        concedidas o asignaciones de acceso. Permiso relacionado: `roles.delete`.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkEliminado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+        '409':
+          $ref: '#/components/responses/Conflicto'
+  /admin/roles/{id}/duplicate:
+    post:
+      tags: [Roles]
+      operationId: duplicarRol
+      summary: Duplica un rol con sus permisos
+      description: |
+        Crea una copia con el nombre `<nombre> (copia)` y un `code` generado (`<CODE>_<REF sin guion>`, por ejemplo
+        `OPERATOR_ROL0012`). No recibe cuerpo. Responde 201. Permiso relacionado: `roles.manage`.
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '201':
+          description: Rol duplicado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolDetalleRespuesta'
+              example:
+                data:
+                  id: 6f5e4d3c-2b1a-4098-8776-655443322110
+                  ref: ROL-0012
+                  code: OPERATOR_ROL0012
+                  name: Operador (copia)
+                  roleType: PORTAL
+                  status: ACTIVE
+                  permissions: []
+                  _count: { users: 0 }
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/roles/{id}/permissions:
+    patch:
+      tags: [Roles]
+      operationId: asignarPermisosARol
+      summary: Reemplaza el conjunto de permisos de un rol
+      description: |
+        Sustituye todos los permisos del rol por los indicados (lista vacía = sin permisos). Solo roles `PORTAL`;
+        el rol `SUPERADMIN` es protegido. Responde 400 si algún permiso no existe. Permiso relacionado: `roles.manage`.
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetRolePermissionsDto'
+            example:
+              permissionIds:
+                - 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+      responses:
+        '200':
+          description: Rol con sus permisos actualizados.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolDetalleRespuesta'
+              example:
+                data:
+                  id: 1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5
+                  ref: ROL-0011
+                  code: COORD_FLOTA
+                  name: Coordinador de flota
+                  roleType: PORTAL
+                  status: ACTIVE
+                  permissions:
+                    - roleId: 1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5
+                      permissionId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      permission: { id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e, ref: PER-0001, code: users.manage, description: Gestionar usuarios }
+                  _count: { users: 0 }
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/permissions:
+    get:
+      tags: [Permisos]
+      operationId: listarPermisos
+      summary: Lista el catálogo de permisos
+      description: Catálogo fijo cargado por seed. No tiene alta, edición ni baja. Ordenado por `ref`.
+      responses:
+        '200':
+          description: Lista de permisos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermisoListaRespuesta'
+              example:
+                data:
+                  - id: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                    ref: PER-0001
+                    code: users.manage
+                    description: Gestionar usuarios
+  /admin/access-policies:
+    get:
+      tags: [Políticas de acceso]
+      operationId: listarPoliticasAcceso
+      summary: Lista las políticas de acceso
+      description: Devuelve las políticas ordenadas de la más reciente a la más antigua, con agente, empresa y usuario (solo `id`, `ref`, `displayName`).
+      responses:
+        '200':
+          description: Lista de políticas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoliticaAccesoListaRespuesta'
+              example:
+                data:
+                  - id: e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b
+                    ref: POL-0001
+                    name: Acceso Valeri · PhariTech
+                    effect: ALLOW
+                    agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                    subjectType: COMPANY
+                    companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+                    userId: null
+                    validUntil: '2025-12-31'
+                    status: ACTIVE
+                    reason: Piloto con la empresa
+                    createdBy: USR-0001
+                    createdAt: '2025-02-01T10:00:00.000Z'
+                    agent: { id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f, ref: AGT-0001, code: valeri, name: Valeri, description: null, type: AI_AGENT, mode: HYBRID, status: ACTIVE, ownerCompanyId: null }
+                    company: { id: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11, ref: EMP-0001, source: PENDIENTE_FUENTE_MAESTRA, externalId: PHARITECH, code: PHARITECH, name: PhariTech, status: ACTIVE, createdAt: '2025-01-10T12:00:00.000Z', updatedAt: '2025-01-10T12:00:00.000Z' }
+                    user: null
+    post:
+      tags: [Políticas de acceso]
+      operationId: crearPoliticaAcceso
+      summary: Crea una política de acceso ALLOW o DENY
+      description: |
+        Concede (`ALLOW`) o bloquea (`DENY`) un agente a una empresa (`subjectType: COMPANY`, requiere `companyId`)
+        o a un usuario (`subjectType: USER`, requiere `userId`). Solo se guarda el sujeto que corresponde al tipo.
+        El nombre se genera automáticamente. La política nace `ACTIVE`. `validUntil` es una fecha (inclusiva)
+        y no puede estar en el pasado. Errores 400: agente, empresa o usuario inexistentes, vigencia en el pasado.
+        Permiso relacionado: `policies.manage`.
+      parameters:
+        - $ref: '#/components/parameters/ActorRef'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccessPolicyDto'
+            example:
+              agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+              effect: ALLOW
+              subjectType: COMPANY
+              companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+              validUntil: '2025-12-31'
+              reason: Piloto con la empresa
+      responses:
+        '201':
+          description: Política creada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoliticaAccesoRespuesta'
+              example:
+                data:
+                  id: e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b
+                  ref: POL-0001
+                  name: Acceso Valeri · PhariTech
+                  effect: ALLOW
+                  agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  subjectType: COMPANY
+                  companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+                  userId: null
+                  validUntil: '2025-12-31'
+                  status: ACTIVE
+                  reason: Piloto con la empresa
+                  createdBy: USR-0001
+                  createdAt: '2025-02-01T10:00:00.000Z'
+                  agent: { id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f, ref: AGT-0001, code: valeri, name: Valeri, description: null, type: AI_AGENT, mode: HYBRID, status: ACTIVE, ownerCompanyId: null }
+                  company: { id: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11, ref: EMP-0001, source: PENDIENTE_FUENTE_MAESTRA, externalId: PHARITECH, code: PHARITECH, name: PhariTech, status: ACTIVE, createdAt: '2025-01-10T12:00:00.000Z', updatedAt: '2025-01-10T12:00:00.000Z' }
+                  user: null
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+  /admin/access-policies/evaluate:
+    get:
+      tags: [Políticas de acceso]
+      operationId: evaluarAccesoUsuarioAgente
+      summary: Evalúa si un usuario del portal puede operar un agente
+      description: |
+        Calcula la decisión efectiva con este orden: usuario activo, rol global (SUPERADMIN permite siempre), empresa
+        activa, agente activo, agente habilitado en la empresa del usuario, denegación explícita, política que concede.
+        Si nada concede, se deniega por defecto (`DEFAULT_DENY`). Usuario o agente inexistentes **no** dan 404: dan
+        200 con `allowed: false` y código `USER_UNKNOWN` o `AGENT_UNKNOWN`.
+        Códigos posibles: `USER_UNKNOWN`, `AGENT_UNKNOWN`, `USER_INACTIVE`, `GLOBAL_ROLE`, `COMPANY_INACTIVE`,
+        `AGENT_SUSPENDED`, `COMPANY_AGENT_DISABLED`, `EXPLICIT_DENY`, `ALLOW`, `DEFAULT_DENY`.
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          description: UUID del usuario del portal.
+          schema:
+            type: string
+            format: uuid
+        - name: agentId
+          in: query
+          required: true
+          description: UUID del agente.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Decisión de acceso.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionAccesoRespuesta'
+              example:
+                data:
+                  allowed: true
+                  code: ALLOW
+                  reason: Permitido por POL-0001 (vigente hasta 2025-12-31).
+                  origin: POL-0001 · Acceso Valeri · PhariTech
+                  steps:
+                    - { label: Usuario activo, ok: true, detail: 'Estado: ACTIVE' }
+                    - { label: Rol global, ok: null, detail: No aplica }
+                    - { label: Empresa activa, ok: true, detail: 'PhariTech: ACTIVE' }
+                    - { label: Agente habilitado en su empresa, ok: true, detail: Valeri en PhariTech }
+                    - { label: Denegación explícita, ok: null, detail: Ninguna }
+                    - { label: Política que concede, ok: true, detail: POL-0001 · Acceso Valeri · PhariTech }
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+  /admin/access-policies/{id}/toggle:
+    patch:
+      tags: [Políticas de acceso]
+      operationId: alternarPoliticaAcceso
+      summary: Suspende o reactiva una política
+      description: 'Alterna el estado entre `ACTIVE` y `SUSPENDED`. No recibe cuerpo. Permiso relacionado: `policies.manage`.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200':
+          description: Política con el nuevo estado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoliticaAccesoRespuesta'
+              example:
+                data:
+                  id: e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b
+                  ref: POL-0001
+                  name: Acceso Valeri · PhariTech
+                  effect: ALLOW
+                  agentId: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  subjectType: COMPANY
+                  companyId: 5e6c2a90-1b7d-4c3f-8d44-2a9f0e7b6c11
+                  userId: null
+                  validUntil: '2025-12-31'
+                  status: SUSPENDED
+                  reason: Piloto con la empresa
+                  createdBy: USR-0001
+                  createdAt: '2025-02-01T10:00:00.000Z'
+                  agent: null
+                  company: null
+                  user: null
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/access-policies/{id}:
+    delete:
+      tags: [Políticas de acceso]
+      operationId: eliminarPoliticaAcceso
+      summary: Elimina una política de acceso
+      description: 'Borra la política de forma definitiva. Permiso relacionado: `policies.delete`.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200':
+          $ref: '#/components/responses/OkEliminado'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /runtime/authorization/evaluate:
+    post:
+      tags: [Autorización (runtime)]
+      operationId: evaluarAutorizacionRuntime
+      summary: Evalúa si un bot puede ejecutar una habilidad (esqueleto)
+      description: |
+        **Esqueleto.** Aún no hay autenticación de servicio ni contexto de usuario verificado, por lo que no se
+        puede resolver empresa ni rol: **siempre responde `allowed: false` con `reasonCode: CONTEXT_UNRESOLVED`**
+        y `policyVersion: n/a`. Valida el cuerpo, pero no usa sus valores. Responde 201 (POST por defecto).
+        Códigos que definirá el motor: `IDENTITY_INACTIVE`, `COMPANY_AGENT_DISABLED`, `SKILL_UNAVAILABLE`,
+        `EXPLICIT_DENY`, `NO_GRANT`, `OUT_OF_SCOPE`, `ALLOW`, `CONTEXT_UNRESOLVED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluarAutorizacionDto'
+            example:
+              agentCode: valeri
+              skillCode: reportar_novedad
+              resource:
+                type: novedad
+                id: NOV-123
+      responses:
+        '201':
+          description: Decisión del motor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionRuntimeRespuesta'
+              example:
+                data:
+                  allowed: false
+                  decisionId: 5d0c7a9e-3b2f-4e1d-9c8b-7a6f5e4d3c2b
+                  reasonCode: CONTEXT_UNRESOLVED
+                  policyVersion: n/a
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+  /admin/whatsapp-users:
+    get:
+      tags: [Usuarios autenticados (WhatsApp)]
+      operationId: listarUsuariosWhatsapp
+      summary: Lista los usuarios autenticados por WhatsApp
+      description: |
+        El backend actúa de proxy del Autenticador OTP (`GET /v1/data`, paginado). Recorre todas las páginas
+        (100 por página, máximo 50 páginas = 5.000 registros, corta si el cursor se repite), filtra y enmascara.
+
+        **Filtrado.** Se muestran los registros `Activo` y los que se están verificando mientras su código OTP
+        siga vigente. Se ocultan los bloqueados, los códigos vencidos y los intentos fallidos
+        (`hidden` indica cuántos se ocultaron).
+
+        **Enmascaramiento.** Los campos `cedula`, `documento`, `celular`, `telefono`, `phone`, `wa_id`, `id_celular` y
+        `user_id` se devuelven como `••••••6789` (hasta 6 puntos y los últimos 4 caracteres; si miden 4 o menos,
+        `••••`). Los campos `codigo_otp`, `otp_hash`, `otp_salt`, `salt`, `hash` y `sal` se eliminan.
+        El campo `estado` se normaliza a un texto legible.
+
+        Si `WA_USERS_API_URL` no está configurada, responde 200 con `configured: false` y `data: []`.
+        Esta respuesta **no sigue el formato `{ data }` simple**: añade `configured`, `fetchedAt`, `pages` y `hidden`.
+      responses:
+        '200':
+          description: Usuarios autenticados (enmascarados).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsuariosWhatsappRespuesta'
+              example:
+                configured: true
+                fetchedAt: '2025-02-03T15:00:00.000Z'
+                pages: 2
+                hidden: 7
+                data:
+                  - id_estado: 1
+                    estado: Activo
+                    cedula: ••••••6789
+                    celular: ••••••4567
+                    wa_id: ••••••4567
+        '502':
+          $ref: '#/components/responses/PasarelaInvalida'
+        '504':
+          $ref: '#/components/responses/TiempoAgotado'
+  /admin/conversations/search:
+    post:
+      tags: [Conversaciones]
+      operationId: consultarConversaciones
+      summary: Consulta conversaciones de un agente o de todos
+      description: |
+        Endpoint **transversal**: sirve igual para Valeri, Paula o cualquier agente registrado en el portal.
+
+        - `agentId` con el id del agente (UUID, código como `valeri` o referencia como `AGT-0002`) → solo ese agente.
+        - `agentId` vacío (`""`) o sin enviar → **todos** los agentes.
+
+        Cada conversación trae el objeto `agent` para saber de qué agente es. Las conversaciones se ordenan de la
+        más reciente a la más antigua y los teléfonos salen enmascarados (`••• ••• 4567`).
+
+        `sources` indica, por agente, de dónde salieron los datos: `OK` (consultado), `SIN_FUENTE` (el agente aún no
+        tiene una fuente de conversaciones conectada; hoy solo Valeri la tiene) o `ERROR` (la fuente falló; el resto
+        de agentes se devuelve igual). Responde 404 si `agentId` no corresponde a ningún agente.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsultarConversacionesDto'
+            examples:
+              valeri:
+                summary: Solo Valeri
+                value: { agentId: valeri }
+              paula:
+                summary: Solo Paula
+                value: { agentId: paula }
+              porUuid:
+                summary: Por UUID del agente
+                value: { agentId: e55398f8-e049-48cb-b1f4-0bb7bf91af31 }
+              todos:
+                summary: Todos los agentes (campo vacío)
+                value: { agentId: '' }
+      responses:
+        '200':
+          description: Conversaciones encontradas.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversacionesRespuesta'
+              example:
+                data:
+                  - id: 4b3a2c1d-0e9f-4a8b-9c7d-6e5f4a3b2c1d
+                    agent: { id: e55398f8-e049-48cb-b1f4-0bb7bf91af31, ref: AGT-0002, code: valeri, name: Valeri }
+                    name: Luis Gómez
+                    phone: ••• ••• 4567
+                    status: Activa
+                    mode: Agente IA
+                    verified: true
+                    verifiedAt: '2025-02-03T14:00:00.000Z'
+                    phoneDeclared: ••• ••• 4567
+                    startedAt: '2025-02-03T13:55:00.000Z'
+                    lastActivityAt: '2025-02-03T14:20:00.000Z'
+                    closedAt: null
+                    closeReason: null
+                    messageCount: 12
+                    last: Gracias, quedó registrada la novedad.
+                    lastFrom: bot
+                sources:
+                  - { agentId: 51a29229-52eb-4e9d-acc4-59d325b6706c, code: paula, name: Paula, status: SIN_FUENTE, count: 0 }
+                  - { agentId: e55398f8-e049-48cb-b1f4-0bb7bf91af31, code: valeri, name: Valeri, status: OK, count: 1 }
+                fetchedAt: '2025-02-03T15:00:00.000Z'
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/conversations/messages:
+    post:
+      tags: [Conversaciones]
+      operationId: consultarMensajesConversacion
+      summary: Mensajes de una conversación
+      description: |
+        Devuelve los mensajes en orden cronológico. Aquí `agentId` **es obligatorio**, porque cada agente guarda sus
+        conversaciones en su propia fuente. `from` es `user` (entrante) o `bot` (saliente). Si el mensaje no tiene
+        texto (lista, botones, ventana, documento, imagen), `text` trae una descripción legible.
+        Responde 404 si el agente no existe, si no tiene fuente conectada o si la conversación no existe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsultarMensajesDto'
+            example:
+              agentId: valeri
+              conversationId: 4b3a2c1d-0e9f-4a8b-9c7d-6e5f4a3b2c1d
+      responses:
+        '200':
+          description: Mensajes de la conversación.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MensajesRespuesta'
+              example:
+                data:
+                  - { id: 9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a, from: user, type: text, text: 'Hay un derrumbe en la vía', at: '2025-02-03T14:19:00.000Z' }
+                  - { id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d, from: bot, type: text, text: 'Gracias, quedó registrada la novedad.', at: '2025-02-03T14:20:00.000Z' }
+                agent: { id: e55398f8-e049-48cb-b1f4-0bb7bf91af31, ref: AGT-0002, code: valeri, name: Valeri }
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /runtime/agents/{code}/skills:
+    get:
+      tags: [Gobierno de habilidades (bots)]
+      operationId: habilidadesVigentesDelAgente
+      summary: Habilidades que el bot puede ofrecer ahora
+      description: |
+        Lo consulta cada bot (Valeri cada 20 s) para armar su menú. Una habilidad tiene `enabled: true` solo si el
+        agente está `ACTIVE` y no archivado, y la habilidad está `ACTIVE` y no archivada. Cualquier otro estado
+        (`SUSPENDED` = ventana de mantenimiento, `PENDING`, `INACTIVE`, archivada) la deja en `false` y el bot no la
+        muestra ni la ejecuta. Solo lectura, sin datos personales.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Código del agente (`valeri`, `paula`).
+          schema: { type: string, example: valeri }
+      responses:
+        '200':
+          description: Estado de las habilidades.
+          content:
+            application/json:
+              example:
+                data:
+                  agent: { code: valeri, name: Valeri, status: ACTIVE, archived: false, enabled: true }
+                  skills:
+                    - { code: comprobante_pago, ref: HAB-0001, name: Comprobante de pago, status: ACTIVE, archived: false, enabled: true }
+                    - { code: hablar_agente_rrhh, ref: HAB-0005, name: Hablar con agente de RR. HH., status: SUSPENDED, archived: false, enabled: false }
+                  fetchedAt: '2026-12-10T19:00:00.000Z'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/archive:
+    get:
+      tags: [Archivo]
+      operationId: verArchivo
+      summary: Agentes y habilidades archivados (solo Superadministrador)
+      description: 'Exige la cabecera `X-Actor-Id` de un usuario con rol `SUPERADMIN`; si no, responde 403.'
+      parameters:
+        - name: X-Actor-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Contenido del archivo en dos partes.
+          content:
+            application/json:
+              example:
+                data:
+                  agents: []
+                  skills:
+                    - { id: 0b8f4c2e-1d3a-4e5f-9a7b-6c5d4e3f2a1b, ref: HAB-0005, code: hablar_agente_rrhh, name: Hablar con agente de RR. HH., archivedAt: '2026-12-10T19:00:00.000Z', archivedBy: USR-0001, agent: { code: valeri, name: Valeri } }
+        '403':
+          description: No es Superadministrador.
+  /admin/archive/agents/{id}:
+    post:
+      tags: [Archivo]
+      operationId: archivarAgente
+      summary: Archiva un agente (reemplaza a eliminar)
+      description: 'Nada se borra: queda `INACTIVE`, sale de los listados y su bot no ofrece ninguna opción.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200': { description: Agente archivado. }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /admin/archive/agents/{id}/restore:
+    post:
+      tags: [Archivo]
+      operationId: restaurarAgente
+      summary: Restaura un agente archivado (solo Superadministrador)
+      description: 'Vuelve como `SUSPENDED`: hay que reactivarlo a propósito.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Agente restaurado (suspendido). }
+        '403': { description: No es Superadministrador. }
+  /admin/archive/skills/{id}:
+    post:
+      tags: [Archivo]
+      operationId: archivarHabilidad
+      summary: Archiva una habilidad (reemplaza a eliminar)
+      description: 'Nada se borra: queda `INACTIVE`, sale de los listados y el bot deja de ofrecerla.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - $ref: '#/components/parameters/ActorRef'
+      responses:
+        '200': { description: Habilidad archivada. }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /admin/archive/skills/{id}/restore:
+    post:
+      tags: [Archivo]
+      operationId: restaurarHabilidad
+      summary: Restaura una habilidad archivada (solo Superadministrador)
+      description: 'Vuelve como `SUSPENDED` (en mantenimiento). Si su agente está archivado, primero hay que restaurar el agente.'
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Habilidad restaurada (en mantenimiento). }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '403': { description: No es Superadministrador. }
+  /portal/agents:
+    get:
+      tags: [Portal]
+      operationId: listarAgentesPortal
+      summary: Catálogo de agentes para el portal
+      description: 'Solo lectura. Devuelve hasta 100 agentes ordenados por nombre, con campos básicos (sin empresas ni habilidades). Pendiente (B02/B05): permiso `agents.read`.'
+      responses:
+        '200':
+          description: Catálogo de agentes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentePortalListaRespuesta'
+              example:
+                data:
+                  - id: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                    ref: AGT-0001
+                    code: valeri
+                    name: Valeri
+                    description: Asistente de novedades viales por WhatsApp
+                    type: AI_AGENT
+                    mode: HYBRID
+                    status: ACTIVE
+components:
+  parameters:
+    ActorRef:
+      name: X-Actor-Ref
+      in: header
+      required: false
+      description: |
+        Referencia legible de quien ejecuta la operación (por ejemplo `USR-0001`). Solo alimenta la auditoría.
+        Si falta, el servidor registra `desconocido`.
+      schema:
+        type: string
+        example: USR-0001
+    IdRuta:
+      name: id
+      in: path
+      required: true
+      description: Identificador UUID del recurso.
+      schema:
+        type: string
+        format: uuid
+  responses:
+    OkEliminado:
+      description: Recurso eliminado.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/OkRespuesta'
+          example:
+            ok: true
+    SolicitudInvalida:
+      description: |
+        Solicitud inválida: validación del cuerpo o de los parámetros (`message` es una lista), UUID mal formado,
+        o regla de negocio incumplida (`message` es un texto).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validacion:
+              summary: Error de validación de DTO
+              value:
+                statusCode: 400
+                message: ['email must be an email', 'companyId must be a UUID']
+                error: Bad Request
+            reglaNegocio:
+              summary: Regla de negocio
+              value:
+                statusCode: 400
+                message: Debe quedar al menos un superadministrador.
+                error: Bad Request
+    NoAutorizado:
+      description: Credenciales inválidas, usuario suspendido o usuario pendiente de activación.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 401
+            message: Correo o contraseña incorrectos.
+            error: Unauthorized
+    NoEncontrado:
+      description: El recurso no existe (excepción de servicio o error Prisma P2025).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 404
+            message: Usuario no encontrado.
+            error: Not Found
+    Conflicto:
+      description: |
+        Conflicto: valor único repetido o dependencias que impiden el cambio. También lo devuelve el filtro de Prisma
+        para P2002, P2003 y P2014 (en ese caso incluye `code` y `requestId`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            servicio:
+              summary: Excepción del servicio
+              value:
+                statusCode: 409
+                message: Ya existe un usuario con ese correo.
+                error: Conflict
+            prisma:
+              summary: Error de base de datos mapeado
+              value:
+                statusCode: 409
+                message: Ya existe un registro con ese valor único.
+                code: P2002
+                requestId: 6c1e5a52-8f0b-4d6e-9b53-1a2b3c4d5e6f
+    PasarelaInvalida:
+      description: El Autenticador OTP no responde, rechazó la credencial, limitó las consultas o devolvió una respuesta inválida.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 502
+            message: El autenticador rechazó la credencial (401). Revisa WA_USERS_API_TOKEN.
+            error: Bad Gateway
+    TiempoAgotado:
+      description: El Autenticador OTP no respondió en 25 segundos.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 504
+            message: El autenticador no respondió en 25 s.
+            error: Gateway Timeout
+    ServicioNoDisponible:
+      description: Servicio no disponible (base de datos caída o base de Valeri sin configurar).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            statusCode: 503
+            message: 'Falta VALERI_DATABASE_URL: la base de Valeri no está configurada.'
+            error: Service Unavailable
+  schemas:
+    Error:
+      type: object
+      description: |
+        Formato común de error. Los errores de Prisma (P2002, P2003, P2014 -> 409; P2025 -> 404; otros -> 500)
+        añaden `code` y `requestId` y no incluyen `error`.
+      required: [statusCode, message]
+      properties:
+        statusCode:
+          type: integer
+          example: 400
+        message:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          description: Texto del error o lista de reglas de validación incumplidas.
+        error:
+          type: string
+          description: Nombre HTTP del error.
+          example: Bad Request
+        code:
+          type: string
+          description: Código de error de Prisma (solo en errores de base de datos).
+          example: P2002
+        requestId:
+          type: string
+          format: uuid
+          description: Identificador de la petición (solo en errores de base de datos). Coincide con `X-Request-Id`.
+    OkRespuesta:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          example: true
+    EstadoSalud:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready]
+    EstadoEntidad:
+      type: string
+      description: Estado genérico de una entidad.
+      enum: [PENDING, ACTIVE, SUSPENDED, INACTIVE]
+    # ---------- Entradas (DTO) ----------
+    CreateCompanyDto:
+      type: object
+      required: [name, code]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+          pattern: '^[A-Z0-9_]+$'
+          description: Mayúsculas, números o guion bajo.
+        externalId:
+          type: string
+          maxLength: 60
+          description: Identificador en la fuente maestra. Por defecto, el `code`.
+        source:
+          type: string
+          maxLength: 60
+          description: Fuente maestra. Por defecto `PENDIENTE_FUENTE_MAESTRA`.
+    UpdateCompanyDto:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        status:
+          $ref: '#/components/schemas/EstadoEntidad'
+    CreateAgentDto:
+      type: object
+      required: [name, code, type, mode]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        code:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[a-z0-9_]+$'
+          description: Minúsculas, números o guion bajo.
+        description:
+          type: string
+          maxLength: 300
+        type:
+          $ref: '#/components/schemas/TipoAgente'
+        mode:
+          $ref: '#/components/schemas/ModoAgente'
+    UpdateAgentDto:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 300
+        type:
+          $ref: '#/components/schemas/TipoAgente'
+        mode:
+          $ref: '#/components/schemas/ModoAgente'
+        status:
+          $ref: '#/components/schemas/EstadoEntidad'
+    ToggleAgentCompanyDto:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+    CreateSkillDto:
+      type: object
+      required: [agentId, name, code, type, riskLevel]
+      properties:
+        agentId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        code:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: '^[a-z0-9_]+$'
+          description: Minúsculas, números o guion bajo.
+        type:
+          type: string
+          minLength: 1
+          maxLength: 40
+        riskLevel:
+          $ref: '#/components/schemas/NivelRiesgo'
+        toolRef:
+          type: string
+          maxLength: 200
+    UpdateSkillStatusDto:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/EstadoEntidad'
+    ToggleSkillCompanyDto:
+      type: object
+      required: [companyId, enabled]
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        enabled:
+          type: boolean
+    SetGrantDto:
+      type: object
+      required: [roleId]
+      properties:
+        roleId:
+          type: string
+          format: uuid
+        dataScope:
+          type: string
+          enum: [SELF, TEAM, COMPANY]
+          description: Alcance de datos. Si se omite, se retira la concesión.
+    CreateRoleDto:
+      type: object
+      required: [name, code, roleType]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        code:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: '^[A-Z0-9_]+$'
+          description: Mayúsculas, números o guion bajo.
+        roleType:
+          $ref: '#/components/schemas/TipoRol'
+    UpdateRoleDto:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        status:
+          $ref: '#/components/schemas/EstadoEntidad'
+    SetRolePermissionsDto:
+      type: object
+      required: [permissionIds]
+      properties:
+        permissionIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+    CreateAccessPolicyDto:
+      type: object
+      required: [agentId, effect, subjectType, reason]
+      description: |
+        Si `subjectType` es `COMPANY`, `companyId` es obligatorio; si es `USER`, lo es `userId`.
+      properties:
+        agentId:
+          type: string
+          format: uuid
+        effect:
+          type: string
+          enum: [ALLOW, DENY]
+        subjectType:
+          type: string
+          enum: [COMPANY, USER]
+        companyId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        validUntil:
+          type: string
+          format: date
+          description: Fecha límite inclusiva (formato ISO 8601). No puede estar en el pasado.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+    EvaluarAutorizacionDto:
+      type: object
+      required: [agentCode, skillCode, resource]
+      properties:
+        agentCode:
+          type: string
+          minLength: 1
+        skillCode:
+          type: string
+          minLength: 1
+        resource:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              minLength: 1
+            id:
+              type: string
+              minLength: 1
+    # ---------- Enumeraciones ----------
+    TipoAgente:
+      type: string
+      enum: [BOT, AI_AGENT, AUTOMATION, MULTI_AGENT]
+    ModoAgente:
+      type: string
+      enum: [AUTONOMOUS, ASSISTED, HYBRID]
+    NivelRiesgo:
+      type: string
+      enum: [LOW, MEDIUM, HIGH]
+    TipoRol:
+      type: string
+      enum: [PORTAL, BOT, SERVICE]
+    # ---------- Entidades de salida ----------
+    Empresa:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: EMP-0001 }
+        source: { type: string }
+        externalId: { type: string }
+        code: { type: string }
+        name: { type: string }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Agente:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: AGT-0001 }
+        code: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        type: { $ref: '#/components/schemas/TipoAgente' }
+        mode: { $ref: '#/components/schemas/ModoAgente' }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+        ownerCompanyId: { type: string, format: uuid, nullable: true }
+    AgenteEmpresa:
+      type: object
+      description: Habilitación de un agente en una empresa.
+      properties:
+        agentId: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+    AgenteDetalle:
+      allOf:
+        - $ref: '#/components/schemas/Agente'
+        - type: object
+          properties:
+            companies:
+              type: array
+              items:
+                $ref: '#/components/schemas/AgenteEmpresa'
+            skills:
+              type: array
+              items:
+                $ref: '#/components/schemas/Habilidad'
+    AgentePortal:
+      type: object
+      description: Vista básica del agente para el catálogo del portal.
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string }
+        code: { type: string }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        type: { $ref: '#/components/schemas/TipoAgente' }
+        mode: { $ref: '#/components/schemas/ModoAgente' }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+    Habilidad:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: HAB-0001 }
+        agentId: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        type: { type: string }
+        riskLevel: { $ref: '#/components/schemas/NivelRiesgo' }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+        toolRef: { type: string, nullable: true }
+    HabilidadDetalle:
+      allOf:
+        - $ref: '#/components/schemas/Habilidad'
+        - type: object
+          properties:
+            companyAgentSkill:
+              type: array
+              description: Empresas donde la habilidad está habilitada.
+              items:
+                type: object
+                properties:
+                  companyId: { type: string, format: uuid }
+                  agentId: { type: string, format: uuid }
+                  skillId: { type: string, format: uuid }
+                  enabled: { type: boolean }
+                  company:
+                    $ref: '#/components/schemas/Empresa'
+            roleSkills:
+              type: array
+              description: Roles a los que está concedida.
+              items:
+                type: object
+                properties:
+                  roleId: { type: string, format: uuid }
+                  skillId: { type: string, format: uuid }
+                  dataScope: { type: string, enum: [SELF, TEAM, COMPANY] }
+                  role:
+                    $ref: '#/components/schemas/Rol'
+    Rol:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: ROL-0001 }
+        code: { type: string }
+        name: { type: string }
+        roleType: { $ref: '#/components/schemas/TipoRol' }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+    RolDetalle:
+      allOf:
+        - $ref: '#/components/schemas/Rol'
+        - type: object
+          properties:
+            permissions:
+              type: array
+              items:
+                type: object
+                properties:
+                  roleId: { type: string, format: uuid }
+                  permissionId: { type: string, format: uuid }
+                  permission:
+                    $ref: '#/components/schemas/Permiso'
+            _count:
+              type: object
+              properties:
+                users: { type: integer, description: Número de usuarios con este rol. }
+    Permiso:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: PER-0001 }
+        code: { type: string, example: users.manage }
+        description: { type: string }
+    PoliticaAcceso:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: POL-0001 }
+        name: { type: string, description: 'Generado: "Acceso|Bloqueo <agente> · <sujeto>".' }
+        effect: { type: string, enum: [ALLOW, DENY] }
+        agentId: { type: string, format: uuid }
+        subjectType: { type: string, enum: [COMPANY, USER] }
+        companyId: { type: string, format: uuid, nullable: true }
+        userId: { type: string, format: uuid, nullable: true }
+        validUntil: { type: string, format: date, nullable: true }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+        reason: { type: string }
+        createdBy: { type: string, description: Valor de `X-Actor-Ref` al crearla. }
+        createdAt: { type: string, format: date-time }
+        agent:
+          allOf:
+            - $ref: '#/components/schemas/Agente'
+          nullable: true
+        company:
+          allOf:
+            - $ref: '#/components/schemas/Empresa'
+          nullable: true
+        user:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            ref: { type: string }
+            displayName: { type: string }
+    PasoDecision:
+      type: object
+      properties:
+        label: { type: string }
+        ok: { type: boolean, nullable: true, description: 'true = cumple, false = falla, null = no aplica.' }
+        detail: { type: string }
+    DecisionAcceso:
+      type: object
+      properties:
+        allowed: { type: boolean }
+        code:
+          type: string
+          enum: [USER_UNKNOWN, AGENT_UNKNOWN, USER_INACTIVE, GLOBAL_ROLE, COMPANY_INACTIVE, AGENT_SUSPENDED, COMPANY_AGENT_DISABLED, EXPLICIT_DENY, ALLOW, DEFAULT_DENY]
+        reason: { type: string }
+        origin: { type: string, description: Qué regla o política decidió. }
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/PasoDecision'
+    DecisionRuntime:
+      type: object
+      properties:
+        allowed: { type: boolean }
+        decisionId: { type: string, format: uuid }
+        reasonCode:
+          type: string
+          enum: [IDENTITY_INACTIVE, COMPANY_AGENT_DISABLED, SKILL_UNAVAILABLE, EXPLICIT_DENY, NO_GRANT, OUT_OF_SCOPE, ALLOW, CONTEXT_UNRESOLVED]
+        policyVersion: { type: string }
+    EventoAuditoria:
+      type: object
+      description: |
+        Evento de auditoría. Hoy ninguna ruta lo expone (el permiso `audit.read` está previsto). Se documenta
+        porque cada operación de escritura genera uno.
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: AUD-0001 }
+        actorType: { type: string, example: PORTAL_USER }
+        actorRef: { type: string, example: USR-0001 }
+        eventType: { type: string, example: CREATE_USER }
+        companyId: { type: string, format: uuid, nullable: true }
+        agentId: { type: string, format: uuid, nullable: true }
+        resourceRef: { type: string, nullable: true }
+        beforeJson: { nullable: true }
+        afterJson: { nullable: true }
+        result: { type: string, enum: [OK, DENEGADO] }
+        requestId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+    UsuarioAutenticado:
+      type: object
+      description: |
+        Registro devuelto por el Autenticador OTP. El esquema real lo define esa API, por eso se aceptan campos
+        adicionales. Los campos de identificación personal llegan enmascarados.
+      additionalProperties: true
+      properties:
+        id_estado: { type: integer, description: 'Código de estado (1 Activo, 2 Teléfono no coincide, 3 Cédula no válida, 4 Validando OTP, 5 Bloqueado).' }
+        estado: { type: string, example: Activo, description: Estado legible normalizado por el backend. }
+        cedula: { type: string, example: ••••••6789, description: Enmascarado. }
+        celular: { type: string, example: ••••••4567, description: Enmascarado. }
+        wa_id: { type: string, example: ••••••4567, description: Enmascarado. }
+        id_celular: { type: string, description: Enmascarado. }
+        otp_expiration: { description: 'Vencimiento del código (ISO o epoch en s/ms).' }
+    ConsultarConversacionesDto:
+      type: object
+      properties:
+        agentId:
+          type: string
+          maxLength: 80
+          description: 'Id del agente: UUID, código (`valeri`, `paula`) o referencia (`AGT-0002`). Vacío o ausente = todos los agentes.'
+          example: valeri
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 200
+          description: Máximo de conversaciones en la respuesta.
+    ConsultarMensajesDto:
+      type: object
+      required: [agentId, conversationId]
+      properties:
+        agentId:
+          type: string
+          maxLength: 80
+          description: 'Id del agente dueño de la conversación: UUID, código o referencia.'
+          example: valeri
+        conversationId: { type: string, format: uuid }
+    AgenteResumen:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: AGT-0002 }
+        code: { type: string, example: valeri }
+        name: { type: string, example: Valeri }
+    Conversacion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        agent: { $ref: '#/components/schemas/AgenteResumen' }
+        name: { type: string, description: 'Nombre del perfil o "WhatsApp ••• ••• 4567".' }
+        phone: { type: string, example: ••• ••• 4567, description: Enmascarado. }
+        status: { type: string, enum: [Activa, Cerrada] }
+        mode: { type: string, example: Agente IA, description: 'Modo de atención (en Valeri: Agente IA o Menú).' }
+        verified: { type: boolean }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        phoneDeclared: { type: string, nullable: true, example: ••• ••• 4567, description: Enmascarado. }
+        startedAt: { type: string, format: date-time }
+        lastActivityAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time, nullable: true }
+        closeReason:
+          type: string
+          nullable: true
+          description: 'Por ejemplo: Finalizada por el usuario, Cerrada por inactividad, Cierre técnico.'
+        messageCount: { type: integer }
+        last: { type: string, description: Texto del último mensaje (vacío si no hay). }
+        lastFrom: { type: string, enum: [user, bot] }
+    FuenteConversaciones:
+      type: object
+      properties:
+        agentId: { type: string, format: uuid }
+        code: { type: string, example: valeri }
+        name: { type: string, example: Valeri }
+        status:
+          type: string
+          enum: [OK, SIN_FUENTE, ERROR]
+          description: 'OK = consultado; SIN_FUENTE = el agente aún no tiene fuente conectada; ERROR = la fuente falló.'
+        count: { type: integer, description: Conversaciones aportadas por este agente. }
+        error: { type: string, description: Solo cuando status es ERROR. }
+    MensajeConversacion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        from: { type: string, enum: [user, bot] }
+        type: { type: string, example: text }
+        text: { type: string, description: Contenido o descripción legible si no hay texto. }
+        at: { type: string, format: date-time }
+    # ---------- Envoltorios de respuesta ----------
+    EmpresaRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Empresa' }
+    EmpresaListaRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Empresa' }
+    AgenteRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Agente' }
+    AgenteDetalleRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/AgenteDetalle' }
+    AgenteDetalleListaRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/AgenteDetalle' }
+    AgentePortalListaRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/AgentePortal' }
+    HabilidadRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Habilidad' }
+    HabilidadDetalleRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/HabilidadDetalle' }
+    HabilidadDetalleListaRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/HabilidadDetalle' }
+    RolRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Rol' }
+    RolDetalleRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/RolDetalle' }
+    RolDetalleListaRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/RolDetalle' }
+    PermisoListaRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Permiso' }
+    PoliticaAccesoRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/PoliticaAcceso' }
+    PoliticaAccesoListaRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/PoliticaAcceso' }
+    DecisionAccesoRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/DecisionAcceso' }
+    DecisionRuntimeRespuesta:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/DecisionRuntime' }
+    UsuariosWhatsappRespuesta:
+      type: object
+      required: [configured, fetchedAt, data]
+      properties:
+        configured: { type: boolean, description: 'false si WA_USERS_API_URL no está configurada.' }
+        fetchedAt: { type: string, format: date-time }
+        pages: { type: integer, description: Páginas leídas del autenticador. }
+        hidden: { type: integer, description: Registros ocultados por el filtro (ausente cuando configured es false). }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/UsuarioAutenticado' }
+    ConversacionesRespuesta:
+      type: object
+      required: [data, sources, fetchedAt]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Conversacion' }
+        sources:
+          type: array
+          items: { $ref: '#/components/schemas/FuenteConversaciones' }
+        fetchedAt: { type: string, format: date-time }
+    MensajesRespuesta:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/MensajeConversacion' }
+        agent: { $ref: '#/components/schemas/AgenteResumen' }

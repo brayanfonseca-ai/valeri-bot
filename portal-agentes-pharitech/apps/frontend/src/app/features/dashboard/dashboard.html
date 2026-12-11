@@ -1,0 +1,82 @@
+<ph-welcome-tour />
+
+<h1>{{ greeting() }}, {{ user()?.name ?? 'Admin' }}.</h1>
+
+<section class="panel sim">
+  <div class="sim-head">
+    <div>
+      <h2>
+        <ph-icon name="spark" [size]="16" /> Simula una decisión de acceso
+        <ph-hint title="¿Qué hace esto?" text="Prueba, sin cambiar nada de verdad, si una combinación de empresa + agente + habilidad + rol quedaría permitida o denegada. Es la forma más rápida de entender por qué alguien no ve un agente." />
+      </h2>
+      <p>Elige empresa, agente, habilidad y rol de bot. Usa la configuración de <a routerLink="/habilidades">Habilidades</a>: verás si se permite y por qué.</p>
+    </div>
+    <span class="badge">Modo simulación · no ejecuta nada</span>
+  </div>
+
+  <div class="form">
+    <select [ngModel]="company()" (ngModelChange)="company.set($event)" aria-label="Empresa">
+      @for (c of companies; track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+    </select>
+    <select [ngModel]="agent()" (ngModelChange)="agent.set($event)" aria-label="Agente">
+      @for (a of agents; track a.code) { <option [value]="a.code">{{ a.name }}</option> }
+    </select>
+    <select [ngModel]="skill()" (ngModelChange)="skill.set($event)" aria-label="Habilidad">
+      @for (s of allSkills; track s.code) { <option [value]="s.code">{{ s.name }} ({{ s.agent }})</option> }
+    </select>
+    <select [ngModel]="role()" (ngModelChange)="role.set($event)" aria-label="Rol">
+      @for (r of roles; track r.code) { <option [value]="r.code">{{ r.name }}</option> }
+    </select>
+    <button class="btn-grad" type="button" (click)="simulate()">Evaluar</button>
+  </div>
+
+  @if (result(); as r) {
+    <div class="result" [class.ok]="r.allowed" [class.bad]="!r.allowed" role="status">
+      <b>{{ r.allowed ? 'PERMITIDO' : 'DENEGADO' }}</b> <span>{{ r.reason }}</span>
+      <span class="idref dec" [title]="'decisionId (UUID): ' + r.decision.id">{{ r.decision.ref }}</span>
+    </div>
+  }
+</section>
+
+<section class="stats">
+  <div class="stat"><small>AGENTES</small><b>{{ agents.length }}</b><em>{{ skillCount() }} habilidades activas</em></div>
+  <div class="stat"><small>EMPRESAS</small><b>{{ companies.length }}</b><em>aislamiento por empresa</em></div>
+  <div class="stat"><small>DECISIONES HOY</small><b>128</b><em class="warn">11 denegadas</em></div>
+  <div class="stat"><small>ASIGNACIONES VIGENTES</small><b>47</b><em>0 vencen esta semana</em></div>
+</section>
+
+<div class="head"><h3>Agentes registrados</h3><a routerLink="/agentes">Ver todo</a></div>
+<section class="cards">
+  @for (a of agents; track a.code) {
+    @let acc = access(a.code);
+    <a class="agent" [class]="'agent hue-' + a.hue" [class.locked]="!acc.allowed" [routerLink]="['/agentes', a.code]" [attr.aria-label]="'Abrir ' + a.name" [title]="acc.reason">
+      <div class="cover">
+        <span class="initial">{{ a.name.charAt(0) }}</span>
+        @if (acc.allowed) {
+          <span class="open">Abrir simulación <ph-icon name="arrow" [size]="14" /></span>
+        } @else {
+          <span class="open lock"><ph-icon name="lock" [size]="14" /> Sin acceso</span>
+        }
+      </div>
+      <div class="body">
+        <h4>{{ a.name }}</h4>
+        <p>{{ a.tagline }}</p>
+        <div class="meta">
+          <span class="pill" [class.off]="a.status !== 'Activo'">{{ a.status }}</span>
+          <span>{{ a.skills.length }} habilidades · {{ a.companies.length }} empresas</span>
+        </div>
+      </div>
+    </a>
+  }
+</section>
+
+<div class="head"><h3>Actividad reciente</h3><a routerLink="/configuracion/auditoria">Ver auditoría</a></div>
+<section class="panel list">
+  @for (e of audit; track e.what) {
+    <div class="row">
+      <span class="dot" [class.ok]="e.ok" [class.bad]="!e.ok"></span>
+      <span class="what"><b>{{ e.who }}</b> · {{ e.what }}</span>
+      <span class="when mono">{{ e.when }}</span>
+    </div>
+  }
+</section>

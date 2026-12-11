@@ -1,0 +1,117 @@
+<div class="console">
+  <header class="bar">
+    <!-- Lanzador de agentes (estilo Google): agente actual + cuadrícula con todos -->
+    <ph-agent-switcher code="paula" />
+
+    <nav class="tabs">
+      @for (t of tabs; track t) {
+        <button type="button" [class.on]="tab() === t" (click)="tab.set(t)">{{ t }} <small>{{ count(t) }}</small></button>
+      }
+      <select class="mode" [ngModel]="mode()" (ngModelChange)="mode.set($event)" aria-label="Modo">
+        <option value="">Todos los modos</option><option>Automático</option><option>Manual</option>
+      </select>
+    </nav>
+  </header>
+
+  <div class="panes" [class.has-sel]="!!selected()">
+    <!-- Lista -->
+    <aside class="list">
+      <div class="lh"><b>Conversaciones</b><span class="mono">{{ list().length }}</span></div>
+
+      <div class="items">
+        @for (c of list(); track c.id) {
+          <button type="button" class="item" [class.sel]="selectedId() === c.id" [class.unassigned]="!c.assignee && c.status === 'Activa'" (click)="selectedId.set(c.id)">
+            <div class="it-top"><b>{{ c.name }}</b><small class="mono">{{ c.ref }} · {{ c.at }}</small></div>
+            <p>{{ c.last }}</p>
+            <div class="pills">
+              <span class="p" [class.p-on]="c.status === 'Activa'">{{ c.status }}</span>
+              <span class="p p-mode">{{ c.mode }}</span>
+              <span class="p p-flow mono">{{ c.flow }}</span>
+              @if (c.assignee) { <span class="p p-who">{{ c.assignee }}</span> } @else { <span class="p p-none">Sin asignar</span> }
+            </div>
+          </button>
+        } @empty {
+          <p class="empty">No hay conversaciones con estos filtros.</p>
+        }
+      </div>
+    </aside>
+
+    <!-- Chat -->
+    <section class="chat">
+      @if (selected(); as c) {
+        <header class="ch">
+          <div class="ch-l">
+            <button type="button" class="back" (click)="selectedId.set(null)" aria-label="Volver a la lista">←</button>
+            <div>
+              <b>{{ c.name }}</b>
+              <small class="mono"><span class="idref" [title]="'UUID: ' + c.id">{{ c.ref }}</span> {{ c.phone }} · {{ companyName(c.company) }}</small>
+            </div>
+          </div>
+          <div class="acts">
+            @if (c.assignee === me()) {
+              <button class="btn-ghost" type="button" (click)="release()">Devolver al bot</button>
+            } @else if (c.status === 'Activa') {
+              <button class="btn-grad sm" type="button" (click)="take()">Tomar conversación</button>
+            }
+            @if (c.status === 'Activa') { <button class="btn-ghost" type="button" (click)="close()">Cerrar</button> }
+          </div>
+        </header>
+
+        <div class="msgs">
+          @for (m of c.messages; track m.id) {
+            <div class="msg" [class]="'msg ' + m.from">
+              <span class="who">{{ m.from === 'user' ? 'Conductor' : m.from === 'bot' ? 'Paula' : 'Asesor' }}</span>
+              <p>{{ m.text }}</p>
+              <small class="mono" [title]="'UUID: ' + m.id">{{ m.ref }} · {{ m.at }}</small>
+            </div>
+          }
+        </div>
+
+        @if (c.assignee === me() && c.status === 'Activa') {
+          <form class="composer" (ngSubmit)="send()">
+            <input name="draft" [ngModel]="draft()" (ngModelChange)="draft.set($event)" placeholder="Escribe una respuesta… (simulada)" aria-label="Mensaje" />
+            <button class="btn-grad sm" type="submit">Enviar</button>
+          </form>
+        } @else {
+          <div class="hint">
+            @if (c.status === 'Cerrada') { Conversación cerrada. }
+            @else if (c.assignee) { Atendida por {{ c.assignee }}. }
+            @else { Paula atiende de forma automática. Tómala para responder como asesor. }
+          </div>
+        }
+      } @else {
+        <div class="placeholder">
+          <ph-icon name="bot" [size]="34" />
+          <p>Selecciona una conversación.</p>
+        </div>
+      }
+    </section>
+
+    <!-- Detalle -->
+    <aside class="detail">
+      <div class="lh"><b>Detalle</b></div>
+      @if (selected(); as c) {
+        <dl>
+          <dt>Empresa</dt><dd>{{ companyName(c.company) }}</dd>
+          <dt>Placa</dt><dd class="mono">{{ c.plate }}</dd>
+          <dt>SOAT vence</dt><dd class="mono">{{ c.soat }}</dd>
+          <dt>Tecnomecánica vence</dt><dd class="mono">{{ c.rtm }}</dd>
+          <dt>Modo</dt><dd>{{ c.mode }}</dd>
+          <dt>Asignada a</dt><dd>{{ c.assignee ?? 'Sin asignar' }}</dd>
+        </dl>
+
+        <h4>Decisiones de autorización</h4>
+        @for (d of c.decisions; track $index) {
+          <div class="dec" [class.ok]="d.allowed" [class.no]="!d.allowed">
+            <span class="mono">{{ d.skill }}</span>
+            <small>{{ d.reason }}</small>
+          </div>
+        } @empty {
+          <p class="muted">Sin habilidades ejecutadas.</p>
+        }
+      } @else {
+        <p class="muted">Sin selección.</p>
+      }
+    </aside>
+  </div>
+</div>

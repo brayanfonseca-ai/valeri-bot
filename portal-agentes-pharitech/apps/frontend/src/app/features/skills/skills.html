@@ -1,0 +1,174 @@
+<h1 class="page-title">
+  Habilidades
+  <ph-hint title="Por qué nace en Borrador" text="Toda habilidad nueva se crea en Borrador a propósito: así nadie la ve ni la usa por accidente mientras la terminas de configurar. Tres pasos para que alguien la pueda usar: activarla, habilitarla por empresa y concederla a un rol." />
+</h1>
+<p class="page-sub">
+  Catálogo de acciones de cada agente. Una habilidad solo se puede usar si está <b>activa</b>, <b>habilitada para la empresa</b>
+  y <b>concedida a un rol de bot</b> con su alcance de datos. Crear una habilidad nunca la habilita automáticamente.
+  <b>Mantenimiento</b> la saca del menú de WhatsApp del agente (en unos 20 s) hasta que la vuelvas a activar.
+  @if (!canEdit()) { <span class="ro">Solo lectura: tu rol no tiene <code>skills.manage</code>.</span> }
+</p>
+
+<!-- Selector de agente -->
+<nav class="agents" aria-label="Agente">
+  @for (a of agents; track a.code) {
+    <button type="button" class="ag" [class.on]="agent().code === a.code" (click)="selected.set(a.code); msg.set(null)">
+      <span class="ini" [class]="'ini hue-' + a.hue">{{ a.name.charAt(0) }}</span>
+      <span><b>{{ a.name }} <span class="idref" [title]="'UUID: ' + a.id">{{ a.ref }}</span></b><small>{{ a.skills.length }} habilidades · {{ a.type }}</small></span>
+    </button>
+  }
+</nav>
+
+<section class="strip">
+  <div><small>TOTAL</small><b>{{ stats().total }}</b></div>
+  <div><small>ACTIVAS</small><b class="ok">{{ stats().active }}</b></div>
+  <div><small>BORRADOR</small><b class="warn">{{ stats().draft }}</b></div>
+  <div><small>RIESGO ALTO</small><b class="bad">{{ stats().high }}</b></div>
+  <div class="cos"><small>EMPRESAS DONDE ESTÁ {{ agent().name.toUpperCase() }}</small>
+    <span>
+      @for (c of agent().companies; track c) { <span class="tag tone-cyan">{{ companyName(c) }}</span> }
+      @empty { <span class="muted">Ninguna — habilítalo en <a routerLink="/empresas">Empresas</a></span> }
+    </span>
+  </div>
+</section>
+
+<nav class="tabs" aria-label="Vista">
+  <button type="button" [class.on]="view() === 'catalogo'" (click)="view.set('catalogo')"><ph-icon name="bolt" [size]="15" /> Catálogo</button>
+  <button type="button" [class.on]="view() === 'empresas'" (click)="view.set('empresas')"><ph-icon name="building" [size]="15" /> Habilitación por empresa</button>
+  <button type="button" [class.on]="view() === 'roles'" (click)="view.set('roles')"><ph-icon name="shield" [size]="15" /> Autorización por rol</button>
+</nav>
+
+@if (msg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+
+<!-- ===================== CATALOGO ===================== -->
+@if (view() === 'catalogo') {
+  <div class="bar">
+    <label class="search"><ph-icon name="search" [size]="15" />
+      <input [ngModel]="q()" (ngModelChange)="q.set($event)" placeholder="Buscar por nombre, código o referencia técnica" aria-label="Buscar habilidad" />
+    </label>
+    <select class="input" [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" aria-label="Estado">
+      <option value="">Todos los estados</option><option>Activa</option><option>En mantenimiento</option><option>Borrador</option><option>Inactiva</option>
+    </select>
+    <select class="input" [ngModel]="fType()" (ngModelChange)="fType.set($event)" aria-label="Tipo">
+      <option value="">Todos los tipos</option>
+      @for (t of types; track t) { <option>{{ t }}</option> }
+    </select>
+    @if (canEdit()) {
+      <button class="btn-grad small" type="button" (click)="showForm.set(!showForm())">{{ showForm() ? 'Cancelar' : '+ Nueva habilidad' }}</button>
+    }
+  </div>
+
+  @if (showForm() && canEdit()) {
+    <form class="form" (ngSubmit)="create()">
+      <h3>Nueva habilidad para {{ agent().name }}</h3>
+      <div class="grid">
+        <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="setF('name', $event)" placeholder="Ej.: Certificado de ingresos" /></label>
+        <label>Código (único en {{ agent().name }})<input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="setF('code', $event)" placeholder="certificado_ingresos" /></label>
+        <label>Tipo
+          <select class="input" name="t" [ngModel]="f().type" (ngModelChange)="setF('type', $event)">@for (t of types; track t) { <option>{{ t }}</option> }</select>
+        </label>
+        <label>Riesgo
+          <select class="input" name="r" [ngModel]="f().risk" (ngModelChange)="setF('risk', $event)"><option>Bajo</option><option>Medio</option><option>Alto</option></select>
+        </label>
+        <label class="wide">Referencia técnica (endpoint, Lambda o herramienta MCP)
+          <input class="input mono" name="tr" [ngModel]="f().toolRef" (ngModelChange)="setF('toolRef', $event)" placeholder="Ej.: ETL GET /certificado-ingresos/{cedula}" />
+        </label>
+        <label class="wide">Descripción<input class="input" name="d" [ngModel]="f().description" (ngModelChange)="setF('description', $event)" placeholder="Qué hace, en lenguaje del usuario" /></label>
+        <label class="wide">Requisitos<input class="input" name="q" [ngModel]="f().requirements" (ngModelChange)="setF('requirements', $event)" placeholder="Condiciones para ejecutarla (datos, validaciones)" /></label>
+      </div>
+      <p class="hint"><ph-icon name="shield" [size]="13" /> Se crea en <b>Borrador</b>, sin empresas ni roles. Nadie la puede usar hasta que la actives y la habilites.</p>
+      <button class="btn-grad small" type="submit">Crear habilidad</button>
+    </form>
+  }
+
+  <div class="cards">
+    @for (s of skills(); track s.code) {
+      @let block = blocker(s);
+      <article class="sk" [class.draft]="s.status !== 'Activa'">
+        <header>
+          <div>
+            <h4>{{ s.name }}</h4>
+            <code>{{ agent().code }}.{{ s.code }}</code> <span class="idref" [title]="'UUID: ' + s.id">{{ s.ref }}</span>
+          </div>
+          <span class="tag" [class]="s.status === 'Activa' ? 'tag tone-green' : s.status === 'Borrador' ? 'tag tone-orange' : s.status === 'En mantenimiento' ? 'tag tone-violet' : 'tag tone-red'">{{ s.status }}</span>
+        </header>
+        <p>{{ s.description }}</p>
+        <div class="meta">
+          <span class="tag tone-blue">{{ s.type }}</span>
+          <span class="tag" [class]="s.risk === 'Alto' ? 'tag tone-red' : s.risk === 'Medio' ? 'tag tone-orange' : 'tag tone-teal'">Riesgo {{ s.risk }}</span>
+        </div>
+        <dl>
+          <dt>Herramienta</dt><dd class="mono">{{ s.toolRef }}</dd>
+          <dt>Requisitos</dt><dd>{{ s.requirements || '—' }}</dd>
+          <dt>Empresas</dt>
+          <dd>@for (c of s.companies; track c) { <span class="chip">{{ companyName(c) }}</span> } @empty { <span class="muted">ninguna</span> }</dd>
+          <dt>Roles</dt>
+          <dd>@for (g of s.grants; track g.role) { <span class="chip role">{{ roleName(g.role) }} · {{ g.scope }}</span> } @empty { <span class="muted">ninguno</span> }</dd>
+        </dl>
+        @if (block) { <p class="block"><ph-icon name="lock" [size]="12" /> {{ block }}</p> }
+        @if (canEdit()) {
+          <footer>
+            @if (s.status !== 'Activa') { <button class="btn-ghost" type="button" [disabled]="busy()" (click)="setStatus(s, 'Activa')">Activar</button> }
+            @if (s.status === 'Activa') {
+              <button class="btn-ghost warn" type="button" [disabled]="busy()" (click)="setStatus(s, 'En mantenimiento')" title="El agente deja de ofrecerla en WhatsApp hasta que la reactives">
+                <ph-icon name="lock" [size]="12" /> Mantenimiento
+              </button>
+              <button class="btn-ghost" type="button" [disabled]="busy()" (click)="setStatus(s, 'Inactiva')">Desactivar</button>
+            }
+            @if (s.status === 'Inactiva') { <button class="btn-ghost" type="button" [disabled]="busy()" (click)="setStatus(s, 'Borrador')">Pasar a borrador</button> }
+            @if (canDelete()) { <button class="btn-ghost danger" type="button" [disabled]="busy()" (click)="archive(s)">Archivar</button> }
+          </footer>
+        }
+      </article>
+    } @empty {
+      <p class="muted">No hay habilidades con estos filtros.</p>
+    }
+  </div>
+}
+
+<!-- ===================== EMPRESA x HABILIDAD ===================== -->
+@if (view() === 'empresas') {
+  <p class="hint">Marca en qué empresas está disponible cada habilidad. Solo se puede habilitar donde {{ agent().name }} está habilitado.</p>
+  <div class="matrix" [style.--cols]="companies.length">
+    <div class="mh">Habilidad</div>
+    @for (c of companies; track c.code) {
+      <div class="mh center">{{ c.name }}@if (!agent().companies.includes(c.code)) { <small>agente no habilitado</small> }</div>
+    }
+    @for (s of agent().skills; track s.code) {
+      <div class="mc"><b>{{ s.name }}</b><small class="mono">{{ s.ref }} · {{ s.code }} · {{ s.status }}</small></div>
+      @for (c of companies; track c.code) {
+        <div class="mc center">
+          @if (agent().companies.includes(c.code)) {
+            <input type="checkbox" [checked]="s.companies.includes(c.code)" [disabled]="!canEdit()" (change)="toggleCompany(s, c.code)" [attr.aria-label]="s.name + ' en ' + c.name" />
+          } @else {
+            <span class="na">—</span>
+          }
+        </div>
+      }
+    }
+  </div>
+}
+
+<!-- ===================== ROL x HABILIDAD ===================== -->
+@if (view() === 'roles') {
+  <p class="hint">
+    Elige qué roles de bots pueden usar cada habilidad y sobre qué datos. Los roles del portal no reciben habilidades.
+    El alcance se vuelve a verificar en la herramienta al ejecutar.
+  </p>
+  <div class="matrix" [style.--cols]="store.botRoles().length">
+    <div class="mh">Habilidad</div>
+    @for (r of store.botRoles(); track r.code) { <div class="mh center">{{ r.name }}</div> }
+    @for (s of agent().skills; track s.code) {
+      <div class="mc"><b>{{ s.name }}</b><small class="mono">{{ s.ref }} · {{ s.code }} · riesgo {{ s.risk }}</small></div>
+      @for (r of store.botRoles(); track r.code) {
+        <div class="mc center">
+          <select class="scope" [class.on]="scopeOf(s, r.code)" [value]="scopeOf(s, r.code)" [disabled]="!canEdit()"
+            (change)="setGrant(s, r.code, $any($event.target).value)" [attr.aria-label]="r.name + ' · ' + s.name">
+            <option value="">— Sin acceso</option>
+            @for (sc of scopes; track sc.v) { <option [value]="sc.v" [selected]="scopeOf(s, r.code) === sc.v">{{ sc.label }}</option> }
+          </select>
+        </div>
+      }
+    }
+  </div>
+}

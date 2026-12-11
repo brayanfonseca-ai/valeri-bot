@@ -1,0 +1,157 @@
+<nav class="crumbs">
+  <a routerLink="/agentes">Agentes y bots</a> <span>/</span> <b>Valeri</b>
+  <span class="sim mono">SIMULACIÓN</span>
+</nav>
+
+<header class="head">
+  <div class="id">
+    <span class="ini">V</span>
+    <div>
+      <h1>Valeri · Tablero de operación</h1>
+      <p>{{ agent.tagline }}</p>
+    </div>
+  </div>
+  <div class="filters">
+    <div class="chips" role="group" aria-label="Periodo">
+      @for (p of periods; track p.id) {
+        <button type="button" [class.on]="period() === p.id" (click)="period.set(p.id)">{{ p.label }}</button>
+      }
+    </div>
+    <select class="input" [value]="company()" (change)="company.set($any($event.target).value)" aria-label="Empresa">
+      <option value="ALL">Todas las empresas</option>
+      @for (c of companies; track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+    </select>
+  </div>
+</header>
+
+<section class="kpis">
+  @for (k of kpis(); track k.label) {
+    <div class="kpi">
+      <span class="ki"><ph-icon [name]="k.icon" [size]="16" /></span>
+      <small>{{ k.label }}</small>
+      <b>{{ k.value }}</b>
+      <em [class.down]="!k.up">{{ k.delta }}</em>
+    </div>
+  }
+</section>
+
+<section class="row r1">
+  <article class="card">
+    <h3>Volumen de conversaciones <small>periodo actual vs anterior</small></h3>
+    <svg class="chart" viewBox="-30 -10 600 205" preserveAspectRatio="none" aria-label="Volumen por día">
+      <defs>
+        <linearGradient id="va" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#f2b544" stop-opacity=".35" />
+          <stop offset="1" stop-color="#f2b544" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      @for (t of volume().ticks; track t.y) {
+        <line x1="0" [attr.y1]="t.y" x2="560" [attr.y2]="t.y" class="grid" />
+        <text x="-6" [attr.y]="t.y + 4" class="tick" text-anchor="end">{{ t.label }}</text>
+      }
+      <path [attr.d]="volume().area" fill="url(#va)" />
+      <path [attr.d]="volume().prev" class="prev" />
+      <path [attr.d]="volume().cur" class="cur" />
+      @for (d of days; track d; let i = $index) {
+        <text [attr.x]="(i / 6) * 560" y="192" class="tick" text-anchor="middle">{{ d }}</text>
+      }
+    </svg>
+    <div class="legend"><span><i class="l-cur"></i> Este periodo</span><span><i class="l-prev"></i> Periodo anterior</span></div>
+  </article>
+
+  <article class="card">
+    <h3>¿Quién atiende?</h3>
+    <div class="donut">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="42" class="track" />
+        @for (s of attend(); track s.label) {
+          <circle cx="50" cy="50" r="42" fill="none" [attr.stroke]="s.color" stroke-width="11"
+            [attr.stroke-dasharray]="s.dash" [attr.stroke-dashoffset]="s.offset" transform="rotate(-90 50 50)" />
+        }
+      </svg>
+      <div class="center"><b>{{ kpis()[0].value }}</b><small>conversaciones</small></div>
+    </div>
+    @for (s of attend(); track s.label) {
+      <div class="lg"><i [style.background]="s.color"></i>{{ s.label }}<b>{{ s.pct }} %</b></div>
+    }
+  </article>
+
+  <article class="card">
+    <h3>Motivos de contacto</h3>
+    @for (m of reasons(); track m.label) {
+      <div class="bar-row">
+        <span>{{ m.label }}</span><b>{{ m.pct }} %</b>
+        <i class="bar"><i [style.width.%]="m.pct * 2" [style.background]="m.color"></i></i>
+      </div>
+    }
+  </article>
+</section>
+
+<section class="row r2">
+  <article class="card">
+    <h3>Resolución automática <small>meta 85 %</small></h3>
+    <div class="gauge">
+      <svg viewBox="0 0 200 110" aria-hidden="true">
+        <path d="M20,100 A80,80 0 0 1 180,100" class="g-track" />
+        <path d="M20,100 A80,80 0 0 1 180,100" class="g-val" [attr.stroke-dasharray]="autoRes().dash" />
+      </svg>
+      <div class="g-num"><b>{{ autoRes().pct }} %</b><small>sin intervención humana</small></div>
+    </div>
+    <div class="mini3">
+      <div><b>1,2 s</b><small>respuesta del bot</small></div>
+      <div><b>96 %</b><small>intención acertada</small></div>
+      <div><b>3 %</b><small>abandono</small></div>
+    </div>
+  </article>
+
+  <article class="card">
+    <h3>Embudo de solicitud de vacaciones</h3>
+    @for (f of funnel(); track f.label) {
+      <div class="fn">
+        <span>{{ f.label }}</span>
+        <i class="fbar"><i [style.width.%]="f.pct"></i></i>
+        <b>{{ f.n }}</b><small>{{ f.pct }} %</small>
+      </div>
+    }
+  </article>
+
+  <article class="card">
+    <h3>Documentos emitidos</h3>
+    @for (d of docs(); track d.label) {
+      <div class="doc">
+        <div class="dh"><span>{{ d.label }}</span><b>{{ d.n }}</b></div>
+        <i class="bar"><i [style.width.%]="d.w"></i></i>
+        @if (d.err) { <small class="err">{{ d.err }} con error</small> }
+      </div>
+    }
+  </article>
+</section>
+
+<section class="row r3">
+  <article class="card">
+    <h3>Conversaciones en vivo <small class="live">● {{ live.length }} activas</small></h3>
+    <div class="tbl">
+      <div class="tr th"><span>Colaborador</span><span>Motivo</span><span>Atiende</span><span>Espera</span></div>
+      @for (c of live; track c.phone) {
+        <div class="tr">
+          <span class="who"><i>{{ c.ini }}</i><span><b>{{ c.name }}</b><small class="mono">{{ c.phone }}</small></span></span>
+          <span>{{ c.reason }}</span>
+          <span><span class="tag" [class]="c.who === 'Persona' ? 'tag tone-violet' : c.who === 'Bot' ? 'tag tone-orange' : 'tag tone-blue'">{{ c.who }}</span></span>
+          <span class="mono">{{ c.wait }}</span>
+        </div>
+      }
+    </div>
+  </article>
+
+  <article class="card">
+    <h3>Salud de integraciones</h3>
+    @for (i of integrations; track i.name) {
+      <div class="int">
+        <span>{{ i.name }}</span>
+        <small class="mono">{{ i.metric }}</small>
+        <span class="st" [class.ok]="i.ok" [class.warn]="!i.ok">● {{ i.status }}</span>
+      </div>
+    }
+    <p class="note">Las habilidades de Valeri se ejecutan solo si el motor de autorización responde ALLOW.</p>
+  </article>
+</section>

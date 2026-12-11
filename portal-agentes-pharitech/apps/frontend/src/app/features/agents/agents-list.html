@@ -1,0 +1,118 @@
+<div class="head">
+  <div>
+    <h1 class="page-title">Agentes y bots</h1>
+    <p class="page-sub">
+      Inventario de agentes. Tu acceso depende de tu empresa (<b>{{ myCompany() }}</b>) y de las
+      <a routerLink="/politicas">políticas de acceso</a>.
+    </p>
+  </div>
+  @if (canCreate()) {
+    <button class="btn-grad small" type="button" (click)="showForm.set(!showForm()); msg.set(null)">{{ showForm() ? 'Cancelar' : '+ Nuevo agente' }}</button>
+  }
+</div>
+
+@if (deniedAgent(); as d) {
+  <div class="denied" role="alert">
+    <ph-icon name="shield" [size]="16" />
+    <span><b>No tienes acceso a {{ d.name }}.</b> {{ d.reason }}</span>
+  </div>
+}
+@if (msg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+
+@if (showForm() && canCreate()) {
+  <form class="form" (ngSubmit)="create()">
+    <h3>Registrar agente</h3>
+    <div class="grid">
+      <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="set('name', $event)" placeholder="Ej.: Tomás" /></label>
+      <label>Código único<input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="tomas" /></label>
+      <label>Tipo
+        <select class="input" name="k" [ngModel]="f().kind" (ngModelChange)="set('kind', $event)">@for (k of kinds; track k) { <option>{{ k }}</option> }</select>
+      </label>
+      <label>Modalidad
+        <select class="input" name="m" [ngModel]="f().mode" (ngModelChange)="set('mode', $event)">@for (m of modes; track m) { <option>{{ m }}</option> }</select>
+      </label>
+      <label class="wide">Descripción<input class="input" name="t" [ngModel]="f().tagline" (ngModelChange)="set('tagline', $event)" placeholder="Qué hace y para quién" /></label>
+      <label>Tecnología<input class="input" name="tec" [ngModel]="f().technology" (ngModelChange)="set('technology', $event)" placeholder="Ej.: Bedrock AgentCore" /></label>
+      <label>Ambiente
+        <select class="input" name="env" [ngModel]="f().environment" (ngModelChange)="set('environment', $event)"><option>Desarrollo</option><option>QA</option><option>Producción</option></select>
+      </label>
+      <label>Empresa responsable
+        <select class="input" name="own" [ngModel]="f().ownerCompany" (ngModelChange)="set('ownerCompany', $event)">
+          @for (c of activeCompanies; track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+        </select>
+      </label>
+      <label>Responsable funcional<input class="input" name="fo" [ngModel]="f().functionalOwner" (ngModelChange)="set('functionalOwner', $event)" placeholder="Área o persona" /></label>
+      <label>Responsable técnico<input class="input" name="to" [ngModel]="f().technicalOwner" (ngModelChange)="set('technicalOwner', $event)" placeholder="Equipo técnico" /></label>
+    </div>
+    <div class="picks">
+      <div><span>Canales</span>
+        @for (ch of channels; track ch) {
+          <button type="button" class="pick" [class.on]="f().channels.includes(ch)" (click)="toggleIn('channels', ch)">{{ ch }}</button>
+        }
+      </div>
+      <div><span>Empresas habilitadas</span>
+        @for (c of activeCompanies; track c.code) {
+          <button type="button" class="pick" [class.on]="f().companies.includes(c.code)" (click)="toggleIn('companies', c.code)">{{ c.name }}</button>
+        }
+      </div>
+    </div>
+    <p class="hint">
+      <ph-icon name="shield" [size]="13" /> El agente se registra <b>sin habilidades y sin políticas</b>: por denegación por defecto,
+      nadie fuera del superadministrador lo verá hasta que lo configures en Habilidades y Políticas de acceso.
+    </p>
+    <button class="btn-grad small" type="submit">Registrar agente</button>
+  </form>
+}
+
+<div class="grid-cards">
+  @for (c of cards(); track c.agent.code) {
+    <article class="card" [class.locked]="!c.access.allowed" [class.susp]="c.agent.status !== 'Activo'" [class]="'card hue-' + c.agent.hue">
+      <header>
+        <span class="ini">{{ c.agent.name.charAt(0) }}</span>
+        <div><h3>{{ c.agent.name }} <span class="idref" [title]="'UUID: ' + c.agent.id">{{ c.agent.ref }}</span></h3><small>{{ c.agent.type }} · {{ c.agent.channels.join(', ') }} · {{ c.agent.environment }}</small></div>
+        @if (c.agent.status !== 'Activo') { <span class="tag tone-orange">Suspendido</span> }
+        @else if (c.access.allowed) { <span class="tag tone-green">Con acceso</span> }
+        @else { <span class="tag tone-red"><ph-icon name="lock" [size]="11" /> Sin acceso</span> }
+      </header>
+      <p>{{ c.agent.tagline || 'Sin descripción.' }}</p>
+      <div class="facts">
+        <span><b>{{ c.agent.skills.length }}</b> habilidades</span>
+        <span><b>{{ c.agent.companies.length }}</b> empresas</span>
+        <span>Resp.: {{ c.agent.functionalOwner || '—' }}</span>
+      </div>
+      @if (!c.access.allowed) { <p class="lock-msg"><ph-icon name="shield" [size]="13" /> {{ c.access.reason }}</p> }
+      <footer>
+        <a class="lnk" [routerLink]="['/habilidades']" [queryParams]="{ agente: c.agent.code }">Ver habilidades</a>
+        @if (canSuspend()) {
+          <button class="btn-ghost" type="button" (click)="toggleStatus(c.agent.code, c.agent.name, c.agent.status)">
+            {{ c.agent.status === 'Activo' ? 'Suspender' : 'Reactivar' }}
+          </button>
+        }
+        @if (canDelete()) {
+          <button class="btn-ghost danger" type="button" (click)="remove(c.agent.code, c.agent.name)">Archivar</button>
+        }
+        @if (c.access.allowed) {
+          <a class="btn-grad mini" [routerLink]="[c.agent.code]">{{ c.agent.simulation ? 'Abrir simulación' : 'Abrir ficha' }} <ph-icon name="arrow" [size]="13" /></a>
+        }
+      </footer>
+    </article>
+  }
+</div>
+@if (delMsg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+
+<h3 class="sec">Habilitación por empresa</h3>
+<div class="table" [style.--cols]="agents.length">
+  <div class="tr th"><span>Empresa</span>@for (a of agents; track a.code) { <span>{{ a.name }}</span> }</div>
+  @for (c of companies; track c.code) {
+    <div class="tr">
+      <span><b>{{ c.name }}</b> <small class="mono">{{ c.code }}</small> @if (c.status !== 'Activa') { <span class="tag tone-red">Suspendida</span> }</span>
+      @for (a of agents; track a.code) {
+        <span>
+          @if (a.companies.includes(c.code)) { <span class="tag tone-green">Habilitado</span> }
+          @else { <span class="tag dim">No habilitado</span> }
+        </span>
+      }
+    </div>
+  }
+</div>
+<p class="note">Habilitado = el agente está disponible para la empresa (se cambia en <a routerLink="/empresas">Empresas</a>). Quién lo usa lo definen las políticas de acceso.</p>

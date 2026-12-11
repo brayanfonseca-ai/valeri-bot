@@ -1,0 +1,420 @@
+// Modelo logico de docs/modelo.md. Requiere validacion fisica.
+// Restricciones CHECK e indices parciales (exactamente un principal en access_assignments,
+// alcance consistente, intervalos validos, sin duplicados activos) van en migracion SQL manual.
+
+generator client {
+  provider = "prisma-client-js"
+  // native: Windows de desarrollo. linux-musl-openssl-3.0.x: imagen node:22-alpine del Dockerfile.
+  // Sin este target el contenedor del backend no encuentra el motor de consultas y no arranca.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EntityStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum IdentityType {
+  PORTAL_USER
+  BOT_USER
+  SERVICE_ACCOUNT
+}
+
+enum RoleType {
+  PORTAL
+  BOT
+  SERVICE
+}
+
+enum AgentType {
+  BOT
+  AI_AGENT
+  AUTOMATION
+  MULTI_AGENT
+}
+
+enum AgentMode {
+  AUTONOMOUS
+  ASSISTED
+  HYBRID
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ScopeType {
+  GLOBAL
+  COMPANY
+  AGENT
+  COMPANY_AGENT
+}
+
+enum DataScope {
+  SELF
+  TEAM
+  COMPANY
+}
+
+enum PolicyEffect {
+  ALLOW
+  DENY
+}
+
+model Company {
+  id         String       @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible EMP-0001; el id interno sigue siendo UUID
+  source     String
+  externalId String       @map("external_id")
+  code       String       @unique
+  name       String
+  status     EntityStatus @default(ACTIVE)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  userCompanies     UserCompany[]
+  agentCompanies    AgentCompany[]
+  companyAgentSkill CompanyAgentSkill[]
+  homeUsers         User[]              @relation("UserHomeCompany")
+  accessPolicies    AccessPolicySimple[]
+
+  @@unique([source, externalId])
+  @@map("companies")
+}
+
+model User {
+  id          String       @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible USR-0001; el id interno sigue siendo UUID
+  displayName String       @map("display_name")
+  // Login de DEMOSTRACION local (email + hash) y rol/empresa planos, equivalentes a
+  // AccessAssignment (scope GLOBAL) pero sin pasar por UserIdentity, que depende del IdP
+  // aun no decidido (ver docs/decisiones.md "Login portal"). Migrar a AccessAssignment
+  // cuando el IdP real quede aprobado.
+  email         String?      @unique
+  passwordHash  String?      @map("password_hash")
+  portalRoleId  String?      @map("portal_role_id") @db.Uuid
+  homeCompanyId String?      @map("home_company_id") @db.Uuid
+  status      EntityStatus @default(PENDING)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  identities     UserIdentity[]
+  companies      UserCompany[]
+  portalRole     Role?                @relation("UserPortalRole", fields: [portalRoleId], references: [id])
+  homeCompany    Company?             @relation("UserHomeCompany", fields: [homeCompanyId], references: [id])
+  accessPolicies AccessPolicySimple[]
+
+  @@map("users")
+}
+
+model UserIdentity {
+  id           String       @id @default(uuid()) @db.Uuid
+  userId       String       @map("user_id") @db.Uuid
+  issuer       String
+  subject      String
+  identityType IdentityType @map("identity_type")
+  status       EntityStatus @default(ACTIVE)
+
+  user        User               @relation(fields: [userId], references: [id])
+  sessions    PortalSession[]
+  assignments AccessAssignment[]
+
+  @@unique([issuer, subject, identityType])
+  @@map("user_identities")
+}
+
+model UserCompany {
+  userId             String    @map("user_id") @db.Uuid
+  companyId          String    @map("company_id") @db.Uuid
+  employeeExternalId String?   @map("employee_external_id")
+  departmentId       String?   @map("department_id")
+  positionId         String?   @map("position_id")
+  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id])
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@id([userId, companyId])
+  @@map("user_companies")
+}
+
+model PortalSession {
+  id         String    @id @default(uuid()) @db.Uuid
+  identityId String    @map("identity_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+
+  identity UserIdentity @relation(fields: [identityId], references: [id])
+
+  @@map("portal_sessions")
+}
+
+model Agent {
+  id             String       @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible AGT-0001; el id interno sigue siendo UUID
+  code           String       @unique
+  name           String
+  description    String?
+  type           AgentType
+  mode           AgentMode
+  status         EntityStatus @default(ACTIVE)
+  ownerCompanyId String?      @map("owner_company_id") @db.Uuid
+  // Archivo (borrado lógico): no se elimina, se oculta. Solo el SUPERADMIN lo ve y lo restaura.
+  archivedAt     DateTime?    @map("archived_at")
+  archivedBy     String?      @map("archived_by") @db.VarChar(16)
+
+  capabilities    AgentCapability[]
+  companies       AgentCompany[]
+  skills          Skill[]
+  serviceAccounts ServiceAccount[]
+  assignments     AccessAssignment[]
+  accessPolicies  AccessPolicySimple[]
+
+  @@map("agents")
+}
+
+model AgentCapability {
+  agentId        String  @map("agent_id") @db.Uuid
+  capabilityCode String  @map("capability_code")
+  enabled        Boolean @default(false)
+
+  agent Agent @relation(fields: [agentId], references: [id])
+
+  @@id([agentId, capabilityCode])
+  @@map("agent_capabilities")
+}
+
+model AgentCompany {
+  agentId   String       @map("agent_id") @db.Uuid
+  companyId String       @map("company_id") @db.Uuid
+  status    EntityStatus @default(ACTIVE)
+
+  agent   Agent   @relation(fields: [agentId], references: [id])
+  company Company @relation(fields: [companyId], references: [id])
+  skills  CompanyAgentSkill[]
+
+  @@id([agentId, companyId])
+  @@map("agent_companies")
+}
+
+model Skill {
+  id        String       @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible HAB-0001; el id interno sigue siendo UUID
+  agentId   String       @map("agent_id") @db.Uuid
+  code      String
+  name      String
+  type      String
+  riskLevel RiskLevel    @default(LOW) @map("risk_level")
+  status    EntityStatus @default(ACTIVE)
+  toolRef   String?      @map("tool_ref")
+  // Archivo (borrado lógico): no se elimina, se oculta. Solo el SUPERADMIN lo ve y lo restaura.
+  archivedAt DateTime?   @map("archived_at")
+  archivedBy String?     @map("archived_by") @db.VarChar(16)
+
+  agent             Agent               @relation(fields: [agentId], references: [id])
+  companyAgentSkill CompanyAgentSkill[]
+  roleSkills        RoleSkill[]
+
+  @@unique([agentId, code])
+  @@unique([id, agentId])
+  @@map("skills")
+}
+
+model CompanyAgentSkill {
+  companyId String  @map("company_id") @db.Uuid
+  agentId   String  @map("agent_id") @db.Uuid
+  skillId   String  @map("skill_id") @db.Uuid
+  enabled   Boolean @default(false)
+
+  company      Company      @relation(fields: [companyId], references: [id])
+  agentCompany AgentCompany @relation(fields: [agentId, companyId], references: [agentId, companyId])
+  skill        Skill        @relation(fields: [skillId, agentId], references: [id, agentId])
+
+  @@id([companyId, agentId, skillId])
+  @@map("company_agent_skills")
+}
+
+model Role {
+  id       String       @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible ROL-0001; el id interno sigue siendo UUID
+  code     String       @unique
+  name     String
+  roleType RoleType     @map("role_type")
+  status   EntityStatus @default(ACTIVE)
+
+  permissions RolePermission[]
+  skills      RoleSkill[]
+  assignments AccessAssignment[]
+  users       User[]             @relation("UserPortalRole")
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible PER-0001; el id interno sigue siendo UUID
+  code        String @unique
+  description String
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+// Solo roles PORTAL (validar con CHECK/trigger en migracion).
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+// Solo roles BOT/SERVICE (validar con CHECK/trigger en migracion).
+model RoleSkill {
+  roleId    String    @map("role_id") @db.Uuid
+  skillId   String    @map("skill_id") @db.Uuid
+  dataScope DataScope @map("data_scope")
+
+  role  Role  @relation(fields: [roleId], references: [id])
+  skill Skill @relation(fields: [skillId], references: [id])
+
+  @@id([roleId, skillId])
+  @@map("role_skills")
+}
+
+model ServiceAccount {
+  id       String       @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible SVC-0001; el id interno sigue siendo UUID
+  agentId  String       @map("agent_id") @db.Uuid
+  issuer   String
+  clientId String       @map("client_id")
+  status   EntityStatus @default(ACTIVE)
+
+  agent       Agent              @relation(fields: [agentId], references: [id])
+  assignments AccessAssignment[]
+
+  @@unique([issuer, clientId])
+  @@map("service_accounts")
+}
+
+model AccessAssignment {
+  id               String    @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible ASG-0001; el id interno sigue siendo UUID
+  identityId       String?   @map("identity_id") @db.Uuid
+  serviceAccountId String?   @map("service_account_id") @db.Uuid
+  roleId           String    @map("role_id") @db.Uuid
+  scopeType        ScopeType @map("scope_type")
+  companyId        String?   @map("company_id") @db.Uuid
+  agentId          String?   @map("agent_id") @db.Uuid
+  validFrom        DateTime  @default(now()) @map("valid_from") @db.Timestamptz
+  validUntil       DateTime? @map("valid_until") @db.Timestamptz
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz
+  assignedBy       String    @map("assigned_by")
+  reason           String
+
+  identity       UserIdentity?   @relation(fields: [identityId], references: [id])
+  serviceAccount ServiceAccount? @relation(fields: [serviceAccountId], references: [id])
+  role           Role            @relation(fields: [roleId], references: [id])
+  agent          Agent?          @relation(fields: [agentId], references: [id])
+
+  @@index([identityId, revokedAt, scopeType])
+  @@index([serviceAccountId, revokedAt, scopeType])
+  @@map("access_assignments")
+}
+
+model Policy {
+  id               String       @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible POL-0001; el id interno sigue siendo UUID
+  code             String       @unique
+  status           EntityStatus @default(PENDING)
+  scope            ScopeType
+  publishedVersion Int?         @map("published_version")
+
+  versions PolicyVersion[]
+
+  @@map("policies")
+}
+
+model PolicyVersion {
+  policyId    String       @map("policy_id") @db.Uuid
+  version     Int
+  effect      PolicyEffect
+  definition  Json
+  createdBy   String       @map("created_by")
+  publishedAt DateTime?    @map("published_at") @db.Timestamptz
+
+  policy Policy @relation(fields: [policyId], references: [id])
+
+  @@id([policyId, version])
+  @@map("policy_versions")
+}
+
+/** Contador atomico por prefijo de entidad (EMP, AGT, USR...) para emitir refs legibles sin colisiones. */
+model RefCounter {
+  prefix String @id @db.VarChar(8)
+  value  Int    @default(0)
+
+  @@map("ref_counters")
+}
+
+/**
+ * Politica de acceso simple a un agente (ALLOW/DENY por empresa o por usuario, con vigencia).
+ * Equivalente 1:1 del AccessPolicy de la demostracion (features/config/governance.store.ts).
+ * Distinta de Policy/PolicyVersion (motor versionado JSON de B06, aun no implementado).
+ */
+model AccessPolicySimple {
+  id          String       @id @default(uuid()) @db.Uuid
+  ref         String       @unique @db.VarChar(16) // id legible POL-0001
+  name        String
+  effect      PolicyEffect
+  agentId     String       @map("agent_id") @db.Uuid
+  subjectType String       @map("subject_type") // 'COMPANY' | 'USER'
+  companyId   String?      @map("company_id") @db.Uuid
+  userId      String?      @map("user_id") @db.Uuid
+  validUntil  DateTime?    @map("valid_until") @db.Date
+  status      EntityStatus @default(ACTIVE)
+  reason      String
+  createdBy   String       @map("created_by")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  agent   Agent    @relation(fields: [agentId], references: [id])
+  company Company? @relation(fields: [companyId], references: [id])
+  user    User?    @relation(fields: [userId], references: [id])
+
+  @@map("access_policies_simple")
+}
+
+model AuditEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  ref String @unique @db.VarChar(16) // id legible AUD-0001; el id interno sigue siendo UUID
+  actorType   String   @map("actor_type")
+  actorRef    String   @map("actor_ref")
+  eventType   String   @map("event_type")
+  companyId   String?  @map("company_id") @db.Uuid
+  agentId     String?  @map("agent_id") @db.Uuid
+  resourceRef String?  @map("resource_ref")
+  beforeJson  Json?    @map("before_json")
+  afterJson   Json?    @map("after_json")
+  result      String
+  requestId   String   @map("request_id")
+  prevHash    String?  @map("prev_hash")
+  hash        String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([companyId, createdAt])
+  @@map("audit_events")
+}

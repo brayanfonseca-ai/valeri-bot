@@ -1,0 +1,189 @@
+<h1 class="page-title">
+  Políticas de acceso
+  <ph-hint title="ALLOW y DENY" text="ALLOW da acceso, DENY lo niega. Si existen ambas reglas para el mismo caso, siempre gana el DENY: así un error nunca abre un acceso por accidente." />
+</h1>
+<p class="page-sub">
+  Define quién puede entrar a cada agente. Una política aplica a <b>todos los usuarios de una empresa</b> o a <b>una persona</b>.
+  La denegación explícita prevalece y, si no hay política, el acceso se niega.
+  @if (!canEdit()) { <span class="ro">Modo solo lectura: tu rol no tiene <code>policies.manage</code>.</span> }
+</p>
+
+<section class="flow" aria-label="Cómo se decide">
+  <span>Usuario activo</span><ph-icon name="arrow" [size]="13" />
+  <span>Empresa del usuario</span><ph-icon name="arrow" [size]="13" />
+  <span>
+    Agente habilitado en esa empresa
+    <ph-hint title="El límite máximo" text="Si la empresa no tiene el agente habilitado (en Empresas), ninguna política de persona puede abrirlo. Primero se revisa la empresa, después a la persona." />
+  </span>
+  <ph-icon name="arrow" [size]="13" />
+  <span class="no">¿DENY aplicable?</span><ph-icon name="arrow" [size]="13" />
+  <span class="ok">¿ALLOW aplicable?</span><ph-icon name="arrow" [size]="13" />
+  <span class="no">Si no: denegado</span>
+</section>
+
+<nav class="tabs" aria-label="Vistas">
+  <button type="button" [class.on]="view() === 'politicas'" (click)="view.set('politicas')"><ph-icon name="scale" [size]="15" /> Políticas <small>{{ store.policies().length }}</small></button>
+  <button type="button" [class.on]="view() === 'efectivo'" (click)="view.set('efectivo')"><ph-icon name="users" [size]="15" /> Acceso efectivo</button>
+  <button type="button" [class.on]="view() === 'probar'" (click)="view.set('probar')"><ph-icon name="spark" [size]="15" /> Probar acceso</button>
+</nav>
+
+<!-- ================= POLITICAS ================= -->
+@if (view() === 'politicas') {
+  <section class="companies">
+    @for (row of byCompany(); track row.company.code) {
+      <article class="co">
+        <header><ph-icon name="building" [size]="16" /><b>{{ row.company.name }}</b><small>{{ row.people }} usuarios</small></header>
+        @for (a of row.agents; track a.agent.code) {
+          <div class="co-row">
+            <span>{{ a.agent.name }}</span>
+            @switch (a.state) {
+              @case ('permitido') { <span class="tag tone-green">Permitido · {{ a.pol?.ref }}</span> }
+              @case ('bloqueado') { <span class="tag tone-red">Bloqueado · {{ a.pol?.ref }}</span> }
+              @case ('sin-politica') { <span class="tag tone-orange">Sin política → denegado</span> }
+              @default { <span class="tag dim">No habilitado en la empresa</span> }
+            }
+          </div>
+        }
+      </article>
+    }
+  </section>
+
+  <div class="bar">
+    <select class="input" [ngModel]="fAgent()" (ngModelChange)="fAgent.set($event)" aria-label="Agente">
+      <option value="">Todos los agentes</option>
+      @for (a of agents; track a.code) { <option [value]="a.code">{{ a.name }}</option> }
+    </select>
+    <select class="input" [ngModel]="fEffect()" (ngModelChange)="fEffect.set($event)" aria-label="Efecto">
+      <option value="">Permitir y denegar</option><option value="ALLOW">Solo permitir</option><option value="DENY">Solo denegar</option>
+    </select>
+    <span class="count">{{ list().length }} políticas</span>
+    @if (canEdit()) { <button class="btn-grad small" type="button" (click)="showForm.set(!showForm())">{{ showForm() ? 'Cancelar' : '+ Nueva política' }}</button> }
+  </div>
+
+  @if (showForm() && canEdit()) {
+    <form class="form" (ngSubmit)="save()">
+      <div class="grid">
+        <label>Efecto
+          <select class="input" [ngModel]="form().effect" (ngModelChange)="setForm('effect', $event)" name="effect">
+            <option value="ALLOW">Permitir acceso</option><option value="DENY">Denegar acceso</option>
+          </select>
+        </label>
+        <label>Agente
+          <select class="input" [ngModel]="form().agent" (ngModelChange)="setForm('agent', $event)" name="agent">
+            @for (a of agents; track a.code) { <option [value]="a.code">{{ a.name }}</option> }
+          </select>
+        </label>
+        <label>Aplica a
+          <select class="input" [ngModel]="form().subjectType" (ngModelChange)="setForm('subjectType', $event)" name="stype">
+            <option value="COMPANY">Todos los usuarios de una empresa</option><option value="USER">Una persona</option>
+          </select>
+        </label>
+        <label>{{ form().subjectType === 'COMPANY' ? 'Empresa' : 'Persona' }}
+          <select class="input" [ngModel]="form().subject" (ngModelChange)="setForm('subject', $event)" name="subject">
+            @if (form().subjectType === 'COMPANY') {
+              @for (c of companies; track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+            } @else {
+              @for (u of store.users(); track u.id) { <option [value]="u.id">{{ u.ref }} · {{ u.name }} · {{ companyName(u.company) }}</option> }
+            }
+          </select>
+        </label>
+        <label>Vigente hasta (opcional)
+          <input class="input" type="date" [ngModel]="form().validUntil" (ngModelChange)="setForm('validUntil', $event)" name="until" />
+        </label>
+        <label class="wide">Motivo
+          <input class="input" [ngModel]="form().reason" (ngModelChange)="setForm('reason', $event)" name="reason" placeholder="Ej.: despliegue de Valeri en la empresa" />
+        </label>
+      </div>
+      @if (formWarning()) { <p class="warn"><ph-icon name="shield" [size]="14" /> {{ formWarning() }}</p> }
+      @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
+      <button class="btn-grad small" type="submit" [disabled]="busy() === 'new'">{{ busy() === 'new' ? 'Guardando…' : 'Guardar política' }}</button>
+    </form>
+  }
+
+  <div class="table">
+    <div class="tr th"><span>ID</span><span>Efecto</span><span>Agente</span><span>Aplica a</span><span>Vigencia</span><span>Motivo</span><span>Estado</span><span></span></div>
+    @for (p of list(); track p.id) {
+      <div class="tr" [class.off]="!store.isPolicyLive(p)">
+        <span class="mono" [title]="'UUID: ' + p.id">{{ p.ref }}</span>
+        <span><span class="tag" [class]="p.effect === 'ALLOW' ? 'tag tone-green' : 'tag tone-red'">{{ p.effect === 'ALLOW' ? 'Permitir' : 'Denegar' }}</span></span>
+        <span><b>{{ agentName(p.agent) }}</b></span>
+        <span>
+          <ph-icon [name]="p.subjectType === 'COMPANY' ? 'building' : 'users'" [size]="13" />
+          {{ store.subjectLabel(p) }}
+        </span>
+        <span class="mono small">{{ p.validUntil ?? 'Indefinida' }}</span>
+        <span class="small">{{ p.reason }}<br /><em>por {{ p.createdBy }}</em></span>
+        <span><span class="st" [class.on]="store.isPolicyLive(p)">● {{ store.isPolicyLive(p) ? 'Vigente' : p.status === 'Suspendida' ? 'Suspendida' : 'Vencida' }}</span></span>
+        <span class="acts">
+          @if (canEdit()) {
+            <button class="btn-ghost" type="button" [disabled]="busy() === p.id" (click)="toggle(p)">{{ p.status === 'Activa' ? 'Suspender' : 'Reactivar' }}</button>
+          }
+          @if (canDelete()) {
+            <button class="btn-ghost danger" type="button" [disabled]="busy() === p.id" (click)="remove(p)" [title]="'Eliminar ' + p.ref">Eliminar</button>
+          }
+        </span>
+      </div>
+    } @empty {
+      <div class="tr empty"><span>No hay políticas con esos filtros. Sin política, el acceso se niega.</span></div>
+    }
+  </div>
+  @if (msg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+}
+
+<!-- ================= ACCESO EFECTIVO ================= -->
+@if (view() === 'efectivo') {
+  <p class="hint">
+    Resultado de aplicar las políticas a cada usuario según su empresa. Haz clic en una celda para ver por qué.
+    <ph-hint title="¿Qué es el acceso efectivo?" text="Es el resultado final, después de sumar el rol, la empresa y todas las políticas ALLOW/DENY que apliquen a esa persona. Si algo no cuadra con lo que esperabas, haz clic en la celda para ver el motivo exacto." />
+  </p>
+  <div class="table">
+    <div class="tr th eff"><span>Usuario</span><span>Empresa</span><span>Estado</span>@for (a of agents; track a.code) { <span>{{ a.name }} <small class="mono">{{ a.ref }}</small></span> }</div>
+    @for (row of matrix(); track row.user.id) {
+      <div class="tr eff">
+        <span><b>{{ row.user.name }}</b><small class="block mono" [title]="'UUID: ' + row.user.id">{{ row.user.ref }} · {{ store.roleByCode(row.user.role)?.name }}</small></span>
+        <span>{{ companyName(row.user.company) }}</span>
+        <span class="small">{{ row.user.status }}</span>
+        @for (c of row.cells; track c.agent) {
+          <button type="button" class="cell" [class.ok]="c.d.allowed" [class.no]="!c.d.allowed" (click)="openTrace(row.user, c.agent)">
+            <b>{{ c.d.allowed ? 'Permitido' : 'Denegado' }}</b>
+            <small>{{ c.d.origin }}</small>
+          </button>
+        }
+      </div>
+    }
+  </div>
+}
+
+<!-- ================= PROBAR ================= -->
+@if (view() === 'probar') {
+  <section class="probe">
+    <div class="pick">
+      <label>Usuario
+        <select class="input" [ngModel]="testUser()" (ngModelChange)="testUser.set($event)">
+          @for (u of store.users(); track u.id) { <option [value]="u.email">{{ u.ref }} · {{ u.name }} · {{ companyName(u.company) }}</option> }
+        </select>
+      </label>
+      <label>Agente
+        <select class="input" [ngModel]="testAgent()" (ngModelChange)="testAgent.set($event)">
+          @for (a of agents; track a.code) { <option [value]="a.code">{{ a.name }}</option> }
+        </select>
+      </label>
+    </div>
+
+    @if (test(); as t) {
+      <div class="verdict" [class.ok]="t.d.allowed" [class.no]="!t.d.allowed">
+        <b>{{ t.d.allowed ? 'PERMITIDO' : 'DENEGADO' }}</b>
+        <span>{{ t.user.name }} <span class="mono">{{ t.user.ref }}</span> ({{ companyName(t.user.company) }}) → {{ agentName(testAgent()) }}</span>
+        <small class="mono">{{ t.d.code }}</small>
+        <p>{{ t.d.reason }}</p>
+      </div>
+      <ol class="steps">
+        @for (s of t.d.steps; track s.label) {
+          <li [class.ok]="s.ok === true" [class.no]="s.ok === false" [class.na]="s.ok === null">
+            <span class="dot"></span><b>{{ s.label }}</b><small>{{ s.detail }}</small>
+          </li>
+        }
+      </ol>
+    }
+  </section>
+}

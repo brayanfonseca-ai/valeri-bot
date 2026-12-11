@@ -1,0 +1,139 @@
+<div class="app" [class.collapsed]="collapsed()">
+  <nav class="side" aria-label="Principal">
+    <a class="brand" routerLink="/inicio" title="PhariTech">
+      <img class="faro" src="brand/pharitech-faro.png" alt="" width="34" height="34" />
+      <img class="word" src="brand/pharitech-logo-white.png" alt="PhariTech" height="22" />
+    </a>
+
+    <span class="group">Operación</span>
+    @for (n of main(); track n.path) {
+      <a [routerLink]="n.path" routerLinkActive="on" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
+    }
+
+    @if (access().length) {
+      <span class="group">Gobierno de accesos</span>
+      @for (n of access(); track n.path) {
+        <a [routerLink]="n.path" routerLinkActive="on" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
+      }
+    }
+
+    <div class="spacer"></div>
+    <span class="group">Configuración</span>
+    @for (n of settings; track n.path) {
+      <a [routerLink]="n.path" routerLinkActive="on" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
+    }
+    <button class="collapse" type="button" (click)="collapsed.set(!collapsed())" [attr.aria-label]="collapsed() ? 'Expandir menú' : 'Contraer menú'">
+      <ph-icon name="menu" /><span>Contraer</span>
+    </button>
+  </nav>
+
+  <header class="top">
+    <label class="search">
+      <ph-icon name="search" [size]="16" />
+      <input type="search" [value]="search.q()" (input)="search.q.set($any($event.target).value)"
+        [placeholder]="search.placeholder()" [attr.aria-label]="search.placeholder()" />
+    </label>
+
+
+    <div class="actions">
+      <!-- Tema claro / oscuro -->
+      <button class="icon-btn" type="button" data-test="theme-toggle" (click)="prefs.toggleTheme()"
+        [title]="prefs.effectiveTheme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+        [attr.aria-label]="prefs.effectiveTheme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'">
+        <ph-icon [name]="prefs.effectiveTheme() === 'dark' ? 'sun' : 'moon'" />
+      </button>
+
+      <!-- Notificaciones -->
+      <div class="pop-wrap">
+        <button class="icon-btn" type="button" data-test="bell" [class.active]="panel() === 'notif'" (click)="toggle('notif')"
+          aria-label="Notificaciones" title="Notificaciones" [attr.aria-expanded]="panel() === 'notif'">
+          <ph-icon name="bell" />
+          @if (notif.unread()) { <span class="badge">{{ notif.unread() > 9 ? '9+' : notif.unread() }}</span> }
+        </button>
+
+        @if (panel() === 'notif') {
+          <section class="pop notif" role="dialog" aria-label="Notificaciones">
+            <header>
+              <b>Notificaciones</b>
+              <div class="tabs">
+                <button type="button" [class.on]="notifTab() === 'all'" (click)="notifTab.set('all')">Todas</button>
+                <button type="button" [class.on]="notifTab() === 'unread'" (click)="notifTab.set('unread')">No leídas ({{ notif.unread() }})</button>
+              </div>
+            </header>
+
+            @if (!prefs.prefs().notifications.enabled) {
+              <p class="empty">Las notificaciones están desactivadas. Actívalas en <a routerLink="/preferencias" (click)="panel.set('none')">Preferencias</a>.</p>
+            } @else {
+              <ul>
+                @for (n of notifList(); track n.id) {
+                  <li [class.unread]="!n.read">
+                    <button type="button" (click)="open(n)">
+                      <span class="dot" [class]="'dot lv-' + n.level"></span>
+                      <span class="txt">
+                        <b>{{ n.title }}</b>
+                        <small>{{ n.body }}</small>
+                        <em><span class="idref" [title]="n.id">{{ n.ref }}</span> · {{ catLabel[n.category].name }} · {{ ago(n.at) }}</em>
+                      </span>
+                    </button>
+                  </li>
+                } @empty {
+                  <li class="empty">No hay notificaciones {{ notifTab() === 'unread' ? 'sin leer' : '' }}.</li>
+                }
+              </ul>
+            }
+
+            <footer>
+              <button type="button" class="link" (click)="notif.markAllRead()" [disabled]="!notif.unread()">Marcar todo como leído</button>
+              <a class="link" routerLink="/preferencias" (click)="panel.set('none')">Configurar</a>
+            </footer>
+          </section>
+        }
+      </div>
+
+      <!-- Ayuda -->
+      <button class="icon-btn" type="button" data-test="help" [class.active]="panel() === 'help'" (click)="toggle('help')"
+        aria-label="Ayuda y preguntas frecuentes" title="Ayuda y preguntas frecuentes" [attr.aria-expanded]="panel() === 'help'">
+        <ph-icon name="help" />
+      </button>
+
+      <div class="me">
+        <span class="avatar">{{ initials() }}</span>
+        <span class="who">
+          <b>{{ auth.user()?.name }}</b>
+          <small>{{ auth.role()?.name }} · {{ companyName(auth.user()?.company ?? '') }}</small>
+        </span>
+      </div>
+      <button class="icon-btn" type="button" (click)="logout()" aria-label="Cerrar sesión" title="Cerrar sesión"><ph-icon name="logout" /></button>
+    </div>
+  </header>
+
+  <main class="content"><router-outlet /></main>
+</div>
+
+@if (panel() !== 'none') {
+  <div class="scrim" [class.dim]="panel() === 'help'" (click)="panel.set('none')"></div>
+}
+
+@if (panel() === 'help') {
+  <aside class="drawer" role="dialog" aria-label="Centro de ayuda">
+    <header>
+      <span><ph-icon name="book" /> <b>Centro de ayuda</b></span>
+      <span class="grow"></span>
+      <a class="btn-ghost open-page" routerLink="/ayuda" (click)="panel.set('none')">Abrir en página</a>
+      <button class="icon-btn" type="button" (click)="panel.set('none')" aria-label="Cerrar ayuda"><ph-icon name="close" /></button>
+    </header>
+    <div class="drawer-body"><ph-help-content [compact]="true" (navigate)="panel.set('none')" /></div>
+  </aside>
+}
+
+<div class="toasts" aria-live="polite">
+  @for (t of notif.toasts(); track t.id) {
+    <div class="toast" [class]="'toast lv-' + t.level">
+      <button type="button" class="t-body" (click)="openToast(t)">
+        <b>{{ t.title }}</b>
+        <small>{{ t.body }}</small>
+      </button>
+      <button type="button" class="t-x" (click)="notif.dismissToast(t.id)" aria-label="Cerrar aviso"><ph-icon name="close" [size]="14" /></button>
+    </div>
+  }
+</div>

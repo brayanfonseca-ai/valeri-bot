@@ -1,0 +1,90 @@
+<main class="scene">
+  <!-- ======= Fondo técnico (decorativo) ======= -->
+  <div class="grid-bg" aria-hidden="true"></div>
+  <div class="glow g1" aria-hidden="true"></div>
+  <div class="glow g2" aria-hidden="true"></div>
+
+  <svg class="net" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="fade" cx="45%" cy="55%" r="65%">
+        <stop offset="0" stop-color="#fff" stop-opacity="1" />
+        <stop offset="1" stop-color="#fff" stop-opacity="0" />
+      </radialGradient>
+      <mask id="m"><rect width="1000" height="640" fill="url(#fade)" /></mask>
+    </defs>
+    <g mask="url(#m)">
+      @for (e of graph.edges; track $index) {
+        <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="edge" [class.hot]="e.hot" />
+        @if (e.hot) {
+          <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="pulse"
+            [attr.stroke-dasharray]="'14 ' + e.len" [style.animation-delay.s]="e.d" />
+        }
+      }
+      @for (n of graph.nodes; track $index) {
+        @if (n.hub) { <circle [attr.cx]="n.x" [attr.cy]="n.y" r="11" class="halo" [style.animation-delay.s]="n.d" /> }
+        <circle [attr.cx]="n.x" [attr.cy]="n.y" [attr.r]="n.r" class="node" [class.hub]="n.hub" />
+      }
+    </g>
+  </svg>
+  <div class="scan" aria-hidden="true"></div>
+
+  <!-- ======= Marca ======= -->
+  <header class="top">
+    <img src="brand/pharitech-logo-white.png" alt="PhariTech" class="logo" />
+    <span class="sep"></span>
+    <span class="area mono">AGENT GOVERNANCE CONSOLE</span>
+  </header>
+
+  <!-- ======= Mensaje ======= -->
+  <section class="hero">
+    <p class="eyebrow mono"><span class="live"></span> Plano de control · v0.1</p>
+    <h1>Gobierno y control<br />de <span class="hl">agentes de IA</span>.</h1>
+    <p class="lead">
+      Autorización centralizada por empresa, rol y habilidad. Denegación por defecto,
+      decisiones explicables y trazabilidad completa de cada cambio.
+    </p>
+
+    <dl class="readout mono">
+      <div><dt>agentes</dt><dd>{{ agentCount() }}</dd></div>
+      <div><dt>habilidades</dt><dd>{{ skillCount() }}</dd></div>
+      <div><dt>empresas</dt><dd>{{ companyCount() }}</dd></div>
+      <div><dt>política</dt><dd class="gold">deny-by-default</dd></div>
+    </dl>
+  </section>
+
+  <!-- ======= Acceso ======= -->
+  <section class="card" aria-labelledby="t-login">
+    <div class="card-head mono">
+      <span><i class="sq"></i> ACCESO AL PORTAL</span>
+      <span class="state"><i></i> EN LÍNEA</span>
+    </div>
+
+    <h2 id="t-login">Iniciar sesión</h2>
+    <p class="sub">Usa tu cuenta corporativa de PhariTech.</p>
+
+    <form (ngSubmit)="submit()" autocomplete="off">
+      <label class="field" [class.filled]="email()">
+        <ph-icon name="mail" [size]="16" />
+        <input id="email" name="email" type="email" [ngModel]="email()" (ngModelChange)="email.set($event); error.set('')" placeholder=" " />
+        <span>Correo corporativo</span>
+      </label>
+
+      <label class="field" [class.filled]="password()">
+        <ph-icon name="lock" [size]="16" />
+        <input id="pwd" name="pwd" [type]="show() ? 'text' : 'password'" [ngModel]="password()" (ngModelChange)="password.set($event); error.set('')" placeholder=" " />
+        <span>Contraseña</span>
+        <button type="button" class="eye mono" (click)="show.set(!show())" [attr.aria-label]="show() ? 'Ocultar contraseña' : 'Mostrar contraseña'">{{ show() ? 'OCULTAR' : 'VER' }}</button>
+      </label>
+
+      @if (error()) { <p class="err" role="alert"><ph-icon name="shield" [size]="14" /> {{ error() }}</p> }
+
+      <button class="enter" type="submit" [disabled]="loading()">
+        @if (loading()) { <span class="spin"></span> Verificando credenciales… } @else { Entrar <ph-icon name="arrow" [size]="16" /> }
+      </button>
+    </form>
+
+    <p class="sub">Entra con un usuario real creado en el portal (base de datos PostgreSQL).</p>
+  </section>
+
+  <footer class="foot mono">© {{ year }} PHARITECH SERVICES · ENTORNO LOCAL · BASE DE DATOS REAL</footer>
+</main>
