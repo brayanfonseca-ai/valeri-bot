@@ -3,7 +3,7 @@ import { agentGuard, authGuard, conversationsGuard, permGuard, superadminGuard }
 
 export const routes: Routes = [
   {
-    path: 'login',
+    path: 'login', title: 'Iniciar sesión',
     loadComponent: () => import('./features/login/login').then((m) => m.Login),
   },
   {
@@ -13,7 +13,7 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'inicio' },
       {
-        path: 'inicio',
+        path: 'inicio', title: 'Inicio',
         loadComponent: () => import('./features/dashboard/dashboard').then((m) => m.Dashboard),
       },
       // Conversaciones: abre directo la bandeja del agente autorizado (con su selector y Plantillas)
@@ -21,30 +21,30 @@ export const routes: Routes = [
       // Alias "Roles y permisos" -> pantalla existente
       { path: 'roles-permisos', pathMatch: 'full', redirectTo: 'configuracion/roles' },
       {
-        path: 'empresas', canActivate: [permGuard], data: { perm: 'agents.read' },
+        path: 'empresas', title: 'Empresas', canActivate: [permGuard], data: { perm: 'agents.read' },
         loadComponent: () => import('./features/companies/companies').then((m) => m.Companies),
       },
       {
         path: 'agentes', canActivate: [permGuard], data: { perm: 'agents.read' },
         children: [
-          { path: '', loadComponent: () => import('./features/agents/agents-list').then((m) => m.AgentsList) },
-          { path: 'valeri', canActivate: [agentGuard], data: { agent: 'valeri' }, loadComponent: () => import('./features/agents/valeri-live').then((m) => m.ValeriLive) },
-          { path: 'paula', canActivate: [agentGuard], data: { agent: 'paula' }, loadComponent: () => import('./features/agents/paula-mock').then((m) => m.PaulaMock) },
+          { path: '', title: 'Catálogo de agentes', loadComponent: () => import('./features/agents/agents-list').then((m) => m.AgentsList) },
+          { path: 'valeri', title: 'Valeri', canActivate: [agentGuard], data: { agent: 'valeri' }, loadComponent: () => import('./features/agents/valeri-live').then((m) => m.ValeriLive) },
+          { path: 'paula', title: 'Paula', canActivate: [agentGuard], data: { agent: 'paula' }, loadComponent: () => import('./features/agents/paula-mock').then((m) => m.PaulaMock) },
           // Ficha del catálogo (Resumen · Habilidades · Disponibilidad por empresa) de cualquier agente
-          { path: ':code/ficha', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
-          { path: ':code', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
+          { path: ':code/ficha', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
+          { path: ':code', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
         ],
       },
       {
-        path: 'habilidades', canActivate: [permGuard], data: { perm: ['skills.manage', 'agents.read'] },
+        path: 'habilidades', title: 'Habilidades', canActivate: [permGuard], data: { perm: ['skills.manage', 'agents.read'] },
         loadComponent: () => import('./features/skills/skills').then((m) => m.Skills),
       },
       {
-        path: 'politicas', canActivate: [permGuard], data: { perm: ['policies.manage', 'audit.read'] },
+        path: 'politicas', title: 'Políticas de acceso', canActivate: [permGuard], data: { perm: ['policies.manage', 'audit.read'] },
         loadComponent: () => import('./features/policies/policies').then((m) => m.Policies),
       },
       {
-        path: 'usuarios-autenticados', canActivate: [permGuard], data: { perm: 'users.read' },
+        path: 'usuarios-autenticados', title: 'Usuarios de WhatsApp', canActivate: [permGuard], data: { perm: 'users.read' },
         loadComponent: () => import('./features/whatsapp-users/whatsapp-users').then((m) => m.WhatsappUsers),
       },
       {
@@ -52,22 +52,22 @@ export const routes: Routes = [
         loadComponent: () => import('./features/config/config').then((m) => m.Config),
         children: [
           { path: '', pathMatch: 'full', redirectTo: 'usuarios' },
-          { path: 'usuarios', canActivate: [permGuard], data: { perm: 'users.read' }, loadComponent: () => import('./features/config/users-tab').then((m) => m.UsersTab) },
-          { path: 'roles', canActivate: [permGuard], data: { perm: 'roles.read' }, loadComponent: () => import('./features/config/roles-tab').then((m) => m.RolesTab) },
-          { path: 'matriz', canActivate: [permGuard], data: { perm: 'roles.read' }, loadComponent: () => import('./features/config/matrix-tab').then((m) => m.MatrixTab) },
-          { path: 'auditoria', canActivate: [permGuard], data: { perm: 'audit.read' }, loadComponent: () => import('./features/config/audit-tab').then((m) => m.AuditTab) },
+          { path: 'usuarios', title: 'Usuarios del portal', canActivate: [permGuard], data: { perm: 'users.read' }, loadComponent: () => import('./features/config/users-tab').then((m) => m.UsersTab) },
+          { path: 'roles', title: 'Roles', canActivate: [permGuard], data: { perm: 'roles.read' }, loadComponent: () => import('./features/config/roles-tab').then((m) => m.RolesTab) },
+          { path: 'matriz', title: 'Matriz de permisos', canActivate: [permGuard], data: { perm: 'roles.read' }, loadComponent: () => import('./features/config/matrix-tab').then((m) => m.MatrixTab) },
+          { path: 'auditoria', title: 'Auditoría', canActivate: [permGuard], data: { perm: 'audit.read' }, loadComponent: () => import('./features/config/audit-tab').then((m) => m.AuditTab) },
         ],
       },
       {
-        path: 'archivo', canActivate: [superadminGuard],
+        path: 'archivo', title: 'Archivo', canActivate: [superadminGuard],
         loadComponent: () => import('./features/archive/archive').then((m) => m.Archive),
       },
       {
-        path: 'preferencias',
+        path: 'preferencias', title: 'Preferencias',
         loadComponent: () => import('./features/preferences/preferences').then((m) => m.Preferences),
       },
       {
-        path: 'ayuda',
+        path: 'ayuda', title: 'Ayuda',
         loadComponent: () => import('./features/help/help-content').then((m) => m.HelpContent),
       },
       {

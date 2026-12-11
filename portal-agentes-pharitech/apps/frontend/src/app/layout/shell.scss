@@ -1,7 +1,7 @@
 .app {
   --side: 248px;
   display: grid;
-  grid-template-columns: var(--side) 1fr;
+  grid-template-columns: var(--side) minmax(0, 1fr); /* el contenido nunca empuja la página; tablas densas desplazan localmente */
   grid-template-rows: 60px 1fr;
   min-height: 100vh;
   background: var(--bg-0);
@@ -19,15 +19,15 @@
 }
 /* Marca JAN: logo horizontal (isotipo + nombre) expandido; solo isotipo con el menú contraído */
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 4px 10px; margin-bottom: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
-.faro { display: none; width: 34px; height: auto; flex: none; }
-.word { display: block; width: 186px; height: auto; max-width: 100%; }
+.faro { display: none; width: 28px; height: auto; flex: none; }
+.word { display: block; width: 160px; height: auto; max-width: 100%; }
 .collapsed .faro { display: block; }
 
-.group { padding: 14px 10px 6px; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(214, 226, 245, 0.45); white-space: nowrap; }
+.group { padding: 14px 10px 6px; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(184, 201, 219, 0.45); white-space: nowrap; }
 
 .side a:not(.brand) {
   display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 6px;
-  color: #c4d2ea; font-size: 13.5px; white-space: nowrap;
+  color: var(--jan-nav-muted); font-size: 13.5px; white-space: nowrap;
 }
 .side a:not(.brand):hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
 .side a.on { color: #fff; background: var(--jan-nav-selected); box-shadow: inset 3px 0 0 var(--accent); }
@@ -39,7 +39,7 @@
 /* ---------- Árbol: nodo principal -> nodos hijos ---------- */
 .node {
   display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 6px; padding: 9px 10px; border: 0; border-radius: 6px;
-  background: transparent; color: #c4d2ea; font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer;
+  background: transparent; color: var(--jan-nav-muted); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer;
 }
 .node:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
 .node.has-on { color: #fff; }
@@ -50,11 +50,11 @@
 
 /* Hijos colgando de una línea vertical, cada uno con su rama (como nodos de una red) */
 .branch { position: relative; display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px 21px; padding-left: 14px; animation: abrir .16s ease-out; }
-.branch::before { content: ''; position: absolute; left: 0; top: 0; bottom: 18px; width: 1.5px; background: rgba(214, 226, 245, 0.22); border-radius: 2px; }
+.branch::before { content: ''; position: absolute; left: 0; top: 0; bottom: 18px; width: 1.5px; background: rgba(184, 201, 219, 0.22); border-radius: 2px; }
 @keyframes abrir { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .side a.leaf { position: relative; padding: 7px 10px; font-size: 13px; gap: 10px; }
-.side a.leaf::before { content: ''; position: absolute; left: -14px; top: 50%; width: 11px; height: 1.5px; background: rgba(214, 226, 245, 0.22); }
-.side a.leaf::after { content: ''; position: absolute; left: -17px; top: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: rgba(214, 226, 245, 0.35); }
+.side a.leaf::before { content: ''; position: absolute; left: -14px; top: 50%; width: 11px; height: 1.5px; background: rgba(184, 201, 219, 0.22); }
+.side a.leaf::after { content: ''; position: absolute; left: -17px; top: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: rgba(184, 201, 219, 0.35); }
 .side a.leaf.on::after { background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .25); }
 .side a.leaf.on { box-shadow: none; background: var(--jan-nav-selected); }
 
@@ -67,7 +67,7 @@
 .side-foot { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; margin-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .collapse {
   display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 6px;
-  border: 0; background: transparent; color: rgba(214, 226, 245, 0.6); font-size: 12.5px; white-space: nowrap;
+  border: 0; background: transparent; color: rgba(184, 201, 219, 0.6); font-size: 12.5px; white-space: nowrap;
 }
 .collapse:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
 
@@ -116,7 +116,7 @@
 .pop.profile button.out { color: var(--bad-text); }
 .avatar {
   width: 34px; height: 34px; border-radius: 6px; display: grid; place-items: center;
-  font-weight: 700; font-size: 12.5px; color: #19263A; background: var(--accent);
+  font-weight: 700; font-size: 12.5px; color: var(--jan-on-gold); background: var(--accent);
 }
 .who { display: flex; flex-direction: column; line-height: 1.2; }
 .who b { font-size: 13px; }
@@ -171,7 +171,7 @@
 
 /* ---------- Capa y cajon de ayuda ---------- */
 .scrim { position: fixed; inset: 0; z-index: 20; }
-.scrim.dim { background: rgba(2, 10, 24, 0.45); z-index: 40; }
+.scrim.dim { background: rgba(6, 19, 35, 0.45); z-index: 40; }
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 41; width: min(520px, 100vw);
   display: flex; flex-direction: column;

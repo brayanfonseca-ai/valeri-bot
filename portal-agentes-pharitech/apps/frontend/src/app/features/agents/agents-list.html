@@ -92,7 +92,7 @@
           <button class="btn-ghost danger" type="button" (click)="remove(c.agent.code, c.agent.name)">Archivar</button>
         }
         @if (c.access.allowed) {
-          <a class="btn-grad mini" [routerLink]="['/agentes', c.agent.code, 'ficha']">Ver ficha <ph-icon name="arrow" [size]="13" /></a>
+          <a class="btn-ghost mini" [routerLink]="['/agentes', c.agent.code, 'ficha']" [attr.aria-label]="'Ver ficha de ' + c.agent.name">Ver ficha <ph-icon name="arrow" [size]="14" /></a>
         }
       </footer>
     </article>

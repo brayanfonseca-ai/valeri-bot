@@ -156,7 +156,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
     .search input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); }
     .quick { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
     .quick li { display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-    .quick .n { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: #19263A; background: var(--accent); }
+    .quick .n { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: var(--jan-on-gold); background: var(--accent); }
     .quick b { font-size: 13.5px; }
     .quick p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); }
     .guides { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }

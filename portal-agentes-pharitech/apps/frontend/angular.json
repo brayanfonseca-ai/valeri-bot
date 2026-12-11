@@ -16,7 +16,7 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "assets": [{ "glob": "**/*", "input": "public" }],
-            "styles": ["src/styles.scss"]
+            "styles": ["src/styles/jan/jan-theme.css", "src/styles/jan/jan-componentes.css", "src/styles.scss"]
           },
           "configurations": {
             "production": {

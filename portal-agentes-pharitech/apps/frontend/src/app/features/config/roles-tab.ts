@@ -170,7 +170,7 @@ export class RolesTab {
   }
 
   protected color(module: string) {
-    return MODULES.find((m) => m.id === module)?.color ?? '#888';
+    return MODULES.find((m) => m.id === module)?.color ?? '#788AA1';
   }
 
   protected deletable(r: Role) {

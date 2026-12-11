@@ -123,16 +123,16 @@ import { GovernanceStore } from '../config/governance.store';
     .ag-row a:hover { color: var(--accent-text); }
     .ag-row small { font-size: 11px; color: var(--muted); }
     .sw { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--line-strong); background: var(--bg-1); color: var(--muted); }
-    .sw i { width: 22px; height: 12px; border-radius: 999px; background: rgba(148,163,184,.3); position: relative; }
+    .sw i { width: 22px; height: 12px; border-radius: 999px; background: var(--jan-border); position: relative; }
     .sw i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px; border-radius: 50%; background: var(--text-2); transition: left .15s; }
-    .sw.on { color: var(--ok-text); border-color: rgba(34,197,94,.45); }
-    .sw.on i { background: rgba(34,197,94,.45); }
+    .sw.on { color: var(--ok-text); border-color: color-mix(in srgb, var(--jan-success-text) 45%, transparent); }
+    .sw.on i { background: color-mix(in srgb, var(--jan-success-text) 45%, transparent); }
     .sw.on i::after { left: 12px; background: var(--ok-text); }
     .sw:disabled { opacity: .5; cursor: not-allowed; }
-    .tag.dim { color: var(--muted); background: rgba(148,163,184,.08); border-color: rgba(148,163,184,.2); }
+    .tag.dim { color: var(--muted); background: var(--jan-surface-alt); border-color: var(--jan-border); }
     footer { margin-top: auto; display: flex; gap: 8px; }
-    .btn-ghost.danger { color: var(--bad-text); border-color: rgba(239,68,68,.35); }
-    .btn-ghost.danger:hover { background: rgba(239,68,68,.08); }
+    .btn-ghost.danger { color: var(--bad-text); border-color: color-mix(in srgb, var(--jan-danger-text) 35%, transparent); }
+    .btn-ghost.danger:hover { background: var(--jan-danger-bg); }
     .msg { margin: 10px 0 0; font-size: 12.5px; color: var(--ok-text); }
     .msg.err { color: var(--bad-text); }
     .note { margin-top: 14px; font-size: 12px; color: var(--muted); }

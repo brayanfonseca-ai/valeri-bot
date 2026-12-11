@@ -1,90 +1,75 @@
 <main class="scene">
-  <!-- ======= Fondo técnico (decorativo) ======= -->
-  <div class="grid-bg" aria-hidden="true"></div>
-  <div class="glow g1" aria-hidden="true"></div>
-  <div class="glow g2" aria-hidden="true"></div>
-
-  <svg class="net" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs>
-      <radialGradient id="fade" cx="45%" cy="55%" r="65%">
-        <stop offset="0" stop-color="#fff" stop-opacity="1" />
-        <stop offset="1" stop-color="#fff" stop-opacity="0" />
-      </radialGradient>
-      <mask id="m"><rect width="1000" height="640" fill="url(#fade)" /></mask>
-    </defs>
-    <g mask="url(#m)">
-      @for (e of graph.edges; track $index) {
-        <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="edge" [class.hot]="e.hot" />
-        @if (e.hot) {
-          <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="pulse"
-            [attr.stroke-dasharray]="'14 ' + e.len" [style.animation-delay.s]="e.d" />
+  <!-- ======= Panel de marca (azul JAN fijo) ======= -->
+  <section class="brand jan-brand-on-navy" aria-labelledby="t-marca">
+    <svg class="net" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="fade" cx="45%" cy="55%" r="65%">
+          <stop offset="0" stop-color="#fff" stop-opacity="1" />
+          <stop offset="1" stop-color="#fff" stop-opacity="0" />
+        </radialGradient>
+        <mask id="m"><rect width="1000" height="640" fill="url(#fade)" /></mask>
+      </defs>
+      <g mask="url(#m)">
+        @for (e of graph.edges; track $index) {
+          <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="edge" />
+          @if (e.hot) {
+            <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="pulse"
+              [attr.stroke-dasharray]="'14 ' + e.len" [style.animation-delay.s]="e.d" />
+          }
         }
-      }
-      @for (n of graph.nodes; track $index) {
-        @if (n.hub) { <circle [attr.cx]="n.x" [attr.cy]="n.y" r="11" class="halo" [style.animation-delay.s]="n.d" /> }
-        <circle [attr.cx]="n.x" [attr.cy]="n.y" [attr.r]="n.r" class="node" [class.hub]="n.hub" />
-      }
-    </g>
-  </svg>
-  <div class="scan" aria-hidden="true"></div>
+        @for (n of graph.nodes; track $index) {
+          <circle [attr.cx]="n.x" [attr.cy]="n.y" [attr.r]="n.r" class="node" [class.hub]="n.hub" />
+        }
+      </g>
+    </svg>
 
-  <!-- ======= Marca ======= -->
-  <header class="top">
-    <img src="jan/marca/jan_horizontal_oscuro.svg" alt="JAN · Central de agentes" class="logo" width="180" height="60" />
-    <span class="sep"></span>
-    <span class="area mono">UNA PLATAFORMA DE PHARITECH</span>
-  </header>
+    <img class="logo" src="jan/marca/jan_horizontal_oscuro.svg" alt="JAN · Central de agentes" width="220" height="73" />
 
-  <!-- ======= Mensaje ======= -->
-  <section class="hero">
-    <p class="eyebrow mono"><span class="live"></span> Plano de control · v0.1</p>
-    <h1>Gobierno y control<br />de <span class="hl">agentes de IA</span>.</h1>
-    <p class="lead">
-      Autorización centralizada por empresa, rol y habilidad. Denegación por defecto,
-      decisiones explicables y trazabilidad completa de cada cambio.
-    </p>
+    <div class="pitch">
+      <h2 id="t-marca">El punto de encuentro <br />de tus agentes.</h2>
+      <p>Opera conversaciones, configura habilidades y administra el acceso a los agentes por empresa desde un mismo portal.</p>
+      <dl class="readout">
+        <div><dt>Agentes</dt><dd>{{ agentCount() }}</dd></div>
+        <div><dt>Habilidades activas</dt><dd>{{ skillCount() }}</dd></div>
+        <div><dt>Empresas</dt><dd>{{ companyCount() }}</dd></div>
+      </dl>
+    </div>
 
-    <dl class="readout mono">
-      <div><dt>agentes</dt><dd>{{ agentCount() }}</dd></div>
-      <div><dt>habilidades</dt><dd>{{ skillCount() }}</dd></div>
-      <div><dt>empresas</dt><dd>{{ companyCount() }}</dd></div>
-      <div><dt>política</dt><dd class="gold">deny-by-default</dd></div>
-    </dl>
+    <p class="firma">Una plataforma de Pharitech</p>
   </section>
 
   <!-- ======= Acceso ======= -->
-  <section class="card" aria-labelledby="t-login">
-    <div class="card-head mono">
-      <span><i class="sq"></i> ACCESO AL PORTAL</span>
-      <span class="state"><i></i> EN LÍNEA</span>
+  <section class="access">
+    <div class="form-card jan-card" aria-labelledby="t-login">
+      <h1 id="t-login">Iniciar sesión</h1>
+      <p class="sub">Entra a JAN con tu cuenta corporativa de Pharitech.</p>
+
+      <form (ngSubmit)="submit()" autocomplete="off" novalidate>
+        <label class="lbl" for="email">Correo corporativo</label>
+        <div class="field">
+          <ph-icon name="mail" [size]="16" />
+          <input id="email" name="email" type="email" class="jan-control" [ngModel]="email()" (ngModelChange)="email.set($event); error.set('')"
+            placeholder="nombre@empresa.com" autocomplete="username" required />
+        </div>
+
+        <label class="lbl" for="pwd">Contraseña</label>
+        <div class="field">
+          <ph-icon name="lock" [size]="16" />
+          <input id="pwd" name="pwd" class="jan-control" [type]="show() ? 'text' : 'password'" [ngModel]="password()" (ngModelChange)="password.set($event); error.set('')"
+            autocomplete="current-password" required />
+          <button type="button" class="eye" (click)="show.set(!show())" [attr.aria-label]="show() ? 'Ocultar contraseña' : 'Mostrar contraseña'">{{ show() ? 'Ocultar' : 'Ver' }}</button>
+        </div>
+
+        @if (error()) {
+          <p class="err" role="alert"><ph-icon name="error" [size]="16" /> {{ error() }}</p>
+        }
+
+        <button class="jan-button jan-button--primary enter" type="submit" [disabled]="loading()">
+          @if (loading()) { <span class="spin" aria-hidden="true"></span> Verificando credenciales… } @else { Entrar <ph-icon name="arrow" [size]="16" /> }
+        </button>
+      </form>
     </div>
 
-    <h2 id="t-login">Iniciar sesión</h2>
-    <p class="sub">Entra a JAN con tu cuenta corporativa de Pharitech.</p>
-
-    <form (ngSubmit)="submit()" autocomplete="off">
-      <label class="field" [class.filled]="email()">
-        <ph-icon name="mail" [size]="16" />
-        <input id="email" name="email" type="email" [ngModel]="email()" (ngModelChange)="email.set($event); error.set('')" placeholder=" " />
-        <span>Correo corporativo</span>
-      </label>
-
-      <label class="field" [class.filled]="password()">
-        <ph-icon name="lock" [size]="16" />
-        <input id="pwd" name="pwd" [type]="show() ? 'text' : 'password'" [ngModel]="password()" (ngModelChange)="password.set($event); error.set('')" placeholder=" " />
-        <span>Contraseña</span>
-        <button type="button" class="eye mono" (click)="show.set(!show())" [attr.aria-label]="show() ? 'Ocultar contraseña' : 'Mostrar contraseña'">{{ show() ? 'OCULTAR' : 'VER' }}</button>
-      </label>
-
-      @if (error()) { <p class="err" role="alert"><ph-icon name="shield" [size]="14" /> {{ error() }}</p> }
-
-      <button class="enter" type="submit" [disabled]="loading()">
-        @if (loading()) { <span class="spin"></span> Verificando credenciales… } @else { Entrar <ph-icon name="arrow" [size]="16" /> }
-      </button>
-    </form>
-
-    <p class="sub">Entra con un usuario real creado en el portal (base de datos PostgreSQL).</p>
+    <footer class="foot">© {{ year }} JAN · Central de agentes · Una plataforma de Pharitech</footer>
   </section>
-
-  <footer class="foot mono">© {{ year }} JAN · CENTRAL DE AGENTES · UNA PLATAFORMA DE PHARITECH</footer>
 </main>

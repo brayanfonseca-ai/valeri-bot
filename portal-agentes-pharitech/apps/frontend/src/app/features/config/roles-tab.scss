@@ -13,7 +13,7 @@
 }
 .role:hover { border-color: rgba(var(--accent-rgb), .45); background: rgba(var(--accent-rgb), .04); }
 .role.sel { border-color: var(--accent); }
-.role .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 0; background: currentColor; box-shadow: 0 0 0 3px rgba(148,163,184,.12); }
+.role .dot { width: 10px; height: 10px; flex: none; border-radius: 50%; border: 0; background: currentColor; box-shadow: 0 0 0 3px var(--jan-surface-alt); }
 .role .nm { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .role .nm b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .role .nm small { font-size: 11px; color: var(--muted); }
@@ -21,11 +21,11 @@
 .role .nums b { color: var(--text); font-size: 12.5px; }
 
 /* Panel lateral con las especificaciones del rol */
-.scrim { position: fixed; inset: 0; z-index: 40; background: rgba(2, 10, 24, .45); }
+.scrim { position: fixed; inset: 0; z-index: 40; background: rgba(6, 19, 35, .45); }
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 41; width: min(460px, 100vw); overflow-y: auto;
   display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 24px;
-  background: var(--panel); border-left: 1px solid var(--line); box-shadow: -24px 0 60px -30px rgba(2, 12, 32, .6);
+  background: var(--panel); border-left: 1px solid var(--line); box-shadow: -24px 0 60px -30px rgba(6, 19, 35, .6);
   animation: slide .16s ease-out;
 }
 @keyframes slide { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -48,7 +48,7 @@
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .kpis div { padding: 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.04); }
 .kpis b { display: block; font-size: 20px; }
-.kpis b.hot { color: #fda4af; }
+.kpis b.hot { color: var(--jan-danger-text); }
 .kpis small { font-size: 10.5px; color: var(--muted); }
 
 .chips { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -58,8 +58,8 @@ footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 footer .btn-ghost { min-width: 80px; height: 30px; padding: 0 8px; font-size: 12px; }
 footer .btn-ghost, footer .mini { flex: 1; text-align: center; }
 .mini { height: 30px; padding: 0; line-height: 30px; font-size: 12px; border-radius: 8px; }
-.btn-ghost.danger { color: var(--bad-text); border-color: rgba(239,68,68,.35); }
-.btn-ghost.danger:hover { background: rgba(239,68,68,.08); }
+.btn-ghost.danger { color: var(--bad-text); border-color: color-mix(in srgb, var(--jan-danger-text) 35%, transparent); }
+.btn-ghost.danger:hover { background: var(--jan-danger-bg); }
 .msg { margin: 14px 0 0; font-size: 12.5px; color: var(--ok-text); }
 .msg.err { color: var(--bad-text); }
 

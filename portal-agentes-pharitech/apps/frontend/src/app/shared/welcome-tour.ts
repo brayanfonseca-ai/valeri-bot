@@ -45,7 +45,7 @@ const STEPS: Step[] = [
     }
   `,
   styles: `
-    .scrim { position: fixed; inset: 0; z-index: 70; background: rgba(2, 10, 24, 0.55); }
+    .scrim { position: fixed; inset: 0; z-index: 70; background: rgba(6, 19, 35, 0.55); }
     .tour {
       position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%);
       width: min(420px, calc(100vw - 32px)); padding: 22px 24px; border-radius: 12px;

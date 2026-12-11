@@ -1,174 +1,171 @@
-/* Identidad JAN · Central de agentes (una plataforma de Pharitech)
-   Tokens del kit de marca JAN v1: azul #0C2545 + dorado #EFB54D, tipografia Inter.
-   Dos temas: oscuro (por defecto) y claro. Se elige en Preferencias o con el boton de la barra superior;
-   PreferencesService pone data-theme y data-jan-theme="dark|light" en <html>. */
-@font-face { font-family: Inter; src: url('/jan/fonts/Inter-400.woff') format('woff'); font-style: normal; font-weight: 400; font-display: swap; }
-@font-face { font-family: Inter; src: url('/jan/fonts/Inter-700.woff') format('woff'); font-style: normal; font-weight: 700; font-display: swap; }
+/* JAN · Central de agentes (una plataforma de Pharitech)
+   Los colores, la tipografía y los componentes salen SOLO del kit de marca JAN v1:
+   src/styles/jan/jan-theme.css y jan-componentes.css (cargados antes que este archivo en angular.json).
+   Tema: PreferencesService pone data-jan-theme="light|dark" (y data-theme) en <html>.
 
+   1) Alias temporales: las variables que ya usaban los componentes apuntan a los tokens --jan-*
+      (la guía: "mapee sus alias temporalmente al nuevo tema"). No se definen colores propios. */
 :root {
-  /* Tokens JAN (fijos en ambos temas) */
-  --jan-brand-navy: #0C2545;
-  --jan-brand-gold: #EFB54D;
-  --jan-on-gold: #19263A;
-  --jan-gold-hover: #F8C672;
-  --jan-nav-text: #F1F5FC;
-  --jan-nav-muted: #B8C9DB;
-  --jan-nav-selected: #234266;
-  --jan-font: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  --jan-radius-sm: 8px;
-  --jan-radius-md: 12px;
-}
+  --navy: var(--jan-brand-navy);
+  --bg-0: var(--jan-background);
+  --bg-1: var(--jan-surface);
+  --bg-2: var(--jan-surface-alt);
+  --panel: var(--jan-surface);
+  --panel-solid: var(--jan-surface);
+  --line: var(--jan-border);
+  --line-strong: var(--jan-control-border);
+  --text: var(--jan-text);
+  --text-2: var(--jan-text);
+  --muted: var(--jan-muted);
+  --focus: var(--jan-focus);
+  --shadow: 0 18px 44px rgba(12, 37, 69, 0.16);
 
-:root,
-[data-theme='dark'] {
-  color-scheme: dark;
-  --navy: #0C2545;          /* azul JAN (barra lateral, en ambos temas) */
-  --bg-0: #101B2A;
-  --bg-1: #172639;
-  --bg-2: #21354D;
-  --panel: #172639;
-  --panel-solid: #172639;
-  --line: rgba(180, 196, 216, 0.16);
-  --line-strong: rgba(180, 196, 216, 0.30);
-  --text: #F0F5FD;
-  --text-2: #D3DEEC;
-  --muted: #B4C4D8;
-  --shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-  --focus: #91C4FF;
-
-  --accent: #EFB54D;        /* dorado JAN (fondos de botones) */
-  --accent-text: #EFB54D;   /* acento usado como color de texto/enlace */
-  --accent-rgb: 239, 181, 77;
-  --accent-strong: #D99A2B;
-  --amber: #EFB54D;
+  --accent: var(--jan-brand-gold);
+  --accent-strong: var(--jan-gold-hover);
+  --accent-rgb: 239, 181, 77;           /* = --jan-brand-gold */
+  --accent-text: var(--jan-link);
+  --amber: var(--jan-warning-text);
   --amber-rgb: 239, 181, 77;
-  --sky: #A5CDFF;
+  --sky: var(--jan-link);
+  --violet: var(--jan-info-text);
+  --blue: var(--jan-link);
+  --cyan: var(--jan-link);
+  --grad: linear-gradient(90deg, var(--jan-brand-gold), var(--jan-brand-gold));
 
-  --ok-text: #86efac;
-  --bad-text: #fca5a5;
-  --warn-text: #fcd34d;
-  --info-text: #93c5fd;
-  --violet-text: #c4b5fd;
-  --teal-text: #5eead4;
+  --ok-text: var(--jan-success-text);
+  --bad-text: var(--jan-danger-text);
+  --warn-text: var(--jan-warning-text);
+  --info-text: var(--jan-info-text);
+  --violet-text: var(--jan-info-text);
+  --teal-text: var(--jan-success-text);
+  --ok: var(--jan-success-text);
+  --warn: var(--jan-warning-text);
+  --bad: var(--jan-danger-text);
+  --radius: var(--jan-radius-sm);
 
-  --violet: var(--accent);
-  --blue: var(--sky);
-  --cyan: var(--sky);
-  --grad: linear-gradient(90deg, #D99A2B, #EFB54D);
-
-  --ok: #22c55e;
-  --warn: #f5a524;
-  --bad: #f05252;
-  --radius: 8px;
+  font-family: var(--jan-font);
 }
-
-[data-theme='light'] {
-  color-scheme: light;
-  --bg-0: #F3F6FA;
-  --bg-1: #FFFFFF;
-  --bg-2: #EAF0F7;
-  --panel: #FFFFFF;
-  --panel-solid: #FFFFFF;
-  --line: #D7E1ED;
-  --line-strong: #B5C4D6;
-  --text: #14263D;
-  --text-2: #33475F;
-  --muted: #4C6078;
-  --shadow: 0 18px 44px rgba(12, 37, 69, 0.12);
-  --focus: #2367BB;
-
-  --accent: #EFB54D;
-  --accent-text: #8A5A00;   /* dorado oscurecido: legible sobre blanco */
-  --amber: #8A5A00;         /* solo se usa como color de texto/borde */
-  --sky: #175298;           /* enlace JAN */
-
-  --ok-text: #157a3c;
-  --bad-text: #b42323;
-  --warn-text: #8a5a00;
-  --info-text: #1d4ed8;
-  --violet-text: #6d28d9;
-  --teal-text: #0f766e;
-
-  --ok: #16a34a;
-  --warn: #c27c0e;
-  --bad: #dc2626;
-}
-
-:root { font-family: var(--jan-font); }
 
 * { box-sizing: border-box; }
 
 html, body {
   margin: 0;
   min-height: 100%;
-  background: var(--bg-0);
-  color: var(--text);
+  background: var(--jan-background);
+  color: var(--jan-text);
 }
 /* Transicion suave al cambiar de tema (se desactiva con movimiento reducido) */
 html.theme-anim, html.theme-anim * { transition: background-color 0.25s, border-color 0.25s, color 0.25s !important; }
 
 button { font: inherit; color: inherit; cursor: pointer; }
-input, select { font: inherit; color: inherit; }
+input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; text-decoration: none; }
 
-:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--jan-focus); outline-offset: 3px; }
 
 .mono { font-family: 'Cascadia Mono', 'Cascadia Code', Consolas, monospace; }
-
-.btn-grad {
-  border: 0;
-  border-radius: 6px;
-  padding: 10px 18px;
-  font-weight: 600;
-  color: var(--jan-on-gold);
-  background: var(--accent);
-  transition: background 0.15s;
-}
-.btn-grad:hover { background: var(--jan-gold-hover); }
-.btn-grad:disabled { opacity: 0.5; cursor: not-allowed; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation: none !important; transition: none !important; }
 
-/* Etiquetas de rol / estado reutilizables */
-.tag {
-  display: inline-block; padding: 2px 9px; border-radius: 4px; font-size: 11px; font-weight: 600;
+/* 2) Clases compartidas del portal con la forma de jan-componentes.css
+      (jan-button, jan-button--primary, jan-control, jan-card, jan-tag, jan-heading). */
+.btn-grad {                     /* = .jan-button.jan-button--primary */
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-block-size: var(--jan-control-height);
+  padding: 7px 13px;
   border: 1px solid transparent;
+  border-radius: var(--jan-radius-sm);
+  font-weight: 700;
+  color: var(--jan-on-gold);
+  background: var(--jan-brand-gold);
+  cursor: pointer;
 }
-.tone-red { color: var(--bad-text); background: rgba(240, 82, 82, 0.12); border-color: rgba(240, 82, 82, 0.4); }
-.tone-orange { color: var(--warn-text); background: rgba(245, 165, 36, 0.13); border-color: rgba(245, 165, 36, 0.42); }
-.tone-violet { color: var(--violet-text); background: rgba(167, 139, 250, 0.13); border-color: rgba(167, 139, 250, 0.4); }
-.tone-blue { color: var(--info-text); background: rgba(96, 165, 250, 0.13); border-color: rgba(96, 165, 250, 0.4); }
-.tone-cyan { color: var(--teal-text); background: rgba(20, 184, 166, 0.12); border-color: rgba(20, 184, 166, 0.4); }
-.tone-green { color: var(--ok-text); background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.4); }
-.tone-teal { color: var(--teal-text); background: rgba(45, 212, 191, 0.11); border-color: rgba(45, 212, 191, 0.38); }
+.btn-grad:not(:disabled):hover { background: var(--jan-gold-hover); }
+.btn-grad:disabled { opacity: .55; cursor: default; }
 
-.page-title { margin: 0 0 4px; font-size: 22px; font-weight: 650; }
-.page-sub { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+.btn-ghost {                    /* = .jan-button */
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-block-size: var(--jan-control-height);
+  padding: 7px 13px;
+  border: 1px solid var(--jan-control-border);
+  border-radius: var(--jan-radius-sm);
+  font-weight: 700; font-size: 13px;
+  color: var(--jan-text);
+  background: var(--jan-surface);
+}
+.btn-ghost:not(:disabled):hover { background: var(--jan-surface-alt); }
+.btn-ghost:disabled { opacity: .55; cursor: default; }
 
-.input {
-  height: 36px; padding: 0 10px; border-radius: 6px;
-  background: var(--bg-1); border: 1px solid var(--line-strong); color: var(--text);
+.input {                        /* = .jan-control */
+  min-block-size: var(--jan-control-height);
+  padding: 7px 13px;
+  border: 1px solid var(--jan-control-border);
+  border-radius: var(--jan-radius-sm);
+  color: var(--jan-text);
+  background: var(--jan-surface);
 }
-.btn-ghost {
-  height: 30px; padding: 0 12px; border-radius: 6px; font-size: 12px;
-  background: transparent; border: 1px solid var(--line-strong); color: var(--text);
+
+/* Etiquetas de estado: = .jan-tag y sus tonos semánticos */
+.tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 999px; border: 0;
+  font-size: var(--jan-type-caption); font-weight: 700; line-height: 1.3;
+  color: var(--jan-muted); background: var(--jan-surface-alt);
 }
-.btn-ghost:hover { border-color: var(--accent); color: var(--accent-text); }
-.btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }
+.tone-green, .tone-teal { color: var(--jan-success-text); background: var(--jan-success-bg); border-color: transparent; }
+.tone-red { color: var(--jan-danger-text); background: var(--jan-danger-bg); border-color: transparent; }
+.tone-orange { color: var(--jan-warning-text); background: var(--jan-warning-bg); border-color: transparent; }
+.tone-blue, .tone-cyan, .tone-violet { color: var(--jan-info-text); background: var(--jan-info-bg); border-color: transparent; }
+
+/* Encabezados: página 32 px, cuerpo 14 px (Especificaciones de interfaz) */
+.page-title { margin: 0 0 6px; font: 700 var(--jan-type-page)/1.14 var(--jan-font); letter-spacing: -.035em; }
+.page-sub { margin: 0 0 20px; color: var(--jan-muted); font-size: var(--jan-type-body); }
+.page-sub a { color: var(--jan-link); text-decoration: underline; text-underline-offset: 3px; }
 
 /* Identificador unico legible (USR-0001...). El UUID completo va en el title. */
 .idref {
-  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 10.5px; letter-spacing: .02em;
-  padding: 0 5px; border-radius: 3px; color: var(--sky); background: rgba(124, 196, 255, .12);
+  font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; letter-spacing: .02em;
+  padding: 1px 6px; border-radius: 4px; color: var(--jan-info-text); background: var(--jan-info-bg);
   cursor: help; white-space: nowrap;
 }
 
 /* Interruptor reutilizable (Preferencias, notificaciones) */
-.switch { position: relative; width: 38px; height: 22px; flex: none; border-radius: 999px; border: 0; padding: 0; background: var(--line-strong); transition: background 0.15s; }
-.switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left 0.15s; }
-.switch.on { background: var(--accent); }
+.switch { position: relative; width: 38px; height: 22px; flex: none; border-radius: 999px; border: 0; padding: 0; background: var(--jan-control-border); transition: background 0.15s; }
+.switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--jan-surface); box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left 0.15s; }
+.switch.on { background: var(--jan-brand-gold); }
 .switch.on::after { left: 19px; }
 .switch:disabled { opacity: .5; cursor: not-allowed; }
+
+/* 3) Capa JAN sobre los estilos propios de cada pantalla.
+      "html:root" sube la especificidad justo lo necesario para ganarle a la regla base del componente
+      (.card[_ngcontent]) sin pisar sus variantes (.card.locked, .btn-ghost.danger, .tag.dim...). */
+html:root .card,
+html:root .panel { background: var(--jan-surface); border: 1px solid var(--jan-border); border-radius: var(--jan-radius-md); }
+
+html:root .btn-grad { border-radius: var(--jan-radius-sm); font-weight: 700; color: var(--jan-on-gold); background: var(--jan-brand-gold); min-block-size: var(--jan-control-height); }
+html:root .btn-grad:not(:disabled):hover { background: var(--jan-gold-hover); }
+html:root .btn-ghost { height: auto; min-block-size: var(--jan-control-height); border-radius: var(--jan-radius-sm); font-weight: 700; color: var(--jan-text); background: var(--jan-surface); border: 1px solid var(--jan-control-border); }
+html:root .btn-ghost:not(:disabled):hover { background: var(--jan-surface-alt); color: var(--jan-text); border-color: var(--jan-control-border); }
+html:root .btn-ghost.danger { color: var(--jan-danger-text); }
+html:root .btn-ghost.danger:not(:disabled):hover { background: var(--jan-danger-bg); }
+
+html:root .input { height: auto; min-block-size: var(--jan-control-height); border-radius: var(--jan-radius-sm); border: 1px solid var(--jan-control-border); background: var(--jan-surface); color: var(--jan-text); }
+
+html:root .tag { border-radius: 999px; border: 0; font-size: var(--jan-type-caption); font-weight: 700; }
+html:root .tag.dim { color: var(--jan-muted); background: var(--jan-surface-alt); }
+
+/* Tablas y filtros: encabezado 12 px sobre surface-alt, filas de 52 px (Especificaciones de interfaz) */
+html:root .table { background: var(--jan-surface); border: 1px solid var(--jan-border); border-radius: var(--jan-radius-md); }
+html:root .tr { min-height: var(--jan-row-height); border-color: var(--jan-border); }
+html:root .tr.th, html:root .table .th {
+  min-height: 0; font-size: var(--jan-type-caption); font-weight: 700; letter-spacing: 0; text-transform: none;
+  color: var(--jan-muted); background: var(--jan-surface-alt);
+}
+html:root table th { font-size: var(--jan-type-caption); color: var(--jan-muted); background: var(--jan-surface-alt); border-bottom: 1px solid var(--jan-border); }
+html:root table td { height: var(--jan-row-height); border-bottom: 1px solid var(--jan-border); }
+
+html:root input[type='checkbox'], html:root input[type='radio'] { accent-color: var(--jan-brand-navy); }
+[data-jan-theme='dark'] input[type='checkbox'], [data-jan-theme='dark'] input[type='radio'] { accent-color: var(--jan-brand-gold); }

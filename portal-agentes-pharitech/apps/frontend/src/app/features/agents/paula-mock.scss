@@ -7,7 +7,7 @@
 .console {
   border-radius: 12px; border: 1px solid var(--line); overflow: hidden; background: var(--panel);
   height: calc(100vh - 76px); min-height: 520px; display: flex; flex-direction: column;
-  box-shadow: 0 10px 30px -18px rgba(2, 12, 32, .45);
+  box-shadow: 0 10px 30px -18px rgba(6, 19, 35, .45);
 }
 
 /* Barra superior delgada: fichas de agentes · buscador centrado · filtros */
@@ -15,12 +15,12 @@
   position: relative;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 0 10px; min-height: 46px; flex: none;
-  background: linear-gradient(100deg, #041c3d 0%, #072c5c 55%, #0b3d7a 100%);
+  background: linear-gradient(100deg, var(--jan-brand-navy) 0%, var(--jan-brand-navy) 55%, var(--jan-nav-selected) 100%);
 }
 /* Línea de acento con brillo bajo la barra */
 .bar::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), .9), rgba(56, 189, 248, .7), transparent);
+  background: linear-gradient(90deg, transparent, rgba(var(--accent-rgb), .9), color-mix(in srgb, var(--jan-info-text) 70%, transparent), transparent);
 }
 
 /* Izquierda de la barra: lanzador de agentes + funcionalidades del agente (Plantillas) */
@@ -35,7 +35,7 @@
 .agent-tabs { display: flex; gap: 4px; align-items: center; }
 .agent-tabs a {
   display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 4px; border-radius: 999px;
-  color: #b9c8e4; font-size: 12.5px; font-weight: 600; border: 1px solid transparent;
+  color: var(--jan-nav-muted); font-size: 12.5px; font-weight: 600; border: 1px solid transparent;
   transition: background .15s, color .15s, box-shadow .15s;
 }
 .agent-tabs a:hover { background: rgba(255,255,255,.07); color: #fff; }
@@ -43,24 +43,24 @@
   color: #fff; background: rgba(255,255,255,.1); border-color: rgba(var(--accent-rgb), .55);
   box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .12), 0 0 14px -4px rgba(var(--accent-rgb), .8);
 }
-.agent-tabs a.on .ini { background: var(--accent); color: #19263A; border-color: transparent; }
+.agent-tabs a.on .ini { background: var(--accent); color: var(--jan-on-gold); border-color: transparent; }
 .ini {
   width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; color: #fff;
-  background: linear-gradient(135deg, #0b3d7a, #2563eb); border: 1px solid rgba(255,255,255,.22);
+  background: linear-gradient(135deg, var(--jan-nav-selected), var(--jan-nav-selected)); border: 1px solid rgba(255,255,255,.22);
 }
 
 .bar-search {
   display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px;
-  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); color: #9fb2d3;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); color: var(--jan-nav-muted);
   transition: background .15s, border-color .15s, box-shadow .15s;
 }
 .bar-search:focus-within {
-  background: rgba(255,255,255,.13); border-color: rgba(56, 189, 248, .7);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, .15);
+  background: rgba(255,255,255,.13); border-color: color-mix(in srgb, var(--jan-info-text) 70%, transparent);
+  box-shadow: 0 0 0 3px var(--jan-info-bg);
 }
 .bar-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; font-size: 12.5px; }
-.bar-search input::placeholder { color: #8ea3c7; }
-.bar-search .x { border: 0; background: transparent; color: #b9c8e4; cursor: pointer; font-size: 11px; }
+.bar-search input::placeholder { color: var(--jan-nav-muted); }
+.bar-search .x { border: 0; background: transparent; color: var(--jan-nav-muted); cursor: pointer; font-size: 11px; }
 
 /* Filtros en una sola línea: si no caben, se desplazan de lado (nunca parten el texto) */
 .tabs {
@@ -70,17 +70,17 @@
 .tabs::-webkit-scrollbar { display: none; }
 .tabs button {
   flex: none; white-space: nowrap;
-  border: 0; background: transparent; color: #b9c8e4; font-size: 12px; height: 28px; padding: 0 10px; border-radius: 999px;
+  border: 0; background: transparent; color: var(--jan-nav-muted); font-size: 12px; height: 28px; padding: 0 10px; border-radius: 999px;
 }
 .tabs button small { margin-left: 4px; font-size: 10px; opacity: .7; font-family: ui-monospace, monospace; }
 .tabs button:hover { background: rgba(255,255,255,.08); color: #fff; }
-.tabs button.on { background: var(--accent); color: #19263A; font-weight: 600; box-shadow: 0 0 12px -3px rgba(var(--accent-rgb), .9); }
+.tabs button.on { background: var(--accent); color: var(--jan-on-gold); font-weight: 600; box-shadow: 0 0 12px -3px rgba(var(--accent-rgb), .9); }
 .tabs .mode {
   flex: none; height: 28px; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: 11.5px;
-  background: rgba(255,255,255,.08); color: #e2e8f0; border: 1px solid rgba(255,255,255,.14);
+  background: rgba(255,255,255,.08); color: var(--jan-nav-text); border: 1px solid rgba(255,255,255,.14);
 }
-.tabs .mode option { color: #0f172a; }
-.dot-off { margin-left: 8px; font-size: 11px; color: #fca5a5; white-space: nowrap; }
+.tabs .mode option { color: var(--jan-text); }
+.dot-off { margin-left: 8px; font-size: 11px; color: var(--jan-danger-text); white-space: nowrap; }
 
 .panes { flex: 1; display: grid; grid-template-columns: minmax(300px, 360px) 1fr minmax(260px, 300px); min-height: 0; }
 
@@ -107,11 +107,11 @@
 .it-top small { font-size: 10.5px; color: var(--muted); }
 .item p { margin: 3px 0 7px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pills { display: flex; flex-wrap: wrap; gap: 4px; }
-.p { font-size: 10.5px; padding: 1px 7px; border-radius: 4px; background: rgba(148,163,184,.14); color: var(--text-2); }
-.p-on { background: rgba(34,197,94,.14); color: var(--ok-text); }
-.p-mode { background: rgba(167,139,250,.14); color: var(--info-text); }
-.p-flow { background: rgba(124,196,255,.12); color: var(--sky); }
-.p-who { background: rgba(34,197,94,.1); color: var(--ok-text); }
+.p { font-size: 10.5px; padding: 1px 7px; border-radius: 4px; background: var(--jan-surface-alt); color: var(--text-2); }
+.p-on { background: var(--jan-success-bg); color: var(--ok-text); }
+.p-mode { background: var(--jan-info-bg); color: var(--info-text); }
+.p-flow { background: var(--jan-info-bg); color: var(--sky); }
+.p-who { background: var(--jan-success-bg); color: var(--ok-text); }
 .p-none { background: rgba(var(--amber-rgb), .14); color: var(--amber); }
 .empty { padding: 20px; font-size: 12.5px; color: var(--muted); }
 
@@ -128,7 +128,7 @@
 .msg .who { font-size: 10.5px; font-weight: 600; opacity: .75; }
 .msg small { display: block; text-align: right; font-size: 10px; opacity: .6; }
 .msg.user { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
-.msg.bot { align-self: flex-end; background: rgba(124,196,255,.12); border: 1px solid rgba(124,196,255,.25); }
+.msg.bot { align-self: flex-end; background: var(--jan-info-bg); border: 1px solid color-mix(in srgb, var(--jan-info-text) 25%, transparent); }
 .msg.agent { align-self: flex-end; background: rgba(var(--accent-rgb), .14); border: 1px solid rgba(var(--accent-rgb), .35); }
 
 .composer { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--panel); }
@@ -144,9 +144,9 @@ dd { margin: 0; text-align: right; }
 h4 { margin: 14px 14px 8px; font-size: 12px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
 .dec { margin: 0 14px 8px; padding: 8px 10px; border-radius: 6px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .dec small { font-size: 11px; }
-.dec.ok { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); }
+.dec.ok { background: var(--jan-success-bg); border: 1px solid color-mix(in srgb, var(--jan-success-text) 30%, transparent); }
 .dec.ok small { color: var(--ok-text); }
-.dec.no { background: rgba(240,82,82,.08); border: 1px solid rgba(240,82,82,.3); }
+.dec.no { background: var(--jan-danger-bg); border: 1px solid color-mix(in srgb, var(--jan-danger-text) 30%, transparent); }
 .dec.no small { color: var(--bad-text); }
 .muted { padding: 0 14px; font-size: 12.5px; color: var(--muted); font-style: italic; }
 

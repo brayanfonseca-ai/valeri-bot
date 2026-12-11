@@ -136,17 +136,17 @@ const THEMES: { v: ThemeMode; label: string; icon: string; help: string }[] = [
     .tick { margin-left: auto; color: var(--accent-text); }
     .theme small { font-size: 12px; color: var(--muted); }
     .preview { display: flex; height: 84px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
-    .pv-side { width: 22%; background: #0C2545; }
+    .pv-side { width: 22%; background: var(--jan-brand-navy); }
     .pv-main { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
     .pv-bar { height: 8px; border-radius: 2px; }
     .pv-card { height: 18px; border-radius: 3px; }
     .pv-card.short { width: 60%; }
-    .pv-dark .pv-main { background: #101B2A; } .pv-dark .pv-bar { background: #21354D; } .pv-dark .pv-card { background: #172639; border: 1px solid rgba(160,190,235,.2); }
-    .pv-light .pv-main { background: #F3F6FA; } .pv-light .pv-bar { background: #fff; } .pv-light .pv-card { background: #fff; border: 1px solid rgba(15,40,80,.12); }
+    .pv-dark .pv-main { background: #101B2A; } .pv-dark .pv-bar { background: #21354D; } .pv-dark .pv-card { background: #172639; border: 1px solid var(--jan-border); }
+    .pv-light .pv-main { background: #F3F6FA; } .pv-light .pv-bar { background: #fff; } .pv-light .pv-card { background: #fff; border: 1px solid var(--jan-surface-alt); }
     .pv-system .pv-main { background: linear-gradient(110deg, #101B2A 50%, #F3F6FA 50%); }
     .pv-system .pv-bar { background: linear-gradient(110deg, #21354D 50%, #fff 50%); }
-    .pv-system .pv-card { background: linear-gradient(110deg, #172639 50%, #fff 50%); border: 1px solid rgba(120,140,170,.25); }
-    .pv-main i:first-child + i { box-shadow: inset 3px 0 0 #EFB54D; }
+    .pv-system .pv-card { background: linear-gradient(110deg, #172639 50%, #fff 50%); border: 1px solid var(--jan-border); }
+    .pv-main i:first-child + i { box-shadow: inset 3px 0 0 var(--jan-brand-gold); }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
     .row:first-of-type { border-top: 0; }
     .row > div { display: flex; flex-direction: column; gap: 2px; }

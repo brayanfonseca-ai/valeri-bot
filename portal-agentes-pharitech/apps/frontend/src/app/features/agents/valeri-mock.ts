@@ -79,8 +79,8 @@ export class ValeriMock {
     const bot = Math.round(58 + r() * 10), va = Math.round(20 + r() * 8);
     const parts = [
       { label: 'Bot (flujo guiado)', pct: bot, color: '#EFB54D' },
-      { label: 'Asistente IA', pct: va, color: '#7cc4ff' },
-      { label: 'Persona de RR. HH.', pct: 100 - bot - va, color: '#a78bfa' },
+      { label: 'Asistente IA', pct: va, color: '#91C4FF' },
+      { label: 'Persona de RR. HH.', pct: 100 - bot - va, color: '#B8C9DB' },
     ];
     const C = 2 * Math.PI * 42;
     let acc = 0;
@@ -95,10 +95,10 @@ export class ValeriMock {
     const r = this.r();
     const raw = [
       { label: 'Comprobante de pago', v: 40 + r() * 8, color: '#EFB54D' },
-      { label: 'Vacaciones', v: 18 + r() * 6, color: '#7cc4ff' },
+      { label: 'Vacaciones', v: 18 + r() * 6, color: '#91C4FF' },
       { label: 'Certificado laboral', v: 14 + r() * 4, color: 'var(--ok-text)' },
-      { label: 'Novedades viales', v: 8 + r() * 5, color: '#a78bfa' },
-      { label: 'Otros', v: 5 + r() * 3, color: '#64748b' },
+      { label: 'Novedades viales', v: 8 + r() * 5, color: '#B8C9DB' },
+      { label: 'Otros', v: 5 + r() * 3, color: '#788AA1' },
     ];
     const t = raw.reduce((a, b) => a + b.v, 0);
     return raw.map((x) => ({ ...x, pct: Math.round((x.v / t) * 100) }));

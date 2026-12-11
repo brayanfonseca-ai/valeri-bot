@@ -102,8 +102,8 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
     .crumbs b { color: var(--text); }
     .hd { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
     .hd > div { flex: 1; }
-    .ini { width: 52px; height: 52px; border-radius: 8px; display: grid; place-items: center; font-size: 24px; font-weight: 700; background: linear-gradient(135deg, #0C2545, #2f6d5a); color: #fff; }
-    h1 { margin: 0; font-size: 22px; display: flex; align-items: center; gap: 8px; }
+    .ini { width: 52px; height: 52px; border-radius: 8px; display: grid; place-items: center; font-size: 24px; font-weight: 700; background: var(--jan-brand-navy); color: var(--jan-brand-gold); }
+    h1 { margin: 0; font: 700 var(--jan-type-page)/1.14 var(--jan-font); letter-spacing: -.035em; display: flex; align-items: center; gap: 8px; }
     .hd p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
     .mini { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; border-radius: 8px; white-space: nowrap; }
     .tabs { display: flex; gap: 22px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
@@ -137,7 +137,7 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
     .th { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
     .st { font-size: 12px; color: var(--muted); }
     .st.on { color: var(--ok); }
-    .tag.dim { color: var(--muted); background: rgba(148,163,184,.08); border-color: rgba(148,163,184,.2); }
+    .tag.dim { color: var(--muted); background: var(--jan-surface-alt); border-color: var(--jan-border); }
     .small { font-size: 12px; }
     .acts { display: flex; justify-content: flex-end; }
     .acts .btn-ghost { height: 28px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; }

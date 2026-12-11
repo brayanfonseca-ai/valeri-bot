@@ -42,10 +42,10 @@ export interface AccessDecision { allowed: boolean; code: string; reason: string
 export interface AuditEntry extends Ids { when: string; actor: string; actorRef: string; action: string; target: string; entityRef: string; result: 'OK' | 'DENEGADO'; }
 
 export const MODULES: { id: string; name: string; help: string; color: string }[] = [
-  { id: 'users', name: 'Usuarios y roles', help: 'Quién entra al portal y con qué paquete de permisos.', color: '#a78bfa' },
-  { id: 'gov', name: 'Gobierno de accesos', help: 'Asignaciones, políticas y habilidades por empresa.', color: '#22d3ee' },
-  { id: 'agents', name: 'Agentes', help: 'Inventario, capacidades y estado de agentes y bots.', color: '#34d399' },
-  { id: 'audit', name: 'Auditoría', help: 'Consulta y exportación de la bitácora.', color: '#fbbf24' },
+  { id: 'users', name: 'Usuarios y roles', help: 'Quién entra al portal y con qué paquete de permisos.', color: '#2367BB' },
+  { id: 'gov', name: 'Gobierno de accesos', help: 'Asignaciones, políticas y habilidades por empresa.', color: '#EFB54D' },
+  { id: 'agents', name: 'Agentes', help: 'Inventario, capacidades y estado de agentes y bots.', color: '#788AA1' },
+  { id: 'audit', name: 'Auditoría', help: 'Consulta y exportación de la bitácora.', color: '#B8C9DB' },
 ];
 
 const SEED_PERMISSIONS: NoIds<Permission>[] = [
