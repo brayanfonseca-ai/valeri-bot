@@ -1,55 +1,33 @@
-/* Acceso JAN: panel de marca en azul JAN fijo + formulario sobre el fondo del tema activo.
-   Colores solo con tokens --jan-* (jan-theme.css). */
+/* Acceso JAN: composición centrada sobre azul JAN (logo vertical, guía del kit).
+   El fondo es de marca en ambos temas; la tarjeta sigue el tema activo. Colores solo con tokens --jan-*. */
 :host { display: block; }
 
 .scene {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(420px, 1fr);
-  background: var(--jan-background);
-  color: var(--jan-text);
-}
-
-/* ================= Panel de marca ================= */
-.brand {
-  position: relative; overflow: hidden;
-  display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
-  padding: 40px 56px 32px;
-  background: var(--jan-brand-navy);
+  position: relative; overflow: hidden; min-height: 100vh;
+  display: grid; place-items: center; padding: 40px 20px;
+  background:
+    radial-gradient(ellipse 60% 55% at 50% 42%, rgba(35, 66, 102, .9), transparent 70%),
+    var(--jan-brand-navy);
   color: var(--jan-nav-text);
 }
-.brand > :not(.net) { position: relative; z-index: 1; }
-.logo { display: block; width: 220px; height: auto; }
 
-.pitch { max-width: 520px; }
-.pitch h2 { margin: 0 0 16px; font: 700 var(--jan-type-page)/1.14 var(--jan-font); letter-spacing: -.035em; color: var(--jan-nav-text); }
-.pitch p { margin: 0 0 28px; font-size: 16px; line-height: 1.6; color: var(--jan-nav-muted); }
-
-.readout { display: flex; flex-wrap: wrap; gap: 0; margin: 0; }
-.readout div { padding: 2px 24px; border-left: 1px solid rgba(184, 201, 219, .25); }
-.readout div:first-child { padding-left: 0; border-left: 0; }
-.readout dt { font-size: var(--jan-type-caption); color: var(--jan-nav-muted); }
-.readout dd { margin: 4px 0 0; font-size: var(--jan-type-section); font-weight: 700; color: var(--jan-brand-gold); }
-
-.firma { margin: 0; font-size: var(--jan-type-caption); color: var(--jan-nav-muted); }
-
-/* Red decorativa (muy sutil sobre el azul) */
-.net { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .55; }
+/* Red decorativa */
+.net { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .6; }
 .edge { stroke: rgba(184, 201, 219, .16); stroke-width: 1; }
 .pulse { stroke: var(--jan-brand-gold); stroke-width: 1.4; stroke-linecap: round; stroke-dashoffset: 400; animation: flow 6s linear infinite; }
 @keyframes flow { to { stroke-dashoffset: -400; } }
-.node { fill: rgba(184, 201, 219, .45); }
+.node { fill: rgba(184, 201, 219, .4); }
 .node.hub { fill: var(--jan-brand-gold); }
 
-/* ================= Formulario ================= */
-.access {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px;
-  padding: 40px 32px 24px;
-}
-.form-card { width: min(100%, 400px); padding: var(--jan-space-6) var(--jan-space-5); }
+/* Columna central */
+.center { position: relative; z-index: 1; width: min(100%, 400px); display: flex; flex-direction: column; align-items: center; animation: rise .45s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.logo { display: block; width: 200px; height: auto; }
+.claim { margin: 10px 0 24px; font-size: var(--jan-type-body); color: var(--jan-nav-muted); text-align: center; }
 
+.form-card { width: 100%; padding: var(--jan-space-6) var(--jan-space-5) var(--jan-space-5); box-shadow: 0 24px 60px rgba(4, 12, 24, .45); }
 h1 { margin: 0; font: 700 var(--jan-type-section)/1.3 var(--jan-font); color: var(--jan-text); }
-.sub { margin: 6px 0 24px; font-size: var(--jan-type-body); color: var(--jan-muted); }
+.sub { margin: 6px 0 22px; font-size: var(--jan-type-body); color: var(--jan-muted); }
 
 .lbl { display: block; margin: 0 0 6px; font-size: var(--jan-type-body); font-weight: 700; color: var(--jan-text); }
 .field { position: relative; display: flex; align-items: center; margin-bottom: 16px; color: var(--jan-muted); }
@@ -73,26 +51,14 @@ h1 { margin: 0; font: 700 var(--jan-type-section)/1.3 var(--jan-font); color: va
 .spin { width: 15px; height: 15px; border-radius: 50%; border: 2px solid rgba(25, 38, 58, .3); border-top-color: var(--jan-on-gold); animation: rot .7s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }
 
-.foot { font-size: var(--jan-type-caption); color: var(--jan-muted); text-align: center; }
+.foot { margin-top: 22px; font-size: var(--jan-type-caption); color: var(--jan-nav-muted); text-align: center; }
+.scene :focus-visible { outline-color: var(--jan-focus); }
 
-/* ================= Escala: portátil, tableta y 390 px ================= */
-@media (max-width: 1100px) {
-  .brand { padding: 32px 36px 28px; }
-}
-@media (max-width: 900px) {
-  .scene { grid-template-columns: 1fr; }
-  .brand { gap: 20px; padding: 24px 24px 20px; }
-  .pitch h2 { font-size: 24px; }
-  .pitch p { margin-bottom: 18px; font-size: var(--jan-type-body); }
-  .firma { display: none; }
-  .access { justify-content: flex-start; padding: 28px 16px 20px; }
-}
 @media (max-width: 480px) {
-  .logo { width: 200px; }
-  .pitch h2 br { display: none; }
-  .readout div { padding: 2px 14px; }
+  .scene { padding: 28px 14px; }
+  .logo { width: 170px; }
   .form-card { padding: var(--jan-space-5) var(--jan-space-4); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pulse { animation: none !important; }
+  .pulse, .center { animation: none !important; }
 }

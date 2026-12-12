@@ -1,48 +1,35 @@
-<main class="scene">
-  <!-- ======= Panel de marca (azul JAN fijo) ======= -->
-  <section class="brand jan-brand-on-navy" aria-labelledby="t-marca">
-    <svg class="net" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <defs>
-        <radialGradient id="fade" cx="45%" cy="55%" r="65%">
-          <stop offset="0" stop-color="#fff" stop-opacity="1" />
-          <stop offset="1" stop-color="#fff" stop-opacity="0" />
-        </radialGradient>
-        <mask id="m"><rect width="1000" height="640" fill="url(#fade)" /></mask>
-      </defs>
-      <g mask="url(#m)">
-        @for (e of graph.edges; track $index) {
-          <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="edge" />
-          @if (e.hot) {
-            <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="pulse"
-              [attr.stroke-dasharray]="'14 ' + e.len" [style.animation-delay.s]="e.d" />
-          }
+<main class="scene jan-brand-on-navy">
+  <!-- Red decorativa en todo el fondo (azul JAN fijo, en ambos temas) -->
+  <svg class="net" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="fade" cx="50%" cy="50%" r="70%">
+        <stop offset="0" stop-color="#fff" stop-opacity=".15" />
+        <stop offset=".55" stop-color="#fff" stop-opacity="1" />
+        <stop offset="1" stop-color="#fff" stop-opacity=".2" />
+      </radialGradient>
+      <mask id="m"><rect width="1000" height="640" fill="url(#fade)" /></mask>
+    </defs>
+    <g mask="url(#m)">
+      @for (e of graph.edges; track $index) {
+        <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="edge" />
+        @if (e.hot) {
+          <line [attr.x1]="e.x1" [attr.y1]="e.y1" [attr.x2]="e.x2" [attr.y2]="e.y2" class="pulse"
+            [attr.stroke-dasharray]="'14 ' + e.len" [style.animation-delay.s]="e.d" />
         }
-        @for (n of graph.nodes; track $index) {
-          <circle [attr.cx]="n.x" [attr.cy]="n.y" [attr.r]="n.r" class="node" [class.hub]="n.hub" />
-        }
-      </g>
-    </svg>
+      }
+      @for (n of graph.nodes; track $index) {
+        <circle [attr.cx]="n.x" [attr.cy]="n.y" [attr.r]="n.r" class="node" [class.hub]="n.hub" />
+      }
+    </g>
+  </svg>
 
-    <img class="logo" src="jan/marca/jan_horizontal_oscuro.svg" alt="JAN · Central de agentes" width="220" height="73" />
+  <div class="center">
+    <img class="logo" src="jan/marca/jan_vertical_oscuro.svg" alt="JAN · Central de agentes" width="200" height="157" />
+    <p class="claim">El punto de encuentro de tus agentes.</p>
 
-    <div class="pitch">
-      <h2 id="t-marca">El punto de encuentro <br />de tus agentes.</h2>
-      <p>Opera conversaciones, configura habilidades y administra el acceso a los agentes por empresa desde un mismo portal.</p>
-      <dl class="readout">
-        <div><dt>Agentes</dt><dd>{{ agentCount() }}</dd></div>
-        <div><dt>Habilidades activas</dt><dd>{{ skillCount() }}</dd></div>
-        <div><dt>Empresas</dt><dd>{{ companyCount() }}</dd></div>
-      </dl>
-    </div>
-
-    <p class="firma">Una plataforma de Pharitech</p>
-  </section>
-
-  <!-- ======= Acceso ======= -->
-  <section class="access">
-    <div class="form-card jan-card" aria-labelledby="t-login">
+    <section class="form-card jan-card" aria-labelledby="t-login">
       <h1 id="t-login">Iniciar sesión</h1>
-      <p class="sub">Entra a JAN con tu cuenta corporativa de Pharitech.</p>
+      <p class="sub">Entra con tu cuenta corporativa de Pharitech.</p>
 
       <form (ngSubmit)="submit()" autocomplete="off" novalidate>
         <label class="lbl" for="email">Correo corporativo</label>
@@ -68,8 +55,8 @@
           @if (loading()) { <span class="spin" aria-hidden="true"></span> Verificando credenciales… } @else { Entrar <ph-icon name="arrow" [size]="16" /> }
         </button>
       </form>
-    </div>
+    </section>
 
     <footer class="foot">© {{ year }} JAN · Central de agentes · Una plataforma de Pharitech</footer>
-  </section>
+  </div>
 </main>
