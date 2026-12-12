@@ -1,5 +1,5 @@
 <div class="app" [class.collapsed]="collapsed()" [class.auto]="!fijo()">
-  <nav class="side" aria-label="Principal" (pointerenter)="menuEnter($event)" (pointerleave)="menuLeave()" (focusin)="menuEnter()" (focusout)="menuFocusOut($event)">
+  <nav #side class="side" aria-label="Principal" (pointerenter)="menuEnter($event)" (pointerleave)="menuLeave()" (focusin)="menuEnter()" (focusout)="menuFocusOut($event)">
     <a class="brand" routerLink="/inicio" title="JAN · Central de agentes">
       <img class="faro" src="jan/marca/jan_isotipo_oscuro.svg" alt="JAN · Inicio" width="28" height="23" />
       <img class="word" src="jan/marca/jan_horizontal_oscuro.svg" alt="JAN · Central de agentes" width="160" height="53" />

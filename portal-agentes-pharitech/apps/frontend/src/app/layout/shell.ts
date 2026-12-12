@@ -1,4 +1,4 @@
-import { Component, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, inject, signal, viewChild } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter } from 'rxjs';
@@ -70,6 +70,7 @@ export class Shell {
   protected readonly fijo = signal(localStorage.getItem(MENU_FIJO) === '1');
   protected readonly collapsed = signal(false);
   private contraerTimer?: ReturnType<typeof setTimeout>;
+  private readonly sideRef = viewChild<ElementRef<HTMLElement>>('side');
   private hovering = false;
   protected readonly companyName = companyName;
   protected readonly footer = NAV_FOOTER;
@@ -135,9 +136,20 @@ export class Shell {
     clearTimeout(this.contraerTimer);
     this.collapsed.set(false);
   }
+  /** El cursor sale del menú: se contrae al instante. */
   protected menuLeave() {
     this.hovering = false;
-    this.programarContraer();
+    this.contraerYa();
+  }
+  /** Clic (o toque) en cualquier parte fuera del menú: se contrae al instante. */
+  @HostListener('document:pointerdown', ['$event'])
+  protected clickFuera(ev: PointerEvent) {
+    const side = this.sideRef()?.nativeElement;
+    if (side && !side.contains(ev.target as Node)) { this.hovering = false; this.contraerYa(); }
+  }
+  private contraerYa() {
+    clearTimeout(this.contraerTimer);
+    if (!this.fijo()) this.collapsed.set(true);
   }
   /** Con el teclado: se abre al entrar con Tab y se contrae al salir del menú. */
   protected menuFocusOut(ev: FocusEvent) {
