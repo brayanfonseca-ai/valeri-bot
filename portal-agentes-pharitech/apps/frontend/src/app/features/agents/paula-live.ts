@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { uuid } from '../../core/ids';
 import { TopSearchService } from '../../core/top-search.service';
 import { GovernanceStore } from '../config/governance.store';
 import { Icon } from '../../shared/icon';
@@ -109,6 +110,11 @@ export class PaulaLive {
   protected readonly canAssign = computed(() => this.isSuper() || this.auth.can('conversations.assign'));
   protected readonly canTemplates = computed(() => this.auth.can('templates.manage'));
   protected readonly meId = computed(() => this.auth.user()?.id ?? '');
+  /** En la base de Paula el asesor JAN se guarda como usuario espejo "jan-<uuid>". */
+  private isMine(c: PaulaConversation) {
+    const me = this.meId();
+    return !!me && (c.assignedTo === me || c.assignedTo === `jan-${me}`);
+  }
 
   // Estado general
   protected readonly tab = signal<TabKey>('mine');
@@ -136,8 +142,13 @@ export class PaulaLive {
   protected readonly selected = computed(() => {
     const id = this.selectedId();
     if (!id) return null;
-    return this.convs().find((c) => c.id === id) ?? this.unassigned().find((c) => c.id === id)
-      ?? (this.selectedSnapshot()?.id === id ? this.selectedSnapshot() : null);
+    // Se usa la copia más reciente (mayor versión): al tomarla, la conversación sale de "Sin asignar"
+    // y no debe quedarse la copia vieja (modo Paula, sin asesor) bloqueando el composer.
+    const snap = this.selectedSnapshot();
+    const found = [this.convs().find((c) => c.id === id), this.unassigned().find((c) => c.id === id), snap?.id === id ? snap : undefined]
+      .filter((c): c is PaulaConversation => !!c);
+    if (!found.length) return null;
+    return found.reduce((a, b) => (Number(b.version ?? 0) > Number(a.version ?? 0) ? b : a));
   });
   protected readonly needsCount = this.alerts.needsCount;
   /** La búsqueda y los filtros de estado/modo los aplica el servidor (así también cubren las páginas no cargadas). */
@@ -181,7 +192,7 @@ export class PaulaLive {
   protected readonly composerVisible = computed(() => {
     const c = this.selected();
     return !!c && c.status !== 'Cerrada' && this.configured() && this.canOperate()
-      && c.mode === 'MANUAL' && (c.assignedTo === this.meId() || this.canAssign());
+      && c.mode === 'MANUAL' && (this.isMine(c) || this.canAssign());
   });
 
   // Acciones
@@ -206,7 +217,7 @@ export class PaulaLive {
     const c = this.selected();
     if (!c || !this.canOperate() || !this.configured()) return false;
     if (c.status === 'Cerrada' && !c.reactivable) return false;
-    return !c.assignedTo || (this.canAssign() && c.assignedTo !== this.meId());
+    return !c.assignedTo || (this.canAssign() && !this.isMine(c));
   });
   protected readonly takeIsPrimary = computed(() => {
     const c = this.selected();
@@ -215,12 +226,12 @@ export class PaulaLive {
   protected readonly canReturn = computed(() => {
     const c = this.selected();
     return !!c && this.canOperate() && this.configured() && c.status !== 'Cerrada' && c.mode === 'MANUAL'
-      && (c.assignedTo === this.meId() || this.canAssign());
+      && (this.isMine(c) || this.canAssign());
   });
   protected readonly canClose = computed(() => {
     const c = this.selected();
     return !!c && this.canOperate() && this.configured() && c.status !== 'Cerrada'
-      && (c.assignedTo === this.meId() || this.canAssign());
+      && (this.isMine(c) || this.canAssign());
   });
   protected readonly canAssignSel = computed(() => {
     const c = this.selected();
@@ -621,7 +632,7 @@ export class PaulaLive {
     if (!this.noteMode()) text = (await corregirTextoSpell(corregirTexto(text))).trim();
     this.sugerencias.set(null);
     const entry: PendingMsg = {
-      key: `${c.id}:${crypto.randomUUID()}`, clientMessageId: crypto.randomUUID(), text,
+      key: `${c.id}:${uuid()}`, clientMessageId: uuid(), text,
       note: this.noteMode(), state: 'sending', at: new Date().toISOString(),
     };
     this.pending.update((l) => [...l, entry]);
@@ -655,7 +666,9 @@ export class PaulaLive {
   private async act(label: string, fn: () => Promise<unknown>) {
     this.busy.set(true); this.actionError.set('');
     try {
-      await fn();
+      const r = (await fn()) as { data?: PaulaConversation } | undefined;
+      // La API devuelve la conversación actualizada: se usa de inmediato (sin esperar al sondeo).
+      if (r?.data?.id && r.data.id === this.selectedId()) this.selectedSnapshot.set(r.data);
       this.toast(label, 'ok');
       await this.tick();
     } catch (e) {

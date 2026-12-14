@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { AuthService } from '../../core/auth.service';
+import { uuid } from '../../core/ids';
 
 /**
  * Respuestas rápidas PRIVADAS del asesor: viven en localStorage del navegador, separadas por
@@ -39,7 +40,7 @@ export class PaulaQuickReplies {
   add(title: string, text: string) {
     const t = title.trim(); const x = text.trim();
     if (!t || !x) return false;
-    this.persist([...this._items(), { id: crypto.randomUUID(), title: t, text: x }]);
+    this.persist([...this._items(), { id: uuid(), title: t, text: x }]);
     return true;
   }
 
