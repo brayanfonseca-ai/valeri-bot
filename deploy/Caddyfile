@@ -20,6 +20,25 @@
 		reverse_proxy valeri:3010
 	}
 
+	# ── Webhook de WhatsApp de Paula (Meta): PÚBLICO, y SOLO esta ruta ──
+	# Meta llama a https://DOMINIO/paula/webhook (GET de verificación y POST de eventos, con query string).
+	# Coincidencia exacta (con o sin "/" final): /paula/v1/*, /paula/health y cualquier otra ruta NO pasan.
+	# El bot de Paula atiende /webhook; "rewrite" cambia solo la ruta y conserva ?hub.mode=...&hub.challenge=...
+	@paula_webhook path /paula/webhook /paula/webhook/
+	handle @paula_webhook {
+		rewrite * /webhook
+		reverse_proxy paula:3020
+	}
+	# Salud de Paula: solo desde las IPs permitidas (el matcher ya incluye la restricción; no depende del orden).
+	@paula_health {
+		path /paula/health
+		remote_ip {$PORTAL_IPS}
+	}
+	handle @paula_health {
+		rewrite * /health
+		reverse_proxy paula:3020
+	}
+
 	# ── Portal y su API: SOLO desde las IPs permitidas (la API aún no exige sesión) ──
 	@fuera not remote_ip {$PORTAL_IPS}
 	handle @fuera {

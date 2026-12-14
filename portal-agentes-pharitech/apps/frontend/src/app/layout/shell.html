@@ -91,6 +91,7 @@
                         <em><span class="idref" [title]="n.id">{{ n.ref }}</span> · {{ catLabel[n.category].name }} · {{ ago(n.at) }}</em>
                       </span>
                     </button>
+                    <button type="button" class="link" (click)="notif.dismiss(n.id)" [attr.aria-label]="'Descartar: ' + n.title" title="Descartar">✕</button>
                   </li>
                 } @empty {
                   <li class="empty">No hay notificaciones {{ notifTab() === 'unread' ? 'sin leer' : '' }}.</li>
@@ -100,6 +101,7 @@
 
             <footer>
               <button type="button" class="link" (click)="notif.markAllRead()" [disabled]="!notif.unread()">Marcar todo como leído</button>
+              @if (canClearBell() && notif.items().length) { <button type="button" class="link" (click)="notif.clear()">Limpiar</button> }
               <a class="link" routerLink="/preferencias" (click)="panel.set('none')">Configurar</a>
             </footer>
           </section>

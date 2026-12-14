@@ -1,7 +1,7 @@
 import { Injectable, computed, effect, signal } from '@angular/core';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
-export type NotifCategory = 'security' | 'policies' | 'catalog' | 'sessions';
+export type NotifCategory = 'security' | 'policies' | 'catalog' | 'sessions' | 'conversations';
 
 export interface Preferences {
   theme: ThemeMode;
@@ -18,7 +18,7 @@ export interface Preferences {
 
 export const DEFAULT_PREFS: Preferences = {
   theme: 'dark',
-  notifications: { enabled: true, toasts: true, categories: { security: true, policies: true, catalog: true, sessions: false } },
+  notifications: { enabled: true, toasts: true, categories: { security: true, policies: true, catalog: true, sessions: false, conversations: true } },
   ui: { sidebarCollapsed: false, reduceMotion: false },
 };
 
@@ -27,6 +27,7 @@ export const CATEGORY_LABEL: Record<NotifCategory, { name: string; help: string 
   policies: { name: 'Políticas de acceso', help: 'Creación, suspensión y vencimiento de políticas.' },
   catalog: { name: 'Catálogo', help: 'Empresas, agentes, habilidades, roles y permisos.' },
   sessions: { name: 'Inicios de sesión', help: 'Cada ingreso exitoso al portal.' },
+  conversations: { name: 'Conversaciones', help: 'Personas que piden un asesor y usuarios atendidos por el agente de IA.' },
 };
 
 const KEY = 'ph-preferences';
@@ -114,6 +115,7 @@ export class PreferencesService {
             policies: bool(raw.notifications?.categories?.policies, d.notifications.categories.policies),
             catalog: bool(raw.notifications?.categories?.catalog, d.notifications.categories.catalog),
             sessions: bool(raw.notifications?.categories?.sessions, d.notifications.categories.sessions),
+            conversations: bool(raw.notifications?.categories?.conversations, d.notifications.categories.conversations),
           },
         },
         ui: {

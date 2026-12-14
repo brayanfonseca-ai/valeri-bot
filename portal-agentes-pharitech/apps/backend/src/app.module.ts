@@ -32,6 +32,9 @@ import { TemplatesService } from './modules/templates/templates.service';
 import { MetaWhatsappClient } from './modules/templates/meta-whatsapp.client';
 import { AgentCoversController } from './modules/agents/agent-covers.controller';
 import { DashboardController } from './modules/dashboard/dashboard.controller';
+import { PaulaController } from './modules/paula/paula.controller';
+import { PaulaService } from './modules/paula/paula.service';
+import { PaulaSource } from './modules/paula/paula-source';
 
 @Module({
   controllers: [
@@ -54,6 +57,7 @@ import { DashboardController } from './modules/dashboard/dashboard.controller';
     TemplatesController,
     AgentCoversController,
     DashboardController,
+    PaulaController,
   ],
   providers: [
     PrismaService,
@@ -68,6 +72,8 @@ import { DashboardController } from './modules/dashboard/dashboard.controller';
     AccessPoliciesService,
     AuthorizationEngine,
     ValeriSource,
+    PaulaSource,
+    PaulaService,
     ArchiveService,
     TemplatesService,
     MetaWhatsappClient,

@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma.service';
 import { ValeriSource } from '../valeri/valeri-source';
+import { PaulaSource } from '../paula/paula-source';
 
 /**
  * Tablero de Inicio: uso de cada agente (SOLO LECTURA, cifras agregadas, últimos 30 días).
@@ -11,6 +12,7 @@ export class DashboardController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly valeri: ValeriSource,
+    private readonly paula: PaulaSource,
   ) {}
 
   @Get('usage')
@@ -21,6 +23,9 @@ export class DashboardController {
       const base = { agentId: a.id, ref: a.ref, code: a.code, name: a.name };
       if (a.code === 'valeri' && this.valeri.configured()) {
         try { data.push({ ...base, status: 'OK' as const, usage: await this.valeri.usage(30) }); }
+        catch (err) { data.push({ ...base, status: 'ERROR' as const, error: (err as Error).message }); }
+      } else if (a.code === 'paula' && this.paula.configured()) {
+        try { data.push({ ...base, status: 'OK' as const, usage: await this.paula.usage(30) }); }
         catch (err) { data.push({ ...base, status: 'ERROR' as const, error: (err as Error).message }); }
       } else {
         data.push({ ...base, status: 'SIN_FUENTE' as const });

@@ -29,7 +29,7 @@ export const routes: Routes = [
         children: [
           { path: '', title: 'Catálogo de agentes', loadComponent: () => import('./features/agents/agents-list').then((m) => m.AgentsList) },
           { path: 'valeri', title: 'Valeri', canActivate: [agentGuard], data: { agent: 'valeri' }, loadComponent: () => import('./features/agents/valeri-live').then((m) => m.ValeriLive) },
-          { path: 'paula', title: 'Paula', canActivate: [agentGuard], data: { agent: 'paula' }, loadComponent: () => import('./features/agents/paula-mock').then((m) => m.PaulaMock) },
+          { path: 'paula', title: 'Paula', canActivate: [agentGuard], data: { agent: 'paula' }, loadComponent: () => import('./features/agents/paula-live').then((m) => m.PaulaLive) },
           // Ficha del catálogo (Resumen · Habilidades · Disponibilidad por empresa) de cualquier agente
           { path: ':code/ficha', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
           { path: ':code', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },

@@ -39,6 +39,7 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://pharitech:${POSTGRES_PASSWORD}@db:5432/gobierno_agentes?schema=public
       VALERI_DATABASE_URL: postgresql://pharitech:${POSTGRES_PASSWORD}@db:5432/valeri_bot?schema=public
+      PAULA_DATABASE_URL: postgresql://pharitech:${POSTGRES_PASSWORD}@db:5432/paula_bot?schema=public
       UPLOADS_DIR: /data/uploads
     volumes:
       - uploads:/data/uploads
@@ -64,6 +65,36 @@ services:
     mem_limit: 512m
     logging: *logs
 
+  # Paula (BuilderBot + Meta Cloud API). Código en /opt/pharitech/paula-bot (lo sube desplegar-paula.ps1).
+  # Secretos: deploy/.env.paula (chmod 600, fuera de git). El webhook sale por Caddy en /paula/webhook (único público).
+  paula:
+    build:
+      context: ../paula-bot
+    image: pharitech-paula:latest
+    container_name: pharitech-paula
+    restart: unless-stopped
+    env_file: .env.paula
+    environment:
+      PORT: 3020
+      NODE_ENV: production
+      DATABASE_URL: postgresql://pharitech:${POSTGRES_PASSWORD}@db:5432/paula_bot?schema=public
+      # Gobierno de habilidades/opciones desde el portal (red interna de Docker)
+      PORTAL_API_URL: http://backend:3000/api/v1
+      PORTAL_AGENTE_CODE: paula
+    volumes:
+      # El Dockerfile de Paula usa WORKDIR /app y escribe en /app/logs
+      - paula_logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3020/health || exit 1"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 384m
+    logging: *logs
+
   web:
     build:
       context: ../portal-agentes-pharitech
@@ -83,11 +114,13 @@ services:
     depends_on:
       - backend
       - valeri
+      - paula
     mem_limit: 256m
     logging: *logs
 
 volumes:
   pgdata:
   uploads:
+  paula_logs:
   caddy_data:
   caddy_config:

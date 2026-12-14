@@ -1,8 +1,9 @@
-import { Body, Controller, HttpCode, NotFoundException, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, HttpCode, NotFoundException, Post } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { PrismaService } from '../../infrastructure/prisma.service';
 import { ValeriSource } from '../valeri/valeri-source';
+import { PaulaSource } from '../paula/paula-source';
 
 /**
  * Conversaciones TRANSVERSALES (todos los agentes). SOLO LECTURA.
@@ -25,9 +26,12 @@ export class ConsultarMensajesDto {
   @IsString() @IsNotEmpty() @MaxLength(80)
   agentId!: string;
 
-  @IsUUID()
+  /** UUID en Valeri; en Paula es texto (SES#...). Se valida por agente en messages(). */
+  @IsString() @IsNotEmpty() @MaxLength(120)
   conversationId!: string;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type AgentRow = { id: string; ref: string; code: string; name: string };
 type Fuente = {
@@ -40,12 +44,16 @@ export class ConversationsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly valeri: ValeriSource,
+    private readonly paula: PaulaSource,
   ) {}
 
   /** Fuente de datos por codigo de agente. Agregar aqui cada agente nuevo que tenga conversaciones. */
   private fuente(code: string): Fuente | null {
     if (code === 'valeri' && this.valeri.configured()) {
       return { conversations: (n) => this.valeri.conversations(n), messages: (id) => this.valeri.messages(id) };
+    }
+    if (code === 'paula' && this.paula.configured()) {
+      return { conversations: (n) => this.paula.conversations('all', n), messages: async (id) => (await this.paula.messages(id)).items };
     }
     return null;
   }
@@ -95,6 +103,7 @@ export class ConversationsController {
   @HttpCode(200)
   async messages(@Body() dto: ConsultarMensajesDto) {
     const a = await this.agente(dto.agentId);
+    if (a.code !== 'paula' && !UUID_RE.test(dto.conversationId)) throw new BadRequestException(['conversationId must be a UUID']);
     const f = this.fuente(a.code);
     if (!f) throw new NotFoundException(`El agente ${a.name} todavía no tiene una fuente de conversaciones conectada.`);
     return { data: await f.messages(dto.conversationId), agent: { id: a.id, ref: a.ref, code: a.code, name: a.name } };

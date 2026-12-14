@@ -4,6 +4,7 @@ import { AGENTS } from './catalog';
 import { Ids, newIds } from './ids';
 import { NotifCategory, PreferencesService } from './preferences.service';
 
+const CONVERSATION_NOTIF_MAX = 10;
 export type NotifLevel = 'info' | 'success' | 'warning' | 'danger';
 
 export interface AppNotification extends Ids {
@@ -71,12 +72,24 @@ export class NotificationService {
 
   add(n: Omit<AppNotification, 'id' | 'ref' | 'at' | 'read'>) {
     const item: AppNotification = { ...newIds('notification'), ...n, at: new Date(), read: false };
-    this.items.update((list) => [item, ...list].slice(0, 100));
+    this.items.update((list) => {
+      const next = [item, ...list];
+      if (item.category !== 'conversations') return next.slice(0, 100);
+      // Conversaciones (como la campana de Paula): como máximo 10; entra la nueva y sale la más antigua.
+      let seen = 0;
+      return next.filter((n) => n.category !== 'conversations' || ++seen <= CONVERSATION_NOTIF_MAX).slice(0, 100);
+    });
     const p = this.prefs.prefs().notifications;
-    if (p.enabled && p.toasts && p.categories[item.category]) {
+    // Los avisos de conversaciones salen con toast y sonido en la consola de Paula, no aquí.
+    if (item.category !== 'conversations' && p.enabled && p.toasts && p.categories[item.category]) {
       this.toasts.update((t) => [...t, item].slice(-3));
       setTimeout(() => this.dismissToast(item.id), 5000);
     }
+  }
+
+  /** Descarta una notificación de la lista. */
+  dismiss(id: string) {
+    this.items.update((list) => list.filter((n) => n.id !== id));
   }
 
   markRead(id: string) {
