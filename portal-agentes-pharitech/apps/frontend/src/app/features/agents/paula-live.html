@@ -172,9 +172,6 @@
                     {{ m.at | date: 'HH:mm:ss' }}
                     @if (m.deliveryStatus === 'failed') { · <span class="fail">no entregado</span> }
                     @else if (m.deliveryStatus === 'PENDING' && !m.deleted && m.from === 'advisor') { · enviando… }
-                    @if (canDelete(m)) {
-                      · <button type="button" class="link" [disabled]="busy()" (click)="askDeleteMessage(m)" [attr.aria-label]="'Eliminar mensaje de las ' + (m.at | date: 'HH:mm')">Eliminar</button>
-                    }
                   </small>
                 </div>
               } @empty {

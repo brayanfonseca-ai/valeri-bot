@@ -729,40 +729,6 @@ export class PaulaLive {
     this.confirmDlg()?.nativeElement.showModal();
   }
 
-  /** Eliminación lógica de un mensaje del asesor (autor, o supervisor/admin), con motivo opcional. */
-  protected canDelete(m: PaulaMessage) {
-    if (m.deleted || !this.canOperate() || !this.configured()) return false;
-    if (m.from !== 'advisor' && m.from !== 'note') return false;
-    return this.canAssign() || (!!m.authorId && m.authorId === 'jan-' + this.meId());
-  }
-
-  protected askDeleteMessage(m: PaulaMessage) {
-    const c = this.selected();
-    if (!c) return;
-    this.confirmReason.set('');
-    this.openConfirm({
-      title: 'Eliminar mensaje',
-      body: 'Se eliminará este mensaje del portal (el contenido se conserva para auditoría). Si ya se envió por WhatsApp, la persona puede seguir viéndolo en su teléfono.',
-      confirm: 'Eliminar mensaje', danger: true, withReason: true,
-      run: async (reason) => {
-        this.busy.set(true);
-        try {
-          const qs = reason?.trim() ? `?reason=${encodeURIComponent(reason.trim())}` : '';
-          await this.api.delete(`/admin/paula/conversations/${encodeURIComponent(c.id)}/messages/${encodeURIComponent(m.id)}${qs}`);
-          this.toast('Mensaje eliminado.', 'ok');
-          await this.loadMessages();
-          this.older.update((o) => o.map((x) => (x.id === m.id ? { ...x, deleted: true, text: 'Mensaje eliminado' } : x)));
-          this.auditFor = '';
-          await this.loadAudit();
-        } catch (e) {
-          this.toast(errText(e, 'No se pudo eliminar el mensaje.'), 'err');
-        } finally {
-          this.busy.set(false);
-        }
-      },
-    });
-  }
-
   protected async confirmYes() {
     const spec = this.confirmSpec();
     const reason = this.confirmReason();
