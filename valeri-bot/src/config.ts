@@ -80,6 +80,19 @@ export const config = {
     qualifier: process.env.VIAL_AGENTE_QUALIFIER === undefined ? 'produccion' : process.env.VIAL_AGENTE_QUALIFIER.trim() || undefined,
   },
   /**
+   * Agente de prueba (opción "Agente de prueba" del menú). Tercer agente de AgentCore, igual que el vial:
+   * no recibe cédula ni datos personales. Solo lo ven los wa_id de PRUEBA_AGENTE_NUMEROS (57XXXXXXXXXX, separados
+   * por coma). Sin PRUEBA_AGENTE_ARN o sin números, la opción no aparece. Misma credencial AWS y región que los otros.
+   */
+  prueba: {
+    arn: process.env.PRUEBA_AGENTE_ARN?.trim() || undefined,
+    qualifier: process.env.PRUEBA_AGENTE_QUALIFIER === undefined ? 'produccion' : process.env.PRUEBA_AGENTE_QUALIFIER.trim() || undefined,
+    numeros: (process.env.PRUEBA_AGENTE_NUMEROS ?? '')
+      .split(',')
+      .map((n) => n.replace(/\D/g, ''))
+      .filter(Boolean),
+  },
+  /**
    * QUEOS: cierre de jornada por WhatsApp (src/queos.ts). Las plantillas las sigue enviando el stack de
    * AWS `valeri-queos-whatsapp`; Valeri atiende las respuestas. Vacío QUEOS_TABLA = apagado (todo va a Valeri).
    * Usa la misma credencial de AWS del agente.

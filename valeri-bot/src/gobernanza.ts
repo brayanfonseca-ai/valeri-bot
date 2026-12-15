@@ -25,6 +25,7 @@ export const HABILIDAD_DE_OPCION = {
   certificado: 'certificado_laboral',
   agente: 'hablar_agente_rrhh',
   novedades_viales: 'novedades_viales',
+  menu_agente_prueba: 'agente_prueba',
   cierre_jornada: 'cierre_jornada',
   agente_humano: 'escalar_asesor',
 } as const

@@ -89,6 +89,10 @@ tags:
       auditoría del portal (`VALERI_*`) y en `audit_events` de Valeri (`source = 'WEB'`). Valeri no tiene directorio
       ni usuarios espejo: `assignedTo` guarda `jan-<uuid del usuario del portal>`. No se eliminan mensajes.
       El envío a WhatsApp lo hace el bot leyendo `outbound_messages`.
+
+      Agente de prueba (`agente_prueba`): conversaciones con el agente AgentCore jefe_ia; solo lo ven los números
+      autorizados (variable PRUEBA_AGENTE_NUMEROS del bot). Se consultan con
+      `GET /admin/valeri/conversations?agentKind=prueba` y sus mensajes con `/admin/valeri/conversations/{id}/messages`.
 paths:
   /auth/login:
     post:
@@ -2047,7 +2051,10 @@ paths:
         (nombre, número o id). Paginación con `limit` + `offset` (`hasMore`, `nextOffset`). Sin `view` responde todas, con
         los campos de siempre más los de la consola (compatible con la versión anterior).
         Si la base de Valeri no está configurada responde `data: []` y `configured: false`.
+        Filtro `agentKind` (`rrhh` | `prueba` | `vial`): deja solo las conversaciones de ese agente IA. Ejemplo:
+        `GET /admin/valeri/conversations?agentKind=prueba` (Agente de prueba, habilidad `agente_prueba`). Requiere token.
       parameters:
+        - { name: agentKind, in: query, required: false, description: 'Tipo de agente IA (`sessions.agent_kind`). Lista cerrada; otro valor responde 400.', schema: { type: string, enum: [rrhh, vial, prueba] } }
         - { name: view, in: query, required: false, schema: { type: string, enum: [all, mine, unassigned, closed, attention], default: all } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
@@ -2401,6 +2408,8 @@ components:
         rawStatus: { type: string, enum: [ACTIVE, CLOSED] }
         mode: { type: string, enum: [AUTOMATIC, AGENT, MANUAL], description: 'AGENT = agent_mode con modo AUTOMATIC.' }
         modeLabel: { type: string, enum: ['Valeri (menú)', 'Agente IA', 'Asesor'] }
+        agentKind: { type: string, enum: [rrhh, vial, prueba], nullable: true, description: Tipo de agente IA de la conversación; null si no usa agente. }
+        agentKindLabel: { type: string, enum: ['Agente IA (RR. HH.)', Novedades viales, Agente de prueba], nullable: true }
         assignedTo: { type: string, nullable: true, description: '`jan-<uuid del usuario del portal>`.' }
         assignedToName: { type: string, nullable: true }
         needsAdvisor: { type: boolean, description: Modo Asesor sin asignar y abierta (la persona pidió asesor). }

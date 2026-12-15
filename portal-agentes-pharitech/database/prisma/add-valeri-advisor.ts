@@ -8,7 +8,18 @@ import { EntityStatus, PrismaClient, RiskLevel } from '@prisma/client';
 
 const prisma = new PrismaClient();
 const ACTOR = 'script:add-valeri-advisor';
-const SKILL = { code: 'escalar_asesor', name: 'Hablar con un asesor', type: 'Escalamiento', riskLevel: RiskLevel.LOW, toolRef: 'Consola Valeri (JAN)' };
+const SKILLS = [
+  { code: 'escalar_asesor', name: 'Hablar con un asesor', type: 'Escalamiento', riskLevel: RiskLevel.LOW, toolRef: 'Consola Valeri (JAN)' },
+  {
+    code: 'agente_prueba',
+    name: 'Agente de prueba',
+    // El modelo Skill no tiene columna de descripcion: se deja aqui como documentacion (y en toolRef el destino).
+    // Descripcion: "Agente de IA de pruebas (AgentCore jefe_ia). Solo visible para números autorizados de prueba."
+    type: 'Agente IA',
+    riskLevel: RiskLevel.LOW,
+    toolRef: 'AgentCore jefe_ia',
+  },
+];
 
 /** Siguiente ref PREFIJO-NNNN desde ref_counters; salta los ya usados (el seed asigno refs sin tocar el contador). */
 async function nextRef(prefix: string, width: number, exists: (ref: string) => Promise<boolean>) {
@@ -44,6 +55,7 @@ async function main() {
   const agent = await prisma.agent.findUnique({ where: { code: 'valeri' } });
   if (!agent) { console.log('AVISO: no existe el agente valeri; nada que hacer.'); return; }
 
+  for (const SKILL of SKILLS) {
   const found = await prisma.skill.findUnique({ where: { agentId_code: { agentId: agent.id, code: SKILL.code } } });
   if (!found) {
     const ref = await nextRef('HAB', 4, async (r) => !!(await prisma.skill.findUnique({ where: { ref: r } })));
@@ -58,6 +70,7 @@ async function main() {
     console.log(`ACTIVADA habilidad ${found.ref} ${SKILL.code} (antes ${found.status})`);
   } else {
     console.log(`ya existía y está ACTIVE: ${found.ref} ${SKILL.code}`);
+  }
   }
 
   if (agent.status !== EntityStatus.ACTIVE || agent.archivedAt) {

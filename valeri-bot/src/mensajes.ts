@@ -192,6 +192,15 @@ export const MSG = {
     error: 'No pude consultar las novedades viales en este momento 🙏 Intenta de nuevo en unos minutos. Escribe *menú* para volver.',
   },
 
+  /** Opción "Agente de prueba": tercer agente de AWS, solo para números autorizados (sin datos personales). */
+  prueba: {
+    saludo: '🧪 Estás hablando con el agente de prueba. Escribe tu consulta. Para volver al menú escribe *menú*.',
+    espera: 'Un momento… 🧪',
+    salida: 'Listo, salimos del agente de prueba 👋',
+    error: 'No pude consultar el agente de prueba en este momento 🙏 Intenta de nuevo en unos minutos. Escribe *menú* para volver.',
+    noDisponible: 'El agente de prueba no está disponible para ti. Escribe *menú* para volver.',
+  },
+
   /** Opción "Hablar con un asesor": la conversación pasa a un asesor humano desde JAN (mismo texto que Paula). */
   asesor: {
     derivado: [

@@ -1,6 +1,7 @@
 import type { MetaProvider } from '@builderbot/provider-meta'
 import { BOTONES_OTRA_CONSULTA, MSG } from './mensajes'
 import { opcionHabilitada, refrescarGobernanza } from './gobernanza'
+import { agentePruebaDisponiblePara } from './agente'
 
 /**
  * Menús tipo lista de WhatsApp.
@@ -20,6 +21,8 @@ export const OPCIONES_MENU = [
   { id: 'agente', title: 'Hablar con agente', description: 'Pregúntale al agente lo que necesites en tus palabras' },
   // Agente de novedades viales (AgentCore, independiente del de RR. HH.). Sin VIAL_AGENTE_ARN: "en desarrollo".
   { id: 'novedades_viales', title: 'Novedades viales', description: 'Cierres, accidentes y restricciones en tu ruta' },
+  // Agente de prueba: solo visible para los wa_id de PRUEBA_AGENTE_NUMEROS (y con PRUEBA_AGENTE_ARN). Ver enviarMenu.
+  { id: 'menu_agente_prueba', title: 'Agente de prueba', description: 'Conversa con el agente de prueba' },
   // QUEOS: cierre de jornada con la cédula de la autenticación (src/queos.ts → iniciarCierreJornada).
   { id: 'cierre_jornada', title: 'Cierre de jornada', description: 'Finaliza tu jornada si no marcaste la salida' },
   // Atención humana: pasa la conversación a un asesor de JAN (sesión en MANUAL). Gobernada por la habilidad "escalar_asesor".
@@ -35,7 +38,10 @@ export function esOpcionMenu(id: unknown): id is IdOpcion {
 /** Menú principal con SOLO las opciones habilitadas en el portal (gobernanza.ts). */
 export async function enviarMenu(provider: MetaProvider, to: string) {
   await refrescarGobernanza()
-  const filas = OPCIONES_MENU.filter((o) => opcionHabilitada(o.id)).map((o) => ({ ...o }))
+  // Máximo 10 filas (Meta): 8 fijas + "Agente de prueba" = 9. Se recorta por si se agregan más.
+  const filas = OPCIONES_MENU.filter((o) => opcionHabilitada(o.id) && (o.id !== 'menu_agente_prueba' || agentePruebaDisponiblePara(to)))
+    .map((o) => ({ ...o }))
+    .slice(0, 10)
   if (!filas.length) {
     // Meta no acepta una lista vacía: todo el agente está en mantenimiento.
     await provider.sendText(to, MSG.servicioEnMantenimiento)

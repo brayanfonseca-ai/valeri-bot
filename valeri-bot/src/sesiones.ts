@@ -89,8 +89,8 @@ async function cerrar(sessionId: string, waId: string, motivo: CloseReason): Pro
   })
   await evento('SESSION_CLOSED', { waId, sessionId, detail: { motivo } })
   // Si estaba con el agente de RR. HH.: se cierra también la sesión del control de identidad en AWS.
-  // (El agente vial no usa control de identidad: no maneja datos personales.)
-  if (s.agentSessionId && s.agentKind !== 'vial') {
+  // (Los agentes vial y de prueba no usan control de identidad: no manejan datos personales.)
+  if (s.agentSessionId && s.agentKind !== 'vial' && s.agentKind !== 'prueba') {
     try {
       await cerrarSesionAgente(s.agentSessionId)
     } catch (error) {
@@ -101,8 +101,8 @@ async function cerrar(sessionId: string, waId: string, motivo: CloseReason): Pro
 
 // ── Modo agente (estado en la sesión: sobrevive a reinicios del bot) ───────
 
-/** Qué agente atiende el modo agente: "rrhh" (Hablar con agente) o "vial" (Novedades viales). */
-export type TipoAgente = 'rrhh' | 'vial'
+/** Qué agente atiende el modo agente: "rrhh" (Hablar con agente), "vial" (Novedades viales) o "prueba" (Agente de prueba). */
+export type TipoAgente = 'rrhh' | 'vial' | 'prueba'
 
 export interface EstadoAgente {
   sessionId: string
@@ -123,7 +123,7 @@ export function estadoAgente(waId: string): Promise<EstadoAgente | undefined> {
       sessionId: s.id,
       agentMode: s.agentMode,
       agentSessionId: s.agentSessionId,
-      tipoAgente: s.agentKind === 'vial' ? 'vial' : 'rrhh',
+      tipoAgente: s.agentKind === 'vial' || s.agentKind === 'prueba' ? s.agentKind : 'rrhh',
     }
   })
 }

@@ -63,7 +63,7 @@ export class ValeriSource implements OnModuleDestroy {
    *  - attention: abiertas en modo AGENT (IA) o MANUAL sin asignar.
    * Filtros: status (ACTIVE|CLOSED), mode (AUTOMATIC|AGENT|MANUAL), q (nombre, ultimos digitos o id). Paginado por offset.
    */
-  async conversationsPage(view: ValeriView, limit: number, mirrorId?: string | null, opts: { status?: string; mode?: string; q?: string; offset?: number } = {}) {
+  async conversationsPage(view: ValeriView, limit: number, mirrorId?: string | null, opts: { status?: string; mode?: string; q?: string; offset?: number; agentKind?: string } = {}) {
     const n = Math.min(Math.max(Math.trunc(limit) || 30, 1), 500);
     const offset = Math.max(Math.trunc(opts.offset ?? 0) || 0, 0);
     const conds: Prisma.Sql[] = [];
@@ -78,6 +78,7 @@ export class ValeriSource implements OnModuleDestroy {
     if (opts.mode === 'MANUAL') conds.push(Prisma.sql`s.mode = 'MANUAL'`);
     else if (opts.mode === 'AGENT') conds.push(Prisma.sql`s.mode = 'AUTOMATIC' AND s.agent_mode`);
     else if (opts.mode === 'AUTOMATIC') conds.push(Prisma.sql`s.mode = 'AUTOMATIC' AND NOT s.agent_mode`);
+    if (opts.agentKind && (AGENT_KINDS as readonly string[]).includes(opts.agentKind)) conds.push(Prisma.sql`s.agent_kind = ${opts.agentKind}`);
     const term = (opts.q ?? '').trim();
     if (term) {
       const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -192,7 +193,7 @@ const REACTIVATION_WINDOW_HOURS = Number(process.env.REACTIVATION_WINDOW_HOURS ?
 export type ValeriView = 'all' | 'mine' | 'unassigned' | 'closed' | 'attention';
 
 interface ConvRow {
-  id: string; wa_id: string; status: string; agent_mode: boolean; started_at: Date; last_activity_at: Date;
+  id: string; wa_id: string; status: string; agent_mode: boolean; agent_kind: string | null; started_at: Date; last_activity_at: Date;
   closed_at: Date | null; close_reason: string | null; message_count: number;
   mode: string; assigned_to: string | null; assigned_to_name: string | null; advisor_requested_at: Date | null; version: number;
   profile_name: string | null; verified_at: Date | null; phone_declared: string | null;
@@ -205,7 +206,7 @@ interface MsgRow {
 
 /** El ultimo mensaje ignora las notas internas. */
 const CONV_SELECT = Prisma.sql`
-  SELECT s.id, s.wa_id, s.status::text AS status, s.agent_mode, s.started_at, s.last_activity_at,
+  SELECT s.id, s.wa_id, s.status::text AS status, s.agent_mode, s.agent_kind, s.started_at, s.last_activity_at,
          s.closed_at, s.close_reason::text AS close_reason, s.message_count,
          s.mode, s.assigned_to, s.assigned_to_name, s.advisor_requested_at, s.version,
          c.profile_name, c.verified_at, c.phone_declared,
@@ -220,6 +221,14 @@ const CONV_SELECT = Prisma.sql`
 const MSG_SELECT = Prisma.sql`
   SELECT id, direction::text AS direction, type, content, payload, created_at, role, visibility, author_id, author_name, delivery_status
     FROM messages`;
+
+export const AGENT_KINDS = ['rrhh', 'vial', 'prueba'] as const;
+const AGENT_KIND_LABEL: Record<string, string> = { rrhh: 'Agente IA (RR. HH.)', vial: 'Novedades viales', prueba: 'Agente de prueba' };
+/** Tipo de agente IA de la sesion (null si no usa agente o el valor no es conocido). */
+function kindOf(r: ConvRow) {
+  const k = r.agent_kind && (AGENT_KINDS as readonly string[]).includes(r.agent_kind) ? (r.agent_kind as (typeof AGENT_KINDS)[number]) : null;
+  return { agentKind: k, agentKindLabel: k ? AGENT_KIND_LABEL[k] : null };
+}
 
 const CLOSE_ES: Record<string, string> = {
   USER_FINISHED: 'Finalizada por el usuario', TIMEOUT: 'Cerrada por inactividad', SYSTEM: 'Cierre técnico', MANUAL: 'Cerrada por un asesor',
@@ -237,7 +246,9 @@ function toConversation(r: ConvRow) {
     phone: mask(r.wa_id),
     status: r.status === 'ACTIVE' ? 'Activa' : 'Cerrada',
     mode: r.mode === 'MANUAL' ? 'Asesor' : r.agent_mode ? 'Agente IA' : 'Menú',
+    ...kindOf(r),
     assignedToName: r.assigned_to ? r.assigned_to_name : null,
+    ...kindOf(r),
     verified: !!r.verified_at,
     verifiedAt: r.verified_at,
     phoneDeclared: r.phone_declared ? mask(r.phone_declared) : null,
@@ -266,6 +277,8 @@ function toConsoleConversation(r: ConvRow) {
     rawStatus: r.status,
     mode,
     modeLabel: MODE_LABEL[mode],
+    ...kindOf(r),
+    ...kindOf(r),
     assignedTo: r.assigned_to,
     assignedToName: r.assigned_to ? r.assigned_to_name ?? null : null,
     needsAdvisor: mode === 'MANUAL' && !r.assigned_to && !closed,

@@ -32,7 +32,7 @@ export class ValeriConversationsController {
     const fetchedAt = new Date().toISOString();
     if (!this.valeri.configured()) return { data: [], fetchedAt, configured: false };
     const mirror = actorId && UUID.test(actorId.trim()) ? `jan-${actorId.trim()}` : null;
-    const page = await this.valeri.conversationsPage(q.view ?? 'all', q.limit ?? 200, mirror, { status: q.status, mode: q.mode, q: q.q, offset: q.offset });
+    const page = await this.valeri.conversationsPage(q.view ?? 'all', q.limit ?? 200, mirror, { status: q.status, mode: q.mode, agentKind: q.agentKind, q: q.q, offset: q.offset });
     return { data: page.rows, fetchedAt, configured: true, hasMore: page.hasMore, nextOffset: page.nextOffset };
   }
 

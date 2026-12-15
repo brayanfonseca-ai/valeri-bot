@@ -59,6 +59,12 @@ export function agenteDisponiblePara(waId: string): boolean {
 /** Agente de novedades viales configurado (ARN + credencial). Datos públicos: abierto a todo registrado. */
 export const agenteVialConfigurado = (): boolean => Boolean(config.vial.arn && config.agente.credencial)
 
+/** ¿Este número puede ver y usar el agente de prueba? Requiere ARN, credencial y estar en PRUEBA_AGENTE_NUMEROS. */
+export function agentePruebaDisponiblePara(waId: string): boolean {
+  if (!config.prueba.arn || !config.agente.credencial) return false
+  return config.prueba.numeros.includes(String(waId ?? '').replace(/\D/g, ''))
+}
+
 /** A qué agente (harness y punto de conexión) se dirige una invocación. */
 interface DestinoAgente {
   arn?: string
@@ -66,6 +72,7 @@ interface DestinoAgente {
 }
 const DESTINO_RRHH = (): DestinoAgente => ({ arn: config.agente.arn, qualifier: config.agente.qualifier })
 const DESTINO_VIAL = (): DestinoAgente => ({ arn: config.vial.arn, qualifier: config.vial.qualifier })
+const DESTINO_PRUEBA = (): DestinoAgente => ({ arn: config.prueba.arn, qualifier: config.prueba.qualifier })
 
 /** runtimeSessionId nuevo (≥ 33 caracteres) cada vez que el colaborador entra al modo agente. */
 export const nuevaSesionAgente = (): string => `valeri-${randomUUID()}`
@@ -141,6 +148,19 @@ export function enviarMensajeVial(agentSessionId: string, waId: string, texto: s
     '[FIN DEL CONTEXTO]\n'
   const limpio = limpiarTextoColaborador(texto).replace(/\b(hora_actual|dia_semana)\s*[:=]/gi, ' ')
   return invocar(agentSessionId, waId, [{ role: 'user', content: [{ text: contexto + limpio }] }], DESTINO_VIAL())
+}
+
+/** Mensaje al agente de PRUEBA: mismo contexto que el vial (fecha y hora), sin cédula ni datos personales. */
+export function enviarMensajePrueba(agentSessionId: string, waId: string, texto: string): Promise<RespuestaAgente> {
+  const diaSemana = new Intl.DateTimeFormat('es-CO', { weekday: 'long', timeZone: 'America/Bogota' }).format(new Date())
+  const contexto =
+    '[CONTEXTO DEL SISTEMA]\n' +
+    `fecha_hoy: ${hoyBogota()}\n` +
+    `dia_semana: ${diaSemana}\n` +
+    `hora_actual: ${horaBogota()}\n` +
+    '[FIN DEL CONTEXTO]\n'
+  const limpio = limpiarTextoColaborador(texto).replace(/\b(hora_actual|dia_semana)\s*[:=]/gi, ' ')
+  return invocar(agentSessionId, waId, [{ role: 'user', content: [{ text: contexto + limpio }] }], DESTINO_PRUEBA())
 }
 
 /** Devuelve al agente el resultado de enviar_documento_whatsapp. */

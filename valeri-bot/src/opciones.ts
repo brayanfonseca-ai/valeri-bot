@@ -26,7 +26,7 @@
  * envió algo que el usuario debe responder (lista de años/meses o los 3 botones).
  */
 import type { MetaProvider } from '@builderbot/provider-meta'
-import { agenteDisponiblePara, agenteVialConfigurado } from './agente'
+import { agenteDisponiblePara, agentePruebaDisponiblePara, agenteVialConfigurado } from './agente'
 import { entrarModoAgente } from './modo-agente'
 import {
   armarSolicitudVacaciones,
@@ -244,6 +244,18 @@ export async function atenderSeleccion(id: string, waId: string, provider: MetaP
         return 'nada'
       }
       await enviar(MSG.opcionEnConstruccion('Novedades viales'))
+      await enviarOtraConsulta(provider, waId)
+      return 'nada'
+    }
+    case 'menu_agente_prueba': {
+      // Solo números de PRUEBA_AGENTE_NUMEROS: si no, responde como no disponible y NO invoca al agente.
+      if (!agentePruebaDisponiblePara(waId)) {
+        console.log(`[agente-prueba] ${oculto(waId)} pidió la opción sin estar autorizado`)
+        await enviar(MSG.prueba.noDisponible)
+        return 'nada'
+      }
+      if (await entrarModoAgente(waId, provider, 'prueba')) return 'nada'
+      await enviar(MSG.prueba.error)
       await enviarOtraConsulta(provider, waId)
       return 'nada'
     }

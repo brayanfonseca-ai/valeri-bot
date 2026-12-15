@@ -17,6 +17,9 @@ export class ValeriConversationsQueryDto {
   @IsOptional() @IsIn(['AUTOMATIC', 'AGENT', 'MANUAL'])
   mode?: string;
 
+  @IsOptional() @IsIn(['rrhh', 'vial', 'prueba'])
+  agentKind?: 'rrhh' | 'vial' | 'prueba';
+
   @IsOptional() @IsString() @MaxLength(100)
   q?: string;
 }

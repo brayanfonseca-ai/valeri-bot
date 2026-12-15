@@ -15,6 +15,7 @@ import {
   codigoErrorAgente,
   devolverResultadosDocumento,
   enviarMensajeAgente,
+  enviarMensajePrueba,
   enviarMensajeVial,
   nuevaSesionAgente,
   registrarSesionAgente,
@@ -93,6 +94,14 @@ export async function entrarModoAgente(waId: string, provider: MetaProvider, tip
     await provider.sendText(waId, MSG.vial.saludo)
     return true
   }
+  if (tipo === 'prueba') {
+    // Agente de prueba: sin control de identidad (no recibe cédula ni datos personales).
+    const sessionId = await marcarModoAgente(waId, true, agentSessionId, 'prueba')
+    void auditar('AGENT_MODE_STARTED', waId, { agent_session_id: agentSessionId, agente: 'prueba' }, sessionId)
+    console.log(`[agente-prueba] modo agente de prueba activado para ${oculto(waId)}`)
+    await provider.sendText(waId, MSG.prueba.saludo)
+    return true
+  }
   try {
     await registrarSesionAgente(agentSessionId, registro.cedula)
   } catch (error) {
@@ -112,7 +121,7 @@ export async function salirModoAgente(waId: string, motivo: string): Promise<voi
   const estado = await estadoAgente(waId)
   if (!estado?.agentMode) return
   await marcarModoAgente(waId, false)
-  if (estado.agentSessionId && estado.tipoAgente !== 'vial') {
+  if (estado.agentSessionId && estado.tipoAgente === 'rrhh') {
     try {
       await cerrarSesionAgente(estado.agentSessionId)
     } catch (error) {
@@ -158,9 +167,31 @@ async function turnoVial(waId: string, texto: string, provider: MetaProvider, es
   }
 }
 
+/** Turno con el agente de PRUEBA: solo texto, sin documentos ni cédula (mismo patrón que el vial). */
+async function turnoPrueba(waId: string, texto: string, provider: MetaProvider, estado: EstadoAgente): Promise<void> {
+  const agentSessionId = estado.agentSessionId as string
+  let avisoEspera: NodeJS.Timeout | undefined
+  try {
+    avisoEspera = setTimeout(() => void provider.sendText(waId, MSG.prueba.espera).catch(() => undefined), AVISO_ESPERA_MS)
+    const r = await conReintento(() => enviarMensajePrueba(agentSessionId, waId, texto))
+    clearTimeout(avisoEspera)
+    const limpio = r.texto.replace(/^[ \t]*-{3,}[ \t]*$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+    if (limpio) await enviarTexto(provider, waId, limpio)
+    else await provider.sendText(waId, MSG.prueba.error)
+    void auditar('AGENT_TOOL', waId, { agente: 'prueba', herramientas: r.herramientas, duracion_ms: r.duracionMs, stop_reason: r.stopReason }, estado.sessionId)
+  } catch (error) {
+    clearTimeout(avisoEspera)
+    const codigo = codigoErrorAgente(error)
+    console.error(`[agente-prueba] error con ${oculto(waId)}: ${codigo}`)
+    void auditar('AGENT_ERROR', waId, { agente: 'prueba', codigo }, estado.sessionId)
+    await provider.sendText(waId, MSG.prueba.error)
+  }
+}
+
 async function turno(waId: string, texto: string, provider: MetaProvider): Promise<void> {
   const estado = await estadoAgente(waId)
   if (!estado?.agentMode || !estado.agentSessionId) return
+  if (estado.tipoAgente === 'prueba') return turnoPrueba(waId, texto, provider, estado)
   if (estado.tipoAgente === 'vial') return turnoVial(waId, texto, provider, estado)
   const agentSessionId = estado.agentSessionId
 

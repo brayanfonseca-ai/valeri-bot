@@ -8,7 +8,7 @@ import { leerBotonResumen } from '../solicitud'
 import { guardarRegistro, obtenerRegistro, revocarRegistro } from '../registros'
 import { buscarActivo, validarLinea } from '../autenticador'
 import { consumirCierrePorInactividad, enModoManual, estadoAgente, finalizarSesion } from '../sesiones'
-import { agenteDisponiblePara, agenteVialConfigurado } from '../agente'
+import { agenteDisponiblePara, agentePruebaDisponiblePara, agenteVialConfigurado } from '../agente'
 import { atenderConAgente, salirModoAgente } from '../modo-agente'
 import { esBoton, formatearCedula, formatearTelefono } from '../validadores'
 import { confirmacionFlow } from './registro.flow'
@@ -85,14 +85,17 @@ export const bienvenidaFlow = addKeyword<MetaProvider, MemoryDB>(EVENTS.WELCOME)
         const texto = String(c.body ?? '').trim()
         const pideMenu = !interactivo && ['menú', 'menu', 'salir', 'volver'].some((p) => esBoton(texto, p))
         const esVial = estado.tipoAgente === 'vial'
+        const esPrueba = estado.tipoAgente === 'prueba'
         // Si en el portal se deshabilitó la habilidad (mantenimiento), quien ya estaba dentro sale al menú.
         await refrescarGobernanza()
-        const habilitada = opcionHabilitada(esVial ? 'novedades_viales' : 'agente')
-        const disponible = habilitada && (esVial ? agenteVialConfigurado() : agenteDisponiblePara(ctx.from))
-        if (!habilitada && !pideMenu) await flowDynamic(MSG.opcionEnMantenimiento(esVial ? 'Novedades viales' : 'Hablar con agente'))
+        const habilitada = opcionHabilitada(esPrueba ? 'menu_agente_prueba' : esVial ? 'novedades_viales' : 'agente')
+        const disponible =
+          habilitada && (esPrueba ? agentePruebaDisponiblePara(ctx.from) : esVial ? agenteVialConfigurado() : agenteDisponiblePara(ctx.from))
+        const nombreOpcion = esPrueba ? 'Agente de prueba' : esVial ? 'Novedades viales' : 'Hablar con agente'
+        if (!habilitada && !pideMenu) await flowDynamic(MSG.opcionEnMantenimiento(nombreOpcion))
         if (pideMenu || !disponible) {
           await salirModoAgente(ctx.from, pideMenu ? 'usuario' : 'agente_no_disponible')
-          if (pideMenu) await flowDynamic(esVial ? MSG.vial.salida : MSG.agente.salida)
+          if (pideMenu) await flowDynamic(esPrueba ? MSG.prueba.salida : esVial ? MSG.vial.salida : MSG.agente.salida)
           await enviarMenu(provider, ctx.from)
           return
         }
