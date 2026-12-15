@@ -68,6 +68,8 @@ export class Login implements OnInit {
 
   async ngOnInit() {
     await this.auth.whenReady();
+    const aviso = this.auth.takeNotice();
+    if (aviso) this.error.set(aviso);
     if (this.auth.user()) this.router.navigateByUrl('/inicio');
   }
 

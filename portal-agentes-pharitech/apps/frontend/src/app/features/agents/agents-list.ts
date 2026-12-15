@@ -70,8 +70,8 @@ export class AgentsList implements OnDestroy {
   protected openCover(id: string, name: string) {
     const m = this.covers.covers()[id];
     this.coverFor.set({ id, name });
-    this.coverFile.set(null);
     this.revokePreview();
+    this.coverFile.set(null);
     this.coverPreview.set(this.covers.url(id));
     this.coverFit.set(m?.fit ?? 'cover');
     this.coverPos.set(m?.position ?? 'center');
@@ -122,7 +122,8 @@ export class AgentsList implements OnDestroy {
 
   private revokePreview() {
     const u = this.coverPreview();
-    if (u?.startsWith('blob:')) URL.revokeObjectURL(u);
+    // Solo se libera la vista previa de un archivo local; la portada guardada es un blob cacheado y compartido.
+    if (this.coverFile() && u?.startsWith('blob:')) URL.revokeObjectURL(u);
   }
 
   // ----- nuevo agente (RF-02) -----

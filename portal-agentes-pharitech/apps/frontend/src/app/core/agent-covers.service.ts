@@ -25,13 +25,21 @@ export class AgentCoversService {
     try {
       const r = await this.api.get<{ data: Record<string, CoverMeta> }>('/admin/agent-covers');
       this.covers.set(r.data ?? {});
+      for (const [id, m] of Object.entries(r.data ?? {})) void this.fetchImage(id, m);
     } catch { /* sin portadas: se muestra la identidad JAN */ }
   }
 
-  /** URL de la imagen; cambia con cada actualización para no mostrar la versión anterior en caché. */
+  /** agentId -> URL blob de la imagen (se descarga con el token: <img> no puede mandar Authorization). */
+  private readonly blobs = signal<Record<string, string>>({});
+
+  private async fetchImage(agentId: string, m: CoverMeta) {
+    const u = await this.api.blobUrl(`/admin/agent-covers/${agentId}/image?v=${encodeURIComponent(m.updatedAt)}`);
+    if (u) this.blobs.update((b) => ({ ...b, [agentId]: u }));
+  }
+
+  /** URL (blob) de la imagen; null mientras carga o si el agente no tiene portada. */
   url(agentId: string) {
-    const m = this.covers()[agentId];
-    return m ? `${this.api.baseUrl()}/admin/agent-covers/${agentId}/image?v=${encodeURIComponent(m.updatedAt)}` : null;
+    return this.covers()[agentId] ? (this.blobs()[agentId] ?? null) : null;
   }
 
   async upload(agentId: string, file: File, fit: CoverFit, position: CoverPosition): Promise<CoverResult> {
@@ -60,6 +68,7 @@ export class AgentCoversService {
     try {
       const r = await call();
       this.covers.update((c) => ({ ...c, [agentId]: r.data }));
+      void this.fetchImage(agentId, r.data);
       return { ok: true };
     } catch (e) { return { ok: false, reason: msg(e) }; }
   }

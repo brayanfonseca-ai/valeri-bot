@@ -1,6 +1,8 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { GovernanceStore, PortalUser } from '../features/config/governance.store';
+import { Router } from '@angular/router';
 import { ApiService } from './api.service';
+import { clearToken, getToken, setToken, setUnauthorizedHandler } from './session-token';
 
 const KEY = 'ph-session-user-id';
 
@@ -24,6 +26,7 @@ interface LoginApiUser {
 export class AuthService {
   private readonly store = inject(GovernanceStore);
   private readonly api = inject(ApiService);
+  private readonly router = inject(Router);
 
   readonly user = this.store.actor.asReadonly();
   readonly role = computed(() => (this.user() ? this.store.roleByCode(this.user()!.role) : undefined));
@@ -36,9 +39,27 @@ export class AuthService {
    */
   private readonly ready: Promise<void>;
 
+  /** Aviso para la pantalla de login (p. ej. sesion vencida). Se muestra una sola vez. */
+  private notice = '';
+
   constructor() {
-    const savedId = sessionStorage.getItem(KEY);
-    this.ready = savedId ? this.restoreSession(savedId) : Promise.resolve();
+    sessionStorage.removeItem(KEY); // clave antigua (solo guardaba el id, sin token)
+    setUnauthorizedHandler(() => this.expire());
+    this.ready = getToken() ? this.restoreSession() : Promise.resolve();
+  }
+
+  takeNotice() {
+    const n = this.notice;
+    this.notice = '';
+    return n;
+  }
+
+  /** El backend respondio 401: se descarta la sesion y se lleva al login con aviso. */
+  private expire() {
+    const hadSession = !!this.store.actor() || !!getToken();
+    this.logout(false);
+    if (hadSession) this.notice = 'Tu sesión venció, inicia sesión de nuevo.';
+    if (this.router.url !== '/login') void this.router.navigateByUrl('/login');
   }
 
   /** Los guards deben "esperar" esto antes de leer user(). */
@@ -46,12 +67,14 @@ export class AuthService {
     return this.ready;
   }
 
-  private async restoreSession(userId: string) {
+  /** Si hay token guardado, se valida con /auth/me antes de dar la sesion por buena. */
+  private async restoreSession() {
     try {
-      const { data } = await this.api.get<{ data: LoginApiUser }>(`/admin/users/${userId}`);
+      const { data } = await this.api.get<{ data: LoginApiUser }>('/auth/me');
       await this.setActor(data);
     } catch {
-      sessionStorage.removeItem(KEY);
+      this.notice = this.notice || 'Tu sesión venció, inicia sesión de nuevo.';
+      clearToken();
     }
   }
 
@@ -69,8 +92,9 @@ export class AuthService {
 
   async login(email: string, password: string): Promise<LoginResult> {
     try {
-      const { data } = await this.api.post<{ data: LoginApiUser }>('/auth/login', { email, password });
-      await this.setActor(data);
+      const { data } = await this.api.post<{ data: { token: string; expiresAt: string; user: LoginApiUser } }>('/auth/login', { email, password });
+      setToken(data.token, data.expiresAt);
+      await this.setActor(data.user);
       return { ok: true };
     } catch (err) {
       const reason = (err as { error?: { message?: string } })?.error?.message ?? 'Correo o contraseña incorrectos.';
@@ -92,12 +116,14 @@ export class AuthService {
     this.api.setActor(u.ref, u.id);
     await this.store.loadFromApi();
     this.store.actor.set(u);
-    sessionStorage.setItem(KEY, u.id);
   }
 
-  logout() {
+  logout(notifyBackend = true) {
+    // Aviso al backend (sin estado); no importa si falla.
+    if (notifyBackend && getToken()) void this.api.post('/auth/logout', {}).catch(() => undefined);
     this.store.actor.set(null);
     this.api.clearActor();
-    sessionStorage.removeItem(KEY);
+    this.api.clearBlobs();
+    clearToken();
   }
 }

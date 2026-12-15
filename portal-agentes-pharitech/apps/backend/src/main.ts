@@ -4,12 +4,15 @@ import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import * as yaml from 'js-yaml';
 import { AppModule } from './app.module';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Detrás de un único proxy (Caddy): req.ip es la IP real del cliente (límite de intentos de login por IP).
+  app.set('trust proxy', 1);
   app.setGlobalPrefix('api/v1');
   // CORS abierto SOLO para desarrollo local (demo). Pendiente (B02): restringir a origenes aprobados.
   app.enableCors({ origin: true, credentials: true });

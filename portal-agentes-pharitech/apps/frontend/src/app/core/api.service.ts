@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { getToken } from './session-token';
 
 /**
  * Cliente HTTP a la API administrativa real (Postgres vía Prisma/NestJS).
@@ -46,8 +47,33 @@ export class ApiService {
     this.actorId = '';
   }
 
+  private readonly blobs = new Map<string, Promise<string>>();
+
+  /**
+   * Descarga un recurso protegido (imagen) con el token y devuelve una URL blob utilizable en <img>.
+   * El navegador no puede mandar Authorization en <img src>. Devuelve '' si falla. Cache por ruta.
+   */
+  blobUrl(path: string): Promise<string> {
+    let p = this.blobs.get(path);
+    if (!p) {
+      p = firstValueFrom(this.http.get(`${this.base}${path}`, { headers: this.headers(), responseType: 'blob' }))
+        .then((b) => URL.createObjectURL(b))
+        .catch(() => { this.blobs.delete(path); return ''; });
+      this.blobs.set(path, p);
+    }
+    return p;
+  }
+
+  /** Libera las URLs blob (al cerrar sesion). */
+  clearBlobs() {
+    for (const p of this.blobs.values()) void p.then((u) => { if (u) URL.revokeObjectURL(u); });
+    this.blobs.clear();
+  }
+
   private headers() {
     const h: Record<string, string> = {};
+    const token = getToken();
+    if (token) h['Authorization'] = `Bearer ${token}`;
     if (this.actorRef) h['X-Actor-Ref'] = this.actorRef;
     if (this.actorId) h['X-Actor-Id'] = this.actorId;
     return h;

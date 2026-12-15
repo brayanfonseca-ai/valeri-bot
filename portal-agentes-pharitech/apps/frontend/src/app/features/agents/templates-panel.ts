@@ -119,7 +119,7 @@ const VAR = '{{nombre}}';
               @if (t.metaStatus === 'PENDING') { <p class="alert warn">Meta la está revisando (suele tardar de minutos a unas horas). Pulsa <b>Actualizar estado</b> para ver si ya la aprobó.</p> }
 
               <div class="wa"><div class="bubble">
-                @if (t.hasImage) { <img [src]="imageUrl(t)" alt="" /> }
+                @if (t.hasImage && imageUrl(t); as src) { <img [src]="src" alt="" /> }
                 <p>{{ previewText(t.bodyText) }}</p>
                 @if (t.footerText) { <small>{{ t.footerText }}</small> }
               </div></div>
@@ -343,7 +343,20 @@ export class TemplatesPanel {
 
   protected st(t: Tpl) { return STATUS[t.metaStatus] ?? { label: t.metaStatus, tone: 'orange' }; }
   protected previewText(body: string) { return body.replace(VAR, 'Juan'); }
-  protected imageUrl(t: Tpl) { return `${this.api.baseUrl()}/admin/templates/${t.id}/image?v=${encodeURIComponent(t.lastEditedAt ?? t.createdAt)}`; }
+  /** Imagenes de encabezado ya descargadas con el token (<img> no puede mandar Authorization). */
+  private readonly imgs = signal<Record<string, string>>({});
+  private imgKey(t: Tpl) { return `/admin/templates/${t.id}/image?v=${encodeURIComponent(t.lastEditedAt ?? t.createdAt)}`; }
+  /** URL blob de la imagen; null mientras carga. */
+  protected imageUrl(t: Tpl): string | null { return this.imgs()[this.imgKey(t)] ?? null; }
+  private async loadImages(list: Tpl[]) {
+    for (const t of list) {
+      if (!t.hasImage) continue;
+      const key = this.imgKey(t);
+      if (this.imgs()[key]) continue;
+      const u = await this.api.blobUrl(key);
+      if (u) this.imgs.update((m) => ({ ...m, [key]: u }));
+    }
+  }
 
   private err(e: unknown) {
     const m = (e as { error?: { message?: string | string[] } })?.error?.message;
@@ -354,6 +367,7 @@ export class TemplatesPanel {
     this.loading.set(true);
     try {
       this.res.set(await this.api.get<ListRes>(`/admin/templates?agent=${encodeURIComponent(this.agentCode())}`));
+      void this.loadImages(this.res()?.data ?? []);
       this.error.set('');
       if (!keep || !this.sel()) this.selId.set(this.res()?.data[0]?.id ?? null);
       if (this.sel()) void this.loadSends();

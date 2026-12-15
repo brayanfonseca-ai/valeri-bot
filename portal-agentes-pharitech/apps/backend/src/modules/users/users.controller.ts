@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { UsersService } from './users.service';
-import { CreateUserDto, LoginDto, SetPasswordDto, UpdateUserDto, UpdateUserStatusDto } from './dto/user.dto';
+import { CreateUserDto, SetPasswordDto, UpdateUserDto, UpdateUserStatusDto } from './dto/user.dto';
 
 /**
  * CRUD administrativo de usuarios + login de DEMOSTRACION. PENDIENTE (B02): sesion real
@@ -54,16 +54,5 @@ export class UsersController {
   @Delete(':id')
   remove(@Param('id', ParseUUIDPipe) id: string, @Headers('x-actor-ref') actorRef = 'desconocido', @Headers('x-actor-id') actorUserId?: string) {
     return this.service.remove(id, actorRef, actorUserId);
-  }
-}
-
-/** Login separado de /admin/users para reflejar que no requiere sesion previa. */
-@Controller('auth')
-export class AuthController {
-  constructor(private readonly service: UsersService) {}
-
-  @Post('login')
-  login(@Body() dto: LoginDto) {
-    return this.service.login(dto.email, dto.password).then((data) => ({ data }));
   }
 }

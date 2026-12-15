@@ -13,7 +13,11 @@ import { CompaniesService } from './modules/companies/companies.service';
 import { RolesController } from './modules/roles/roles.controller';
 import { RolesService } from './modules/roles/roles.service';
 import { PermissionsController } from './modules/permissions/permissions.controller';
-import { UsersController, AuthController } from './modules/users/users.controller';
+import { UsersController } from './modules/users/users.controller';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthController } from './modules/auth/auth.controller';
+import { AuthService } from './modules/auth/auth.service';
+import { AuthGuard } from './modules/auth/auth.guard';
 import { UsersService } from './modules/users/users.service';
 import { SkillsController } from './modules/skills/skills.controller';
 import { SkillsService } from './modules/skills/skills.service';
@@ -61,6 +65,8 @@ import { PaulaSource } from './modules/paula/paula-source';
     PaulaController,
   ],
   providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
+    AuthService,
     PrismaService,
     RefSequenceService,
     PasswordService,

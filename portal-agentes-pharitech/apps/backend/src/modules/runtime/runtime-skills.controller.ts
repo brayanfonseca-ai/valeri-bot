@@ -1,4 +1,5 @@
 import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
+import { Public } from '../auth/public.decorator';
 import { PrismaService } from '../../infrastructure/prisma.service';
 
 /**
@@ -7,8 +8,9 @@ import { PrismaService } from '../../infrastructure/prisma.service';
  * está ACTIVE y no archivada. Cualquier otro estado (PENDING, SUSPENDED = mantenimiento,
  * INACTIVE, archivada) la deja deshabilitada y el bot no la muestra.
  *
- * Solo lectura y sin datos personales. PENDIENTE (B02): autenticar al bot con cuenta de servicio.
+ * Solo lectura y sin datos personales. Publica (sin token): la consultan los bots por la red interna. PENDIENTE (B02): cuenta de servicio.
  */
+@Public()
 @Controller('runtime/agents')
 export class RuntimeSkillsController {
   constructor(private readonly prisma: PrismaService) {}

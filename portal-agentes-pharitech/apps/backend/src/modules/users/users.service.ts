@@ -163,10 +163,10 @@ export class UsersService {
       void this.auditLogin(key, false, reason);
       throw new UnauthorizedException(reason);
     };
-    if (!user || !user.passwordHash) return fail('Correo o contraseña incorrectos.');
-    if (!this.passwords.verify(password, user.passwordHash)) return fail('Correo o contraseña incorrectos.');
-    if (user.status === 'SUSPENDED') return fail('Usuario suspendido. Contacta a un administrador.');
-    if (user.status !== 'ACTIVE') return fail('Usuario pendiente de activación.');
+    if (!user || !user.passwordHash) return fail('Usuario o contraseña incorrectos.');
+    if (!this.passwords.verify(password, user.passwordHash)) return fail('Usuario o contraseña incorrectos.');
+    if (user.status === 'SUSPENDED') return fail('Usuario o contraseña incorrectos.');
+    if (user.status !== 'ACTIVE') return fail('Usuario o contraseña incorrectos.');
 
     await this.auditLogin(user.ref, true, 'Portal');
     const { passwordHash: _omit, ...safe } = user;

@@ -39,15 +39,8 @@
 		reverse_proxy paula:3020
 	}
 
-	# ── Portal y su API: desde las IPs permitidas entran directo; desde cualquier otra IP piden
-	# usuario y clave (la API aún no exige sesión). Los webhooks de Meta y /health quedan fuera. ──
-	@externo {
-		not remote_ip {$PORTAL_IPS}
-		not path /webhook* /health /paula/webhook /paula/webhook/
-	}
-	basic_auth @externo {
-		{$PORTAL_AUTH_USER} {$PORTAL_AUTH_HASH}
-	}
+	# ── Portal y su API: PÚBLICOS desde cualquier IP. La API exige token (JWT de /api/v1/auth/login)
+	# en todas las rutas salvo login, salud y la consulta de habilidades de los bots. ──
 	handle /api/* {
 		reverse_proxy backend:3000
 	}

@@ -5,14 +5,27 @@ info:
   description: |
     API REST del backend del **Portal de Gobierno de Agentes PhariTech** (NestJS 11 + Prisma 6 + PostgreSQL).
     Permite administrar empresas, agentes, habilidades, roles, permisos y políticas de acceso, además de
-    consultar los usuarios autenticados por WhatsApp y las conversaciones de cualquier agente.
+    consultar las conversaciones de cualquier agente.
+
+    ## Cómo autenticarte en Swagger
+    Todas las rutas exigen `Authorization: Bearer <token>`, salvo las marcadas como públicas (candado ausente):
+    `POST /auth/login`, `GET /system/health/live`, `GET /system/health/ready` y `GET /runtime/agents/{code}/skills`
+    (la consultan los bots por la red interna).
+    1. Ejecuta `POST /auth/login` con `{ "email": "...", "password": "..." }`.
+    2. Copia el valor de `data.token` de la respuesta.
+    3. Pulsa el botón **Authorize**, pega el token (sin la palabra `Bearer`) y confirma. Swagger lo recuerda al recargar.
+
+    El token es un JWT (HS256) que dura 8 horas. Sin token, o con uno vencido, la API responde `401`.
+    El usuario del token debe seguir `ACTIVE`.
 
     ## Convenciones
     - Prefijo global: `/api/v1`.
-    - Cabecera `X-Actor-Ref` (opcional): referencia de quien ejecuta la operación (por ejemplo `USR-0001`), para la
-      auditoría. Si no se envía, se registra `desconocido`.
+    - Cabeceras `X-Actor-Id` / `X-Actor-Ref`: **las determina el token**. Tras validar el JWT, el servidor las
+      sobrescribe con el id y la referencia (`USR-0001`) del usuario autenticado e ignora lo que envíe el cliente,
+      de modo que no se puede suplantar a otro usuario. No hace falta enviarlas desde Swagger; los parámetros que
+      las listan se conservan solo como documentación.
     - Las respuestas exitosas llevan el cuerpo en `{ "data": ... }`. Los `DELETE` responden `{ "ok": true }`.
-      Excepciones (no siguen `{ data }`): `system/health/*` (`{ "status": ... }`), `admin/whatsapp-users` y
+      Excepciones (no siguen `{ data }`): `system/health/*` (`{ "status": ... }`) y
       `admin/conversations/search` (añaden metadatos junto a `data`).
     - Conversaciones: un solo endpoint para todos los agentes. Se envía `agentId` con el agente que se quiere
       (`valeri`, `paula`, su UUID o su `AGT-`) o vacío para traer las de todos.
@@ -29,15 +42,13 @@ info:
   contact:
     name: Equipo PhariTech
 servers:
-  - url: http://localhost:3000/api/v1
-    description: Local
-  - url: http://{host}:3000/api/v1
-    description: Red local
-    variables:
-      host:
-        default: localhost
-        description: Nombre o IP del servidor dentro de la red local.
+  - url: /api/v1
+    description: Este servidor (producción en https://18-188-106-193.sslip.io)
+security:
+  - bearerAuth: []
 tags:
+  - name: Autenticación
+    description: 'Inicio de sesión con correo y contraseña. Devuelve un token JWT (8 h) que se envía como `Authorization: Bearer <token>`.'
   - name: Sistema
     description: Comprobaciones de salud del servicio.
   - name: Empresas
@@ -54,8 +65,6 @@ tags:
     description: Políticas ALLOW/DENY por empresa o usuario sobre un agente. Permisos `policies.manage`, `policies.delete`.
   - name: Autorización (runtime)
     description: Motor de autorización consumido por los bots (esqueleto, deniega por defecto).
-  - name: Usuarios autenticados (WhatsApp)
-    description: Usuarios que se autenticaron por WhatsApp (proxy del Autenticador OTP, datos personales enmascarados).
   - name: Conversaciones
     description: Conversaciones de todos los agentes (solo lectura, teléfonos enmascarados). Se filtra por `agentId`; vacío = todos los agentes.
   - name: Gobierno de habilidades (bots)
@@ -81,9 +90,83 @@ tags:
       ni usuarios espejo: `assignedTo` guarda `jan-<uuid del usuario del portal>`. No se eliminan mensajes.
       El envío a WhatsApp lo hace el bot leyendo `outbound_messages`.
 paths:
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      operationId: iniciarSesion
+      summary: Inicia sesión y devuelve el token
+      description: |
+        Verifica correo y contraseña contra el usuario del portal (debe estar `ACTIVE`). Máximo 10 intentos fallidos
+        por IP + correo en 15 minutos; después responde `429`. Ante cualquier fallo (usuario inexistente, contraseña
+        errónea, usuario no activo) responde el mismo `401` genérico.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: nombre@pharitech.com }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Sesión iniciada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      token: { type: string, description: 'JWT HS256. Enviarlo como `Authorization: Bearer <token>`.' }
+                      expiresAt: { type: string, format: date-time, description: 'Caducidad del token (8 h).' }
+                      user: { $ref: '#/components/schemas/UsuarioSesion' }
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          description: Usuario o contraseña incorrectos.
+          content:
+            application/json:
+              example: { statusCode: 401, message: Usuario o contraseña incorrectos., error: Unauthorized }
+        '429':
+          description: Demasiados intentos fallidos. Espera unos minutos.
+  /auth/me:
+    get:
+      tags: [Autenticación]
+      operationId: usuarioActual
+      summary: Usuario dueño del token
+      responses:
+        '200':
+          description: Usuario autenticado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/UsuarioSesion' }
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+  /auth/logout:
+    post:
+      tags: [Autenticación]
+      operationId: cerrarSesion
+      summary: Cierra la sesión
+      description: Sin estado en el servidor; el cliente debe descartar el token.
+      responses:
+        '200':
+          description: Sesión cerrada.
+          content:
+            application/json:
+              example: { data: { ok: true } }
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
   /system/health/live:
     get:
       tags: [Sistema]
+      security: []
       operationId: comprobarVida
       summary: Comprueba que el proceso está vivo
       description: 'No consulta la base de datos. Responde `{ "status": "ok" }` (sin envoltorio `data`).'
@@ -99,6 +182,7 @@ paths:
   /system/health/ready:
     get:
       tags: [Sistema]
+      security: []
       operationId: comprobarDisponibilidad
       summary: Comprueba que el servicio está listo
       description: 'Ejecuta `SELECT 1` contra PostgreSQL. No revela detalles internos. Responde `{ "status": "ready" }` (sin envoltorio `data`).'
@@ -1206,48 +1290,6 @@ paths:
                   policyVersion: n/a
         '400':
           $ref: '#/components/responses/SolicitudInvalida'
-  /admin/whatsapp-users:
-    get:
-      tags: [Usuarios autenticados (WhatsApp)]
-      operationId: listarUsuariosWhatsapp
-      summary: Lista los usuarios autenticados por WhatsApp
-      description: |
-        El backend actúa de proxy del Autenticador OTP (`GET /v1/data`, paginado). Recorre todas las páginas
-        (100 por página, máximo 50 páginas = 5.000 registros, corta si el cursor se repite), filtra y enmascara.
-
-        **Filtrado.** Se muestran los registros `Activo` y los que se están verificando mientras su código OTP
-        siga vigente. Se ocultan los bloqueados, los códigos vencidos y los intentos fallidos
-        (`hidden` indica cuántos se ocultaron).
-
-        **Enmascaramiento.** Los campos `cedula`, `documento`, `celular`, `telefono`, `phone`, `wa_id`, `id_celular` y
-        `user_id` se devuelven como `••••••6789` (hasta 6 puntos y los últimos 4 caracteres; si miden 4 o menos,
-        `••••`). Los campos `codigo_otp`, `otp_hash`, `otp_salt`, `salt`, `hash` y `sal` se eliminan.
-        El campo `estado` se normaliza a un texto legible.
-
-        Si `WA_USERS_API_URL` no está configurada, responde 200 con `configured: false` y `data: []`.
-        Esta respuesta **no sigue el formato `{ data }` simple**: añade `configured`, `fetchedAt`, `pages` y `hidden`.
-      responses:
-        '200':
-          description: Usuarios autenticados (enmascarados).
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UsuariosWhatsappRespuesta'
-              example:
-                configured: true
-                fetchedAt: '2025-02-03T15:00:00.000Z'
-                pages: 2
-                hidden: 7
-                data:
-                  - id_estado: 1
-                    estado: Activo
-                    cedula: ••••••6789
-                    celular: ••••••4567
-                    wa_id: ••••••4567
-        '502':
-          $ref: '#/components/responses/PasarelaInvalida'
-        '504':
-          $ref: '#/components/responses/TiempoAgotado'
   /admin/conversations/search:
     post:
       tags: [Conversaciones]
@@ -1355,6 +1397,7 @@ paths:
   /runtime/agents/{code}/skills:
     get:
       tags: [Gobierno de habilidades (bots)]
+      security: []
       operationId: habilidadesVigentesDelAgente
       summary: Habilidades que el bot puede ofrecer ahora
       description: |
@@ -1387,11 +1430,11 @@ paths:
       tags: [Archivo]
       operationId: verArchivo
       summary: Agentes y habilidades archivados (solo Superadministrador)
-      description: 'Exige la cabecera `X-Actor-Id` de un usuario con rol `SUPERADMIN`; si no, responde 403.'
+      description: 'Exige que el usuario del token tenga rol `SUPERADMIN` (X-Actor-Id lo pone el servidor desde el token); si no, responde 403.'
       parameters:
         - name: X-Actor-Id
           in: header
-          required: true
+          required: false
           schema: { type: string, format: uuid }
       responses:
         '200':
@@ -1426,7 +1469,7 @@ paths:
       description: 'Vuelve como `SUSPENDED`: hay que reactivarlo a propósito.'
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Agente restaurado (suspendido). }
         '403': { description: No es Superadministrador. }
@@ -1451,7 +1494,7 @@ paths:
       description: 'Vuelve como `SUSPENDED` (en mantenimiento). Si su agente está archivado, primero hay que restaurar el agente.'
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Habilidad restaurada (en mantenimiento). }
         '400': { $ref: '#/components/responses/SolicitudInvalida' }
@@ -1468,7 +1511,7 @@ paths:
         (cuándo se puede volver a editar, 1 vez cada 24 h) y `canMassSend` (aprobada + prueba exitosa de la versión actual).
       parameters:
         - { name: agent, in: query, required: true, description: 'Código del agente (`valeri`, `paula`).', schema: { type: string, example: valeri } }
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200':
           description: Plantillas vigentes (no archivadas) del agente.
@@ -1492,7 +1535,7 @@ paths:
         opcional JPG/PNG hasta 5 MB. Meta la deja `PENDING` mientras la revisa.
       parameters:
         - { name: agent, in: query, required: true, schema: { type: string, example: valeri } }
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
@@ -1520,7 +1563,7 @@ paths:
         Columnas de la fila 1: `nombre` (opcional) y `telefono` (también `celular`, `numero`). Celulares colombianos de 10
         dígitos se convierten a `57…`; internacionales con `+código`. Marca repetidos e inválidos. Máximo 1.000 filas, 5 MB.
       parameters:
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
@@ -1548,7 +1591,7 @@ paths:
       summary: Avance de un envío masivo
       parameters:
         - { name: batchId, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: 'Avance.', content: { application/json: { example: { data: { id: 0f1e2d3c-4b5a-4968-8776-655443322110, total: 120, sent: 80, failed: 2, done: false } } } } }
         '404': { $ref: '#/components/responses/NoEncontrado' }
@@ -1563,7 +1606,7 @@ paths:
         probarla otra vez antes del envío masivo.
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Editada y enviada de nuevo a revisión. }
         '400': { description: 'Ya se editó en las últimas 24 h, está en revisión o el contenido no es válido.' }
@@ -1574,7 +1617,7 @@ paths:
       summary: Trae de Meta el estado de revisión
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: 'Estado actualizado (PENDING, APPROVED, REJECTED, PAUSED, DISABLED).' }
   /admin/templates/{id}/test:
@@ -1585,7 +1628,7 @@ paths:
       description: 'Solo plantillas `APPROVED`. Si llega bien, la versión actual queda probada y se habilita el envío masivo.'
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
@@ -1605,7 +1648,7 @@ paths:
         Cada mensaje tiene costo en Meta.
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
@@ -1629,7 +1672,7 @@ paths:
       summary: Últimos 50 envíos (teléfonos enmascarados)
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Historial. }
   /admin/templates/{id}/archive:
@@ -1639,7 +1682,7 @@ paths:
       summary: Archiva la plantilla (no se elimina; libera el cupo)
       parameters:
         - $ref: '#/components/parameters/IdRuta'
-        - { name: X-Actor-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: Archivada. }
   /admin/templates/{id}/image:
@@ -2155,14 +2198,20 @@ paths:
         '200': { $ref: '#/components/responses/ValeriConversacion' }
         '409': { description: Ya estaba cerrada. }
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token obtenido en `POST /auth/login`. Pegar solo el token, sin la palabra `Bearer`.
   parameters:
     ActorRef:
       name: X-Actor-Ref
       in: header
       required: false
       description: |
-        Referencia legible de quien ejecuta la operación (por ejemplo `USR-0001`). Solo alimenta la auditoría.
-        Si falta, el servidor registra `desconocido`.
+        Referencia legible de quien ejecuta la operación (por ejemplo `USR-0001`). No hace falta enviarla: el
+        servidor la sobrescribe con la del token.
       schema:
         type: string
         example: USR-0001
@@ -2185,8 +2234,8 @@ components:
     PaulaActor:
       name: X-Actor-Id
       in: header
-      required: true
-      description: UUID de un usuario ACTIVO del portal con el permiso requerido (o SUPERADMIN).
+      required: false
+      description: 'No hace falta enviarlo: el servidor lo sobrescribe con el id del usuario del token (que debe tener el permiso requerido o ser SUPERADMIN).'
       schema:
         type: string
         format: uuid
@@ -2199,6 +2248,11 @@ components:
         type: string
         format: uuid
   responses:
+    NoAutenticado:
+      description: Falta el token, es inválido o venció, o el usuario ya no está activo.
+      content:
+        application/json:
+          example: { statusCode: 401, message: 'Tu sesión venció, inicia sesión de nuevo.', error: Unauthorized }
     ValeriConversacion:
       description: Conversación actualizada.
       content:
@@ -2317,6 +2371,26 @@ components:
             message: 'Falta VALERI_DATABASE_URL: la base de Valeri no está configurada.'
             error: Service Unavailable
   schemas:
+    UsuarioSesion:
+      type: object
+      description: Usuario autenticado (sin datos sensibles).
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: USR-0001 }
+        displayName: { type: string }
+        email: { type: string, nullable: true }
+        status: { type: string, enum: [PENDING, ACTIVE, SUSPENDED, INACTIVE] }
+        createdAt: { type: string, format: date-time }
+        portalRoleId: { type: string, format: uuid, nullable: true }
+        homeCompanyId: { type: string, format: uuid, nullable: true }
+        portalRole:
+          type: object
+          nullable: true
+          properties: { id: { type: string }, ref: { type: string }, code: { type: string }, name: { type: string }, roleType: { type: string } }
+        homeCompany:
+          type: object
+          nullable: true
+          properties: { id: { type: string }, ref: { type: string }, code: { type: string }, name: { type: string } }
     ValeriConversation:
       type: object
       properties:
@@ -3066,17 +3140,6 @@ components:
       type: object
       properties:
         data: { $ref: '#/components/schemas/DecisionRuntime' }
-    UsuariosWhatsappRespuesta:
-      type: object
-      required: [configured, fetchedAt, data]
-      properties:
-        configured: { type: boolean, description: 'false si WA_USERS_API_URL no está configurada.' }
-        fetchedAt: { type: string, format: date-time }
-        pages: { type: integer, description: Páginas leídas del autenticador. }
-        hidden: { type: integer, description: Registros ocultados por el filtro (ausente cuando configured es false). }
-        data:
-          type: array
-          items: { $ref: '#/components/schemas/UsuarioAutenticado' }
     ConversacionesRespuesta:
       type: object
       required: [data, sources, fetchedAt]
