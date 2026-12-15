@@ -39,10 +39,14 @@
 		reverse_proxy paula:3020
 	}
 
-	# ── Portal y su API: SOLO desde las IPs permitidas (la API aún no exige sesión) ──
-	@fuera not remote_ip {$PORTAL_IPS}
-	handle @fuera {
-		respond "Acceso restringido" 403
+	# ── Portal y su API: desde las IPs permitidas entran directo; desde cualquier otra IP piden
+	# usuario y clave (la API aún no exige sesión). Los webhooks de Meta y /health quedan fuera. ──
+	@externo {
+		not remote_ip {$PORTAL_IPS}
+		not path /webhook* /health /paula/webhook /paula/webhook/
+	}
+	basic_auth @externo {
+		{$PORTAL_AUTH_USER} {$PORTAL_AUTH_HASH}
 	}
 	handle /api/* {
 		reverse_proxy backend:3000

@@ -105,6 +105,9 @@ services:
     environment:
       DOMINIO: ${DOMINIO:?falta DOMINIO en deploy/.env}
       PORTAL_IPS: ${PORTAL_IPS:?falta PORTAL_IPS en deploy/.env}
+      # Clave de acceso para entrar desde IPs no permitidas (hash bcrypt entre comillas simples en deploy/.env)
+      PORTAL_AUTH_USER: ${PORTAL_AUTH_USER:?falta PORTAL_AUTH_USER en deploy/.env}
+      PORTAL_AUTH_HASH: ${PORTAL_AUTH_HASH:?falta PORTAL_AUTH_HASH en deploy/.env}
     ports:
       - "443:443"
     volumes:
