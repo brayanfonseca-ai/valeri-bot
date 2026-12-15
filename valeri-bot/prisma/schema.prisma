@@ -38,6 +38,7 @@ enum CloseReason {
   USER_FINISHED // tocó "No, finalizar"
   TIMEOUT       // sin actividad durante VALERI_SESION_TIMEOUT_MIN
   SYSTEM        // cierre técnico
+  MANUAL        // cierre hecho por un asesor desde JAN
 }
 
 enum MessageDirection {
@@ -121,6 +122,15 @@ model Session {
   agentSessionId String?       @map("agent_session_id")
   /// Qué agente atiende el modo agente: null o "rrhh" = Hablar con agente; "vial" = Novedades viales.
   agentKind      String?       @map("agent_kind")
+  /// Atención por asesor: "AUTOMATIC" (Valeri responde) | "MANUAL" (un asesor de JAN; el bot solo registra y calla).
+  mode               String    @default("AUTOMATIC")
+  /// Asesor asignado: "jan-<uuid del usuario de JAN>".
+  assignedTo         String?   @map("assigned_to")
+  assignedToName     String?   @map("assigned_to_name")
+  /// La persona pidió un asesor (opción "Hablar con un asesor" del menú).
+  advisorRequestedAt DateTime? @map("advisor_requested_at") @db.Timestamptz(3)
+  /// Control de concurrencia de las escrituras de JAN (+1 en cada cambio de modo/asignación).
+  version            Int       @default(1)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -148,6 +158,17 @@ model Message {
   payload           Json?
   /// wamid de Meta, cuando se conoce.
   externalMessageId String?          @map("external_message_id")
+  /// NULL/"user"/"bot" (histórico) | "advisor" | "system".
+  role              String?
+  /// "PUBLIC" | "INTERNAL" (nota interna: nunca se envía a la persona).
+  visibility        String           @default("PUBLIC")
+  authorId          String?          @map("author_id")
+  authorName        String?          @map("author_name")
+  /// "PENDING" | "SENT" | "FAILED" (solo mensajes del asesor / devolución al bot).
+  deliveryStatus    String?          @map("delivery_status")
+  /// Idempotencia de los mensajes del asesor. Índice único parcial (session_id, client_message_id) creado en SQL
+  /// (migración 20261214000000_asesor_humano); Prisma no sabe expresar índices parciales.
+  clientMessageId   String?          @map("client_message_id")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
 
   session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
@@ -186,6 +207,10 @@ model AuditEvent {
   waId      String?  @map("wa_id")
   sessionId String?  @map("session_id")
   detail    Json?
+  /// Quién hizo la acción (asesor de JAN) y desde dónde ("WEB" = JAN).
+  actorId   String?  @map("actor_id")
+  actorName String?  @map("actor_name")
+  source    String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([eventType, createdAt])
@@ -211,3 +236,28 @@ model JsonContacts {
 // (La tabla `autentication` se eliminó en 20261209120000_drop_autentication: la autenticación
 // por código vive solo en el Autenticador OTP, ver src/autenticador.ts.)
 // ----------------------------------------------------------------------------
+
+// ----------------------------------------------------------------------------
+// outbound_messages: cola de salida de los mensajes del asesor. JAN inserta (PENDING) y el bot
+// (src/outbound.ts) los envia por Meta. `message_id` apunta a la fila de `messages` que ya creo JAN.
+// Ids TEXT, igual que sessions.id y messages.id.
+// ----------------------------------------------------------------------------
+model OutboundMessage {
+  id            String    @id @default(dbgenerated("(gen_random_uuid())::text"))
+  sessionId     String    @map("session_id")
+  waId          String    @map("wa_id")
+  messageId     String?   @map("message_id")
+  kind          String    @default("text")
+  content       String
+  /// PENDING | SENDING | SENT | FAILED
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  enqueuedBy    String?   @map("enqueued_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("outbound_messages")
+}

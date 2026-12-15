@@ -1,13 +1,15 @@
 /* Consola de Paula: casi de borde a borde (anula el padding del contenedor del portal). Solo tokens --jan-*. */
-:host { display: block; margin: -20px -26px -48px; font-family: var(--jan-font); color: var(--jan-text); }
+/* Sin margen: anula por completo el padding de .content del shell (28px 34px 56px; en móvil 18px 16px 40px). */
+:host { display: block; margin: -28px -34px -56px; font-family: var(--jan-font); color: var(--jan-text); }
+@media (max-width: 900px) { :host { margin: -18px -16px -40px; } }
 .mono { font-family: ui-monospace, 'Cascadia Mono', monospace; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 button, input, select, textarea { font: inherit; }
 :is(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid var(--jan-focus); outline-offset: 2px; }
 
 .console {
-  position: relative; border-radius: var(--jan-radius-md); border: 1px solid var(--jan-border); overflow: hidden;
-  background: var(--jan-surface); height: calc(100vh - 76px); min-height: 520px; display: flex; flex-direction: column;
+  position: relative; border-radius: 0; border: 0; overflow: hidden;
+  background: var(--jan-surface); height: calc(100vh - 60px); min-height: 520px; display: flex; flex-direction: column;
 }
 
 /* ---- Barra ---- */

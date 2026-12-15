@@ -53,6 +53,8 @@ const AUDIT: Record<string, string> = {
   HANDOFF_REQUESTED: 'Solicitud de asesor',
   RETURNED_TO_BOT: 'Devuelta a Paula',
   MESSAGE_SENT: 'Mensaje enviado',
+  NOTE_ADDED: 'Nota interna',
+  REACTIVATED: 'Conversación reactivada',
   MESSAGE_DELETED: 'Mensaje eliminado',
   SESSION_CLOSED: 'Sesión cerrada',
   SESSION_CLOSED_INACTIVITY: 'Cerrada por inactividad',

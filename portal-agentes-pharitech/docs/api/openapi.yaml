@@ -72,6 +72,14 @@ tags:
       de un usuario ACTIVO del portal con el permiso indicado (`conversations.operate` o `conversations.assign`) o rol
       SUPERADMIN; si no, 403. Cada escritura queda en la auditoría del portal (`PAULA_*`) y en `audit_events` de Paula.
       Teléfonos y NIT salen enmascarados (salvo `phoneE164` del directorio, que el operador edita).
+  - name: Valeri
+    description: |
+      Consola de asesor de Valeri sobre su base (`valeri_bot`, `VALERI_DATABASE_URL`). Mismas reglas que Paula: lecturas
+      sin actor; escrituras con `X-Actor-Id` de un usuario ACTIVO con `conversations.operate` / `conversations.assign`
+      (o SUPERADMIN). Cada escritura va en transacción con `SELECT ... FOR UPDATE` y `version + 1`, y queda en la
+      auditoría del portal (`VALERI_*`) y en `audit_events` de Valeri (`source = 'WEB'`). Valeri no tiene directorio
+      ni usuarios espejo: `assignedTo` guarda `jan-<uuid del usuario del portal>`. No se eliminan mensajes.
+      El envío a WhatsApp lo hace el bot leyendo `outbound_messages`.
 paths:
   /system/health/live:
     get:
@@ -1972,6 +1980,180 @@ paths:
       responses:
         '200': { description: Actualizada., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaulaDirectoryItem' } } } } } }
         '404': { $ref: '#/components/responses/NoEncontrado' }
+  /admin/valeri/status:
+    get:
+      tags: [Valeri]
+      operationId: valeriEstado
+      summary: Estado de la conexión con Valeri y de su cola de salida
+      responses:
+        '200':
+          description: Estado.
+          content:
+            application/json:
+              example:
+                data: { configured: true, queue: { pending: 0, sending: 0, sent: 12, failed: 0, oldestPendingAgeMs: 0 } }
+  /admin/valeri/conversations:
+    get:
+      tags: [Valeri]
+      operationId: valeriConversaciones
+      summary: Bandejas de conversaciones de Valeri
+      description: |
+        `view`: `all`, `mine` (asignadas a `jan-<X-Actor-Id>`), `unassigned` (abiertas en modo Asesor sin asignar: la
+        persona pidió asesor), `closed` y `attention` (abiertas en Agente IA o en Asesor sin asignar; alimenta la campana).
+        Filtros `status` (ACTIVE | CLOSED), `mode` (AUTOMATIC = menú, AGENT = `agent_mode` con modo AUTOMATIC, MANUAL) y `q`
+        (nombre, número o id). Paginación con `limit` + `offset` (`hasMore`, `nextOffset`). Sin `view` responde todas, con
+        los campos de siempre más los de la consola (compatible con la versión anterior).
+        Si la base de Valeri no está configurada responde `data: []` y `configured: false`.
+      parameters:
+        - { name: view, in: query, required: false, schema: { type: string, enum: [all, mine, unassigned, closed, attention], default: all } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [ACTIVE, CLOSED] } }
+        - { name: mode, in: query, required: false, schema: { type: string, enum: [AUTOMATIC, AGENT, MANUAL] } }
+        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
+        - { name: X-Actor-Id, in: header, required: false, description: Necesario para `view=mine`., schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Conversaciones.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ValeriConversation' } }
+                  fetchedAt: { type: string, format: date-time }
+                  configured: { type: boolean }
+                  hasMore: { type: boolean }
+                  nextOffset: { type: integer, nullable: true }
+  /admin/valeri/conversations/{id}/messages:
+    get:
+      tags: [Valeri]
+      operationId: valeriMensajes
+      summary: Mensajes de una conversación (orden cronológico; incluye notas internas)
+      description: |
+        Para la consola: las notas internas llegan con `from: note`. Las demás lecturas del portal (`/admin/conversations`,
+        tablero) excluyen las notas (`visibility = INTERNAL`).
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+      responses:
+        '200': { description: Mensajes., content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ValeriMessage' } } } } } } }
+        '400': { description: El id no es un UUID. }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    post:
+      tags: [Valeri]
+      operationId: valeriEnviarMensaje
+      summary: Responde como asesor (se encola para WhatsApp)
+      description: |
+        Permiso `conversations.operate`; debe ser el asesor asignado salvo que tenga `conversations.assign`. Exige modo
+        Asesor (MANUAL). En una transacción guarda el mensaje (`role = advisor`, OUTBOUND, `delivery_status = PENDING`) y lo
+        encola en `outbound_messages`. Idempotente por `clientMessageId`.
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+        - $ref: '#/components/parameters/PaulaActor'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1, maxLength: 4096 }
+                clientMessageId: { type: string, maxLength: 100 }
+      responses:
+        '201': { description: Mensaje encolado., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/ValeriMessage' } } } } } }
+        '403': { description: Sin actor válido, sin permiso o no es el asesor asignado. }
+        '409': { description: No está en modo Asesor, no está tomada o está cerrada. }
+  /admin/valeri/conversations/{id}/audit:
+    get:
+      tags: [Valeri]
+      operationId: valeriAuditoriaConversacion
+      summary: Línea de tiempo de auditoría (audit_events de Valeri)
+      description: Solo supervisor o administrador (`conversations.assign` o SUPERADMIN). Máx. 500 eventos.
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+        - $ref: '#/components/parameters/PaulaActor'
+      responses:
+        '200': { description: 'Eventos: id, action, actorType, actorName, at.' }
+        '403': { description: Sin actor válido o sin permiso de supervisor/administrador. }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /admin/valeri/conversations/{id}/take:
+    post:
+      tags: [Valeri]
+      operationId: valeriTomar
+      summary: Toma la conversación (modo Asesor)
+      description: |
+        Permiso `conversations.operate`. `mode = MANUAL`, `assigned_to = jan-<uuid>`. Si estaba cerrada por inactividad
+        (TIMEOUT) dentro de 24 h, la reabre. Auditoría `CONVERSATION_TAKEN` / `REASSIGNED` (+ `REACTIVATED`).
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+        - $ref: '#/components/parameters/PaulaActor'
+      responses:
+        '200': { $ref: '#/components/responses/ValeriConversacion' }
+        '403': { description: Sin actor válido o sin permiso. }
+        '409': { description: Ya asignada a otro asesor o cerrada sin posibilidad de reactivar. }
+  /admin/valeri/conversations/{id}/assign:
+    post:
+      tags: [Valeri]
+      operationId: valeriAsignar
+      summary: Asigna la conversación a otro usuario activo del portal
+      description: Permiso `conversations.assign`. Auditoría `ASSIGNED` / `REASSIGNED`.
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+        - $ref: '#/components/parameters/PaulaActor'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [userId], properties: { userId: { type: string, format: uuid } } }
+      responses:
+        '200': { $ref: '#/components/responses/ValeriConversacion' }
+        '400': { description: El usuario no existe o no está activo. }
+        '409': { description: Conversación cerrada. }
+  /admin/valeri/conversations/{id}/notes:
+    post:
+      tags: [Valeri]
+      operationId: valeriNota
+      summary: Nota interna (no se envía al cliente; nunca pasa por outbound_messages)
+      description: Permiso `conversations.operate` (asesor asignado o supervisor). Auditoría `NOTE_ADDED`.
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+        - $ref: '#/components/parameters/PaulaActor'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 4096 } } }
+      responses:
+        '201': { description: Nota guardada., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/ValeriMessage' } } } } } }
+        '409': { description: Conversación cerrada. }
+  /admin/valeri/conversations/{id}/return:
+    post:
+      tags: [Valeri]
+      operationId: valeriDevolver
+      summary: Devuelve la conversación al bot (menú de Valeri)
+      description: |
+        Permiso `conversations.operate`. `mode = AUTOMATIC`, `agent_mode = false`, sin asesor, `advisor_requested_at = NULL`.
+        Guarda y encola el aviso de cierre de la atención ("✅ Tu conversación con nuestro equipo de atención ha finalizado…").
+        Auditoría `RETURNED_TO_BOT`.
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+        - $ref: '#/components/parameters/PaulaActor'
+      responses:
+        '200': { $ref: '#/components/responses/ValeriConversacion' }
+        '409': { description: Conversación cerrada. }
+  /admin/valeri/conversations/{id}/close:
+    post:
+      tags: [Valeri]
+      operationId: valeriCerrar
+      summary: Cierra la conversación (motivo MANUAL)
+      description: Permiso `conversations.operate`. Auditoría `SESSION_CLOSED`.
+      parameters:
+        - $ref: '#/components/parameters/ValeriSesion'
+        - $ref: '#/components/parameters/PaulaActor'
+      responses:
+        '200': { $ref: '#/components/responses/ValeriConversacion' }
+        '409': { description: Ya estaba cerrada. }
 components:
   parameters:
     ActorRef:
@@ -2008,7 +2190,23 @@ components:
       schema:
         type: string
         format: uuid
+    ValeriSesion:
+      name: id
+      in: path
+      required: true
+      description: UUID de la sesión de Valeri (`sessions.id`).
+      schema:
+        type: string
+        format: uuid
   responses:
+    ValeriConversacion:
+      description: Conversación actualizada.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/ValeriConversation' }
     PaulaConversacion:
       description: Conversación actualizada.
       content:
@@ -2119,6 +2317,45 @@ components:
             message: 'Falta VALERI_DATABASE_URL: la base de Valeri no está configurada.'
             error: Service Unavailable
   schemas:
+    ValeriConversation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string, example: '••• ••• 4567' }
+        status: { type: string, enum: [Activa, Cerrada] }
+        rawStatus: { type: string, enum: [ACTIVE, CLOSED] }
+        mode: { type: string, enum: [AUTOMATIC, AGENT, MANUAL], description: 'AGENT = agent_mode con modo AUTOMATIC.' }
+        modeLabel: { type: string, enum: ['Valeri (menú)', 'Agente IA', 'Asesor'] }
+        assignedTo: { type: string, nullable: true, description: '`jan-<uuid del usuario del portal>`.' }
+        assignedToName: { type: string, nullable: true }
+        needsAdvisor: { type: boolean, description: Modo Asesor sin asignar y abierta (la persona pidió asesor). }
+        advisorRequestedAt: { type: string, format: date-time, nullable: true }
+        reactivable: { type: boolean, description: Cerrada por inactividad hace menos de 24 h. }
+        version: { type: integer }
+        messageCount: { type: integer }
+        verified: { type: boolean }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        phoneDeclared: { type: string, nullable: true }
+        startedAt: { type: string, format: date-time }
+        lastActivityAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time, nullable: true }
+        closeReason: { type: string, nullable: true, example: Cerrada por un asesor }
+        lastPreview: { type: string, description: Último mensaje público (las notas internas no cuentan). }
+        last: { type: string, description: Igual a lastPreview (compatibilidad). }
+        lastFrom: { type: string, enum: [user, bot, advisor] }
+    ValeriMessage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        from: { type: string, enum: [user, bot, advisor, note, system] }
+        type: { type: string, example: text }
+        text: { type: string }
+        at: { type: string, format: date-time }
+        authorName: { type: string, nullable: true }
+        authorId: { type: string, nullable: true, description: '`jan-<uuid>` para mensajes y notas del asesor.' }
+        deliveryStatus: { type: string, nullable: true, enum: [PENDING, SENT, FAILED, null] }
+        deleted: { type: boolean, description: Siempre false (Valeri no elimina mensajes). }
     PaulaConversation:
       type: object
       properties:

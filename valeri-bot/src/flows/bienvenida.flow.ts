@@ -7,7 +7,7 @@ import { atenderCalendario, atenderOtraConsulta, atenderResumen, atenderSeleccio
 import { leerBotonResumen } from '../solicitud'
 import { guardarRegistro, obtenerRegistro, revocarRegistro } from '../registros'
 import { buscarActivo, validarLinea } from '../autenticador'
-import { consumirCierrePorInactividad, estadoAgente, finalizarSesion } from '../sesiones'
+import { consumirCierrePorInactividad, enModoManual, estadoAgente, finalizarSesion } from '../sesiones'
 import { agenteDisponiblePara, agenteVialConfigurado } from '../agente'
 import { atenderConAgente, salirModoAgente } from '../modo-agente'
 import { esBoton, formatearCedula, formatearTelefono } from '../validadores'
@@ -35,6 +35,13 @@ import { opcionHabilitada, refrescarGobernanza } from '../gobernanza'
 export const bienvenidaFlow = addKeyword<MetaProvider, MemoryDB>(EVENTS.WELCOME).addAction(
   async (ctx, { provider, state, flowDynamic, gotoFlow }) => {
     console.log(`[bienvenida] mensaje entrante de ******${(ctx.from ?? '').slice(-4)}`)
+
+    // Conversación con un asesor humano (JAN): el bot ya registró el mensaje y NO responde nada
+    // (ni menú, ni autenticación, ni agente de IA). La atiende el asesor desde JAN.
+    if (await enModoManual(ctx.from)) {
+      console.log(`[bienvenida] ******${(ctx.from ?? '').slice(-4)} está con un asesor: el bot no responde`)
+      return
+    }
 
     // La sesión anterior se cerró por inactividad: se empieza de cero. El registro
     // (contacts/users) es permanente, así que un empleado ya validado va directo al menú.

@@ -22,6 +22,8 @@ export const OPCIONES_MENU = [
   { id: 'novedades_viales', title: 'Novedades viales', description: 'Cierres, accidentes y restricciones en tu ruta' },
   // QUEOS: cierre de jornada con la cédula de la autenticación (src/queos.ts → iniciarCierreJornada).
   { id: 'cierre_jornada', title: 'Cierre de jornada', description: 'Finaliza tu jornada si no marcaste la salida' },
+  // Atención humana: pasa la conversación a un asesor de JAN (sesión en MANUAL). Gobernada por la habilidad "escalar_asesor".
+  { id: 'agente_humano', title: 'Hablar con un asesor', description: 'Te comunicamos con una persona de nuestro equipo' },
 ] as const
 
 export type IdOpcion = (typeof OPCIONES_MENU)[number]['id']

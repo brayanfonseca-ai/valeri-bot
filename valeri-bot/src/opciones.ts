@@ -56,6 +56,7 @@ import {
   OPCIONES_MENU,
 } from './menu'
 import { iniciarCierreJornada } from './queos'
+import { solicitarAsesor } from './sesiones'
 import { opcionHabilitada, refrescarGobernanza } from './gobernanza'
 import { obtenerRegistro } from './registros'
 import {
@@ -221,6 +222,16 @@ export async function atenderSeleccion(id: string, waId: string, provider: MetaP
       const r = await iniciarCierreJornada(waId, registro.cedula)
       if (r === 'iniciado') return 'nada'
       await enviar(r === 'no_configurado' ? MSG.opcionEnConstruccion('Cierre de jornada') : MSG.errorConsulta)
+      await enviarOtraConsulta(provider, waId)
+      return 'nada'
+    }
+    case 'agente_humano': {
+      // Pasa la conversación a un asesor de JAN: sesión en MANUAL y el bot calla desde aquí.
+      if (await solicitarAsesor(waId)) {
+        await enviar(MSG.asesor.derivado)
+        return 'nada'
+      }
+      await enviar(MSG.errorConsulta)
       await enviarOtraConsulta(provider, waId)
       return 'nada'
     }

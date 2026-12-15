@@ -24,6 +24,7 @@ import { AuthorizationEngine } from './modules/authorization/authorization.engin
 import { WhatsappUsersController } from './modules/whatsapp-users/whatsapp-users.controller';
 import { ValeriConversationsController } from './modules/valeri/valeri-conversations.controller';
 import { ValeriSource } from './modules/valeri/valeri-source';
+import { ValeriService } from './modules/valeri/valeri.service';
 import { ConversationsController } from './modules/conversations/conversations.controller';
 import { ArchiveController, ArchiveService } from './modules/archive/archive.controller';
 import { RuntimeSkillsController } from './modules/runtime/runtime-skills.controller';
@@ -72,6 +73,7 @@ import { PaulaSource } from './modules/paula/paula-source';
     AccessPoliciesService,
     AuthorizationEngine,
     ValeriSource,
+    ValeriService,
     PaulaSource,
     PaulaService,
     ArchiveService,

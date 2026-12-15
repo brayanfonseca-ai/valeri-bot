@@ -18,6 +18,7 @@ import { obtenerRegistro } from './registros'
 import { guardarJsonContacts, iniciarBarridoSesiones, registrarEntrante, registrarSaliente } from './sesiones'
 import { borrarEnCurso } from './solicitud'
 import { iniciarGobernanza } from './gobernanza'
+import { detenerColaSalientes, iniciarColaSalientes } from './outbound'
 
 // Un error en un mensaje no debe tumbar el bot completo: se registra y se sigue.
 process.on('unhandledRejection', (error) => console.error('[valeri-bot] error no controlado:', error))
@@ -88,6 +89,9 @@ async function main() {
   })
   console.log(`[valeri-bot] escuchando en el puerto ${config.port} (webhook: /webhook, health: /health)`)
   iniciarGobernanza()
+  // Cola de salida de los mensajes del asesor (JAN → Meta). Ver src/outbound.ts.
+  iniciarColaSalientes()
+  conectarApagado()
   console.log(`[valeri-bot] sesiones: cierre por inactividad a los ${config.sesion.timeoutMin} min`)
   console.log(`[valeri-bot] validación de empleados: modo "${config.validacion.modo}"`)
   // Estado del agente de IA ("Hablar con agente").
@@ -128,6 +132,26 @@ async function main() {
   if (!config.meta.appSecret) {
     console.warn('[valeri-bot] META_APP_SECRET no está definido: no se valida la firma de los webhooks.')
   }
+}
+
+/**
+ * Apagado ordenado (docker stop envía SIGTERM): se detiene la cola de salida del asesor y se espera al
+ * envío en curso (máx. 10 s) para no dejar un mensaje a medias. Antes no había manejo de señales.
+ */
+function conectarApagado() {
+  let cerrando = false
+  const apagar = (senal: string) => {
+    if (cerrando) return
+    cerrando = true
+    console.log(`[valeri-bot] ${senal}: apagando`)
+    const limite = setTimeout(() => process.exit(0), 10_000)
+    limite.unref()
+    void detenerColaSalientes()
+      .catch(() => undefined)
+      .finally(() => process.exit(0))
+  }
+  process.once('SIGTERM', () => apagar('SIGTERM'))
+  process.once('SIGINT', () => apagar('SIGINT'))
 }
 
 /**

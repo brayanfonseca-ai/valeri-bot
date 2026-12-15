@@ -15,10 +15,12 @@ export class PaulaQuickReplies {
   private readonly auth = inject(AuthService);
   private readonly _items = signal<QuickReply[]>([]);
   readonly items = this._items.asReadonly();
+  /** Prefijo de la clave en localStorage; cada agente usa el suyo (Valeri lo cambia). */
+  protected readonly prefix: string = PREFIX;
 
   private key() {
     const id = this.auth.user()?.id;
-    return id ? PREFIX + id : null;
+    return id ? this.prefix + id : null;
   }
 
   load() {
@@ -54,4 +56,10 @@ export class PaulaQuickReplies {
   remove(id: string) {
     this.persist(this._items().filter((r) => r.id !== id));
   }
+}
+
+/** Respuestas rápidas de la consola de Valeri: clave propia (jan.valeri.quickReplies.<userId>), sin tocar las de Paula. */
+@Injectable({ providedIn: 'root' })
+export class ValeriQuickReplies extends PaulaQuickReplies {
+  protected override readonly prefix = 'jan.valeri.quickReplies.';
 }

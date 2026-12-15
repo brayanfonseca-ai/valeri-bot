@@ -28,6 +28,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { DeleteItemCommand, DynamoDBClient, GetItemCommand, PutItemCommand, type AttributeValue } from '@aws-sdk/client-dynamodb'
 import { config } from './config'
+import { enModoManual } from './sesiones'
 
 // ── Tipos ───────────────────────────────────────────────────────────────────
 
@@ -251,6 +252,8 @@ const esBotonDePlantilla = (m: MensajeMeta) => m.type === 'button' && decision(m
  * se cancela el cierre (la sesión vuelve a AWAITING_DECISION) y el mensaje sigue a Valeri.
  */
 async function duenoDe(m: MensajeMeta): Promise<'queos' | 'valeri'> {
+  // Conversación con un asesor humano (JAN): nada de QUEOS. El mensaje sigue a Valeri, que lo registra y calla.
+  if (m?.from && (await enModoManual(m.from))) return 'valeri'
   // Valeri no envía plantillas con botones: un botón de plantilla siempre es de QUEOS, incluso
   // si la sesión ya venció (aviso viejo). En ese caso se ignora, como lo hacía la Lambda.
   if (esBotonDePlantilla(m)) return 'queos'

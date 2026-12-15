@@ -26,6 +26,7 @@ export const HABILIDAD_DE_OPCION = {
   agente: 'hablar_agente_rrhh',
   novedades_viales: 'novedades_viales',
   cierre_jornada: 'cierre_jornada',
+  agente_humano: 'escalar_asesor',
 } as const
 
 export type OpcionGobernada = keyof typeof HABILIDAD_DE_OPCION

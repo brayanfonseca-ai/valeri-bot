@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter } from 'rxjs';
 import { CONSOLAS } from '../features/agents/agent-switcher';
 import { PaulaAlerts } from '../features/agents/paula-alerts';
+import { ValeriAlerts } from '../features/agents/valeri-alerts';
 import { AuthService } from '../core/auth.service';
 import { companyName } from '../core/catalog';
 import { AppNotification, NotificationService } from '../core/notifications.service';
@@ -86,11 +87,13 @@ export class Shell {
   );
 
   private readonly paulaAlerts = inject(PaulaAlerts);
+  private readonly valeriAlerts = inject(ValeriAlerts);
   /** Solo el Superadministrador (equivale al ADMIN de Paula) puede vaciar la campana. */
   protected readonly canClearBell = computed(() => this.auth.user()?.role === 'SUPERADMIN');
 
   constructor() {
     this.paulaAlerts.start();
+    this.valeriAlerts.start();
     this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed())
       .subscribe((e) => { this.url.set(e.urlAfterRedirects); this.abrirNodoActual(); if (!this.hovering) this.programarContraer(); });
     queueMicrotask(() => this.abrirNodoActual());

@@ -1,0 +1,348 @@
+<div class="console">
+  <header class="bar">
+    <div class="bar-left">
+      <ph-agent-switcher code="valeri" />
+      @if (canTemplates()) {
+        <button type="button" class="bar-item" (click)="showTemplates.set(true)">
+          <ph-icon name="documento" [size]="14" /> Plantillas
+        </button>
+      }
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Secciones de la consola de Valeri">
+      @for (t of tabs; track t.key) {
+        <button type="button" role="tab" [attr.aria-selected]="tab() === t.key" [class.on]="tab() === t.key" (click)="setTab(t.key)">
+          {{ t.label }}
+          @if (t.key === 'unassigned' && needsCount() > 0) {
+            <span class="badge" [attr.aria-label]="needsCount() + ' requieren asesor'">{{ needsCount() }}</span>
+          }
+        </button>
+      }
+    </nav>
+  </header>
+
+  @if (showTemplates()) { <ph-templates-panel agentCode="valeri" agentName="Valeri" (close)="showTemplates.set(false)" /> }
+
+  @if (!configured()) {
+    <div class="banner banner-warn" role="status">
+      <ph-icon name="alerta" [size]="16" />
+      <span><b>La base de Valeri no está conectada en este entorno (VALERI_DATABASE_URL).</b> Puedes revisar la pantalla, pero las acciones están deshabilitadas.</span>
+    </div>
+  }
+
+    <div class="panes" [class.has-sel]="!!selected()" [class.show-detail]="showDetail()">
+      <!-- Lista -->
+      <aside class="list" aria-label="Lista de conversaciones">
+        <div class="lh"><b>Conversaciones</b><span class="mono">{{ list().length }}</span></div>
+        <div class="filters">
+          <label class="search">
+            <ph-icon name="buscar" [size]="16" />
+            <span class="sr-only">Buscar conversación</span>
+            <input type="search" [ngModel]="q()" (ngModelChange)="q.set($event)" placeholder="Buscar por nombre o últimos dígitos" />
+          </label>
+          <div class="chips" role="group" aria-label="Filtrar por modo">
+            @for (m of modes; track m.key) {
+              <button type="button" class="chip" [class.on]="modeFilter() === m.key" [attr.aria-pressed]="modeFilter() === m.key"
+                (click)="modeFilter.set(modeFilter() === m.key ? '' : m.key)">{{ m.label }}</button>
+            }
+          </div>
+          <label class="status-filter">
+            <span class="sr-only">Filtrar por estado</span>
+            <select class="input" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+              @for (s of statusFilters; track s.key) { <option [value]="s.key">{{ s.label }}</option> }
+            </select>
+          </label>
+        </div>
+
+        @if (listError() && convs().length) {
+          <div class="banner banner-err" role="alert"><ph-icon name="error" [size]="14" /> Sin conexión con el servidor. Reintentando… ({{ listError() }})</div>
+        }
+
+        <div class="items">
+          @for (c of list(); track c.id) {
+            <button type="button" class="item" [class.sel]="selectedId() === c.id" [class.needs]="c.needsAdvisor"
+              [attr.aria-current]="selectedId() === c.id ? 'true' : null" (click)="select(c)">
+              <span class="it-top"><b>{{ c.name }}</b><small>{{ ago(c.lastActivityAt) }}</small></span>
+              <span class="it-sub mono">{{ maskPhone(c.phone) }}</span>
+              <span class="it-prev">{{ c.lastFrom === 'bot' ? 'Valeri: ' : c.lastFrom === 'advisor' ? 'Asesor: ' : '' }}{{ c.last || '—' }}</span>
+              <span class="pills">
+                <span class="tag" [class]="'tag ' + modeTone(c)">{{ modeText(c) }}</span>
+                @if (c.needsAdvisor) { <span class="tag tone-red">Requiere asesor</span> }
+                <span class="assignee">{{ c.assignedToName ? 'Asignada a ' + c.assignedToName : 'Sin asignar' }}</span>
+              </span>
+            </button>
+          } @empty {
+            @if (!loaded()) {
+              <p class="state" role="status">Cargando conversaciones…</p>
+            } @else if (listError()) {
+              <div class="state state-err" role="alert">
+                <ph-icon name="error" [size]="22" />
+                <p>No se pudieron cargar las conversaciones.</p>
+                <small>{{ listError() }}</small>
+                <button type="button" class="btn-ghost" (click)="retry()"><ph-icon name="actualizar" [size]="16" /> Reintentar</button>
+              </div>
+            } @else if (convs().length && filtering()) {
+              <div class="state">
+                <p>Ninguna conversación coincide con la búsqueda o los filtros.</p>
+                <button type="button" class="btn-ghost" (click)="q.set(''); modeFilter.set('')">Limpiar filtros</button>
+              </div>
+            } @else {
+              <div class="state">
+                <ph-icon name="conversaciones" [size]="22" />
+                <p>
+                  @switch (tab()) {
+                    @case ('mine') { No tienes conversaciones asignadas. }
+                    @case ('unassigned') { No hay conversaciones esperando un asesor. }
+                    @case ('closed') { Aún no hay conversaciones cerradas. }
+                    @default { Aún no hay conversaciones. }
+                  }
+                </p>
+              </div>
+            }
+          }
+          @if (hasMore()) {
+            <button type="button" class="btn-ghost sm load-more" [disabled]="loadingMore()" (click)="loadMore()">
+              {{ loadingMore() ? 'Cargando…' : 'Cargar más' }}
+            </button>
+          }
+        </div>
+      </aside>
+
+      <!-- Chat -->
+      <section class="chat" aria-label="Conversación">
+        @if (selected(); as c) {
+          <header class="ch">
+            <div class="ch-l">
+              <button type="button" class="back" (click)="back()" aria-label="Volver a la lista"><ph-icon name="flecha-derecha" [size]="16" /></button>
+              <div>
+                <b>{{ c.name }}</b>
+                @if (c.reactivable) { <span class="tag tone-orange" title="Cerrada por inactividad: puede reactivarse tomándola durante 24 horas desde el último mensaje de la persona">Reactivable 24 h</span> }
+                <small class="mono">{{ maskPhone(c.phone) }} · inicio {{ c.startedAt | date: 'dd MMM, HH:mm' }}</small>
+              </div>
+            </div>
+            <div class="acts">
+              @if (canTake()) {
+                <button type="button" [class]="primaryClass(takeIsPrimary()) + ' sm'" [disabled]="busy()" (click)="take()">Tomar conversación</button>
+              }
+              @if (canAssignSel()) {
+                <label class="assign">
+                  <span class="sr-only">Asignar a</span>
+                  <select class="input" [ngModel]="assignUserId()" (ngModelChange)="assignUserId.set($event)" [disabled]="busy()">
+                    <option value="">Asignar a…</option>
+                    @for (u of assignees(); track u.id) { <option [value]="u.id">{{ u.name }}</option> }
+                  </select>
+                </label>
+                <button type="button" class="btn-ghost sm" [disabled]="busy() || !assignUserId()" (click)="askAssign()">Asignar</button>
+              }
+              @if (canReturn()) {
+                <button type="button" class="btn-ghost sm" [disabled]="busy()" (click)="askReturn()">Devolver a Valeri</button>
+              }
+              @if (canClose()) {
+                <button type="button" class="btn-ghost danger sm" [disabled]="busy()" (click)="askClose()">Cerrar</button>
+              }
+              <button type="button" class="btn-ghost sm detail-btn" [attr.aria-expanded]="showDetail()" (click)="showDetail.set(!showDetail())">Detalle</button>
+            </div>
+          </header>
+
+          @if (actionError()) {
+            <div class="banner banner-err" role="alert"><ph-icon name="error" [size]="14" /> {{ actionError() }}</div>
+          }
+
+          <div class="msgs" #msgsBox (scroll)="onMsgsScroll($event)" tabindex="0" role="log" aria-label="Mensajes de la conversación">
+            @if (msgsLoading() && !messages().length) {
+              <p class="state" role="status">Cargando mensajes…</p>
+            } @else if (msgsError() && !messages().length) {
+              <div class="state state-err" role="alert">
+                <p>No se pudieron cargar los mensajes.</p>
+                <small>{{ msgsError() }}</small>
+                <button type="button" class="btn-ghost" (click)="retryMessages()"><ph-icon name="actualizar" [size]="16" /> Reintentar</button>
+              </div>
+            } @else {
+              @if (hasOlder()) {
+                <button type="button" class="btn-ghost sm older" [disabled]="loadingOlder()" (click)="loadOlder()">
+                  {{ loadingOlder() ? 'Cargando…' : 'Cargar mensajes anteriores' }}
+                </button>
+              }
+              @for (m of messages(); track m.id) {
+                <div class="msg" [class]="'msg ' + m.from">
+                  <span class="who">{{ msgLabel(m, c) }}</span>
+                  <p>{{ m.text }}</p>
+                  <small class="mono">
+                    {{ m.at | date: 'HH:mm:ss' }}
+                    @if (m.deliveryStatus === 'FAILED') { · <span class="fail">no entregado</span> }
+                    @else if (m.deliveryStatus === 'PENDING' && m.from !== 'user' && m.from !== 'note') { · enviando… }
+                  </small>
+                </div>
+              } @empty {
+                <p class="muted">Sin mensajes en esta conversación.</p>
+              }
+              @for (p of pendingForSelected(); track p.key) {
+                <div class="msg" [class]="'msg pend ' + (p.note ? 'note' : 'advisor')" [class.failed]="p.state === 'failed'">
+                  <span class="who">{{ p.note ? 'Nota interna' : 'Tú' }}</span>
+                  <p>{{ p.text }}</p>
+                  <small class="mono">
+                    @if (p.state === 'sending') { Enviando… } @else {
+                      <span class="fail">{{ p.error }}</span>
+                      <button type="button" class="link" (click)="retrySend(p.key)">Reintentar</button>
+                      <button type="button" class="link" (click)="discardPending(p.key)">Descartar</button>
+                    }
+                  </small>
+                </div>
+              }
+            }
+          </div>
+
+          @if (composerVisible()) {
+            <div class="composer">
+              @if (suggestion() && !noteMode()) {
+                <div class="suggest">
+                  <span>Sugerencia de ortografía: <i>{{ suggestion() }}</i></span>
+                  <button type="button" class="btn-ghost sm" (click)="applySuggestion()">Aplicar corrección</button>
+                </div>
+              }
+              @if (showQuick()) {
+                <div class="quick" role="region" aria-label="Respuestas rápidas">
+                  <div class="quick-list">
+                    @for (r of quick.items(); track r.id) {
+                      <span class="qr">
+                        <button type="button" class="btn-ghost sm" [title]="r.text" (click)="insertQuick(r.text)">{{ r.title }}</button>
+                        <button type="button" class="qr-x" (click)="editQuick(r)" [attr.aria-label]="'Editar respuesta rápida ' + r.title"><ph-icon name="editar" [size]="12" /></button>
+                        <button type="button" class="qr-x" (click)="removeQuick(r)" [attr.aria-label]="'Eliminar respuesta rápida ' + r.title"><ph-icon name="cerrar" [size]="12" /></button>
+                      </span>
+                    } @empty { <small class="muted0">Aún no tienes respuestas rápidas. Crea la primera abajo (solo tú las ves).</small> }
+                  </div>
+                  <div class="quick-new">
+                    <label><span class="sr-only">Título</span><input class="input" [ngModel]="qrTitle()" (ngModelChange)="qrTitle.set($event)" placeholder="Título (ej. Saludo)" maxlength="40" /></label>
+                    <label><span class="sr-only">Texto</span><input class="input" [ngModel]="qrText()" (ngModelChange)="qrText.set($event)" placeholder="Texto del mensaje" /></label>
+                    <button type="button" class="btn-ghost sm" (click)="addQuick()">{{ qrEditId() ? 'Actualizar' : 'Guardar' }}</button>
+                    @if (qrEditId()) { <button type="button" class="btn-ghost sm" (click)="cancelQuickEdit()">Cancelar</button> }
+                  </div>
+                </div>
+              }
+              @if (sugerencias(); as sug) {
+                <div class="chips" role="listbox" aria-label="Sugerencias de ortografía">
+                  @for (s of sug.sugerencias; track s) {
+                    <button type="button" class="chip" (click)="applyChip(s)" [title]="'Reemplazar «' + sug.palabra + '» por «' + s + '»'">{{ s }}</button>
+                  }
+                </div>
+              }
+              <div class="comp-row" [class.is-note]="noteMode()">
+                <label class="grow">
+                  <span class="sr-only">{{ noteMode() ? 'Nota interna' : 'Mensaje para el cliente' }}</span>
+                  <textarea #composerBox class="input" rows="2" [value]="draft()" (input)="onInput($event)" (keydown)="onKey($event)"
+                    [placeholder]="noteMode() ? 'Nota interna (el cliente no la ve)…' : 'Escribe un mensaje. Enter envía, Shift+Enter agrega una línea.'"></textarea>
+                </label>
+                <div class="comp-side">
+                  <label class="toggle"><input type="checkbox" [checked]="noteMode()" (change)="noteMode.set($any($event.target).checked)" /> Nota interna</label>
+                  <button type="button" class="btn-ghost sm" [attr.aria-expanded]="showQuick()" (click)="showQuick.set(!showQuick())">Respuestas rápidas</button>
+                  <button type="button" [class]="primaryClass(true) + ' sm'" [disabled]="!draft().trim()" (click)="send()">{{ noteMode() ? 'Guardar nota' : 'Enviar' }}</button>
+                </div>
+              </div>
+            </div>
+          } @else {
+            <div class="hint">
+              @if (c.status === 'Cerrada' && c.reactivable) { Cerrada por inactividad. Tómala para reactivarla y responder (disponible 24 horas desde el último mensaje de la persona). }
+              @else if (c.status === 'Cerrada') { Conversación cerrada{{ c.closeReason ? ': ' + c.closeReason : '' }}. }
+              @else if (!canOperate()) { Tu rol solo permite consultar esta conversación. }
+              @else if (c.mode !== 'MANUAL') { {{ c.mode === 'AGENT' ? 'El agente IA' : 'Valeri' }} atiende esta conversación. Toma la conversación para escribir. }
+              @else { Esta conversación la atiende {{ c.assignedToName || 'otro asesor' }}. Tómala o pide que te la asignen para escribir. }
+              Se actualiza cada {{ pollSeconds }} s.
+            </div>
+          }
+        } @else {
+          <div class="placeholder">
+            <ph-icon name="conversaciones" [size]="34" />
+            <p>Selecciona una conversación.</p>
+          </div>
+        }
+      </section>
+
+      <!-- Detalle -->
+      <aside class="detail" aria-label="Detalle de la conversación">
+        <div class="lh"><b>Detalle</b>
+          <button type="button" class="detail-close" (click)="showDetail.set(false)" aria-label="Cerrar detalle"><ph-icon name="cerrar" [size]="14" /></button>
+        </div>
+        @if (selected(); as c) {
+          <dl>
+            <dt>Contacto</dt><dd>{{ c.name }}</dd>
+            <dt>Teléfono</dt><dd class="mono">{{ maskPhone(c.phone) }}</dd>
+            <dt>Identidad</dt><dd>{{ c.verified ? 'Verificado' : 'Sin verificar' }}</dd>
+            @if (c.verifiedAt) { <dt>Verificado el</dt><dd class="mono">{{ c.verifiedAt | date: 'dd/MM/yyyy HH:mm' }}</dd> }
+            @if (c.phoneDeclared) { <dt>Celular declarado</dt><dd class="mono">{{ c.phoneDeclared }}</dd> }
+            <dt>Estado</dt><dd>{{ c.status }}{{ c.reactivable ? ' · reactivable 24 h' : '' }}</dd>
+            <dt>Modo</dt><dd><span class="tag" [class]="'tag ' + modeTone(c)">{{ c.modeLabel }}</span></dd>
+            <dt>Asignada a</dt><dd>{{ c.assignedToName || 'Sin asignar' }}</dd>
+            <dt>Inicio</dt><dd class="mono">{{ c.startedAt | date: 'dd/MM/yyyy HH:mm' }}</dd>
+            <dt>Última actividad</dt><dd class="mono">{{ c.lastActivityAt | date: 'dd/MM HH:mm:ss' }}</dd>
+            <dt>Mensajes</dt><dd class="mono">{{ c.messageCount }}</dd>
+            @if (c.closeReason) { <dt>Motivo de cierre</dt><dd>{{ c.closeReason }}</dd> }
+            @if (c.closedAt) { <dt>Cerrada</dt><dd class="mono">{{ c.closedAt | date: 'dd/MM HH:mm' }}</dd> }
+            @if (canAssign()) {
+              <dt>ID de sesión</dt>
+              <dd class="mono">{{ c.id }} <button type="button" class="link" (click)="copyId(c.id)">{{ copied() ? 'copiado' : 'copiar' }}</button></dd>
+              <dt>Versión</dt><dd class="mono">{{ c.version }}</dd>
+            }
+          </dl>
+
+          @if (canAssign()) {
+            <h4>Auditoría</h4>
+            @if (auditError()) { <p class="muted" role="alert">{{ auditError() }}</p> }
+            @else if (!audit().length) { <p class="muted">Sin eventos registrados.</p> }
+            @else {
+              <ol class="timeline">
+                @for (e of audit(); track e.id) {
+                  <li><span class="mono">{{ e.at | date: 'dd/MM HH:mm:ss' }}</span> <b>{{ auditActionLabel(e.action) }}</b> <small>{{ e.actorName || (e.actorType === 'USER' ? 'Usuario' : e.actorType === 'BOT' ? 'Valeri' : 'Sistema') }}</small></li>
+                }
+              </ol>
+            }
+          }
+        } @else {
+          <p class="muted">Sin selección.</p>
+        }
+
+        <h4>Cola de envío</h4>
+        @if (status(); as s) {
+          <div class="queue">
+            <span class="tag" [class]="'tag ' + (queueWarn(s) ? 'tone-orange' : 'tone-green')">
+              {{ queueWarn(s) ? 'Requiere atención' : 'Cola al día' }}
+            </span>
+            <dl class="mini">
+              <dt>Pendientes</dt><dd class="mono">{{ s.queue.pending }}</dd>
+              <dt>Enviando</dt><dd class="mono">{{ s.queue.sending }}</dd>
+              <dt>Enviados</dt><dd class="mono">{{ s.queue.sent }}</dd>
+              <dt>Fallidos</dt><dd class="mono">{{ s.queue.failed }}</dd>
+              @if (s.queue.oldestPendingAgeMs) { <dt>Más antiguo</dt><dd class="mono">{{ Math.round(s.queue.oldestPendingAgeMs / 1000) }} s</dd> }
+            </dl>
+          </div>
+        } @else {
+          <p class="muted">Sin datos de la cola.</p>
+        }
+      </aside>
+    </div>
+  <!-- Confirmación -->
+  <dialog #confirmDlg class="dlg" aria-labelledby="vl-confirm-title" (close)="onConfirmClosed()">
+    @if (confirmSpec(); as s) {
+      <h2 id="vl-confirm-title">{{ s.title }}</h2>
+      <p>{{ s.body }}</p>
+      @if (s.withReason) {
+        <label class="fld"><span>Motivo (opcional)</span>
+          <input class="input" [ngModel]="confirmReason()" (ngModelChange)="confirmReason.set($event)" maxlength="300" autocomplete="off" /></label>
+      }
+      <div class="dlg-acts">
+        <button type="button" class="btn-ghost" (click)="closeConfirm()">Cancelar</button>
+        <button type="button" [class]="s.danger ? 'btn-ghost danger' : 'btn-grad'" (click)="confirmYes()">{{ s.confirm }}</button>
+      </div>
+    }
+  </dialog>
+
+  <!-- Avisos -->
+  <div class="sr-only" role="status" aria-live="polite">{{ liveMsg() }}</div>
+  <div class="toasts" role="status" aria-live="polite">
+    @for (t of toasts(); track t.id) {
+      <div class="toast" [class]="'toast t-' + t.tone">
+        <span>{{ t.text }}</span>
+        <button type="button" (click)="dismissToast(t.id)" aria-label="Cerrar aviso"><ph-icon name="cerrar" [size]="12" /></button>
+      </div>
+    }
+  </div>
+</div>

@@ -192,6 +192,21 @@ export const MSG = {
     error: 'No pude consultar las novedades viales en este momento 🙏 Intenta de nuevo en unos minutos. Escribe *menú* para volver.',
   },
 
+  /** Opción "Hablar con un asesor": la conversación pasa a un asesor humano desde JAN (mismo texto que Paula). */
+  asesor: {
+    derivado: [
+      '👤 ¡Con gusto! Te estamos comunicando con uno de nuestros asesores.',
+      '',
+      'Un miembro de nuestro equipo retomará tu conversación por este mismo chat tan pronto esté disponible.',
+      '',
+      '🕗 *Horario de atención:* lunes a viernes, de 8:00 a. m. a 5:00 p. m.',
+      '',
+      '*Te informamos cordialmente que los días festivos no se atienden solicitudes con el asesor.*',
+      '',
+      'Si escribes fuera de este horario, no te preocupes: tu mensaje queda registrado y te responderemos apenas iniciemos labores. ¡Gracias por tu paciencia! 🙌',
+    ].join('\n'),
+  },
+
   /** Respuesta temporal mientras una opción del menú no está desarrollada. */
   opcionEnConstruccion: (titulo: string) => `🚧 *${titulo}* estará disponible muy pronto.`,
   /** Habilidad deshabilitada en el portal de gobierno (ventana de mantenimiento). */

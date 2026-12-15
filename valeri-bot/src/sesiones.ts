@@ -73,6 +73,8 @@ async function sesionAbierta(waId: string, nombrePerfil?: string): Promise<strin
     orderBy: { startedAt: 'desc' },
   })
   if (abierta && ahora.getTime() - abierta.lastActivityAt.getTime() <= TIMEOUT_MS()) return abierta.id
+  // Con un asesor (MANUAL) la sesión no vence por inactividad: la cierra el asesor desde JAN.
+  if (abierta?.mode === 'MANUAL') return abierta.id
 
   if (abierta) await cerrar(abierta.id, waId, 'TIMEOUT')
   const nueva = await prisma.session.create({ data: { waId } })
@@ -143,6 +145,48 @@ export function marcarModoAgente(
     })
     return sessionId
   })
+}
+
+// ── Atención por asesor (mode = 'MANUAL') ───────────────────────────────────
+
+/**
+ * ¿La conversación del número está con un asesor (sesión ACTIVE en MANUAL)? Se lee DENTRO de la cola
+ * del número, así el mensaje entrante ya está registrado. Si falla la base responde false (el bot sigue
+ * como siempre: ante la duda, no deja a nadie sin respuesta).
+ */
+export async function enModoManual(waId: string): Promise<boolean> {
+  const r = await enCola(waId, async () => {
+    const s = await prisma.session.findFirst({ where: { waId, status: 'ACTIVE' }, orderBy: { startedAt: 'desc' }, select: { mode: true } })
+    return s?.mode === 'MANUAL'
+  })
+  return r === true
+}
+
+/**
+ * La persona pidió un asesor (opción "Hablar con un asesor"): la sesión pasa a MANUAL sin asignar y el
+ * bot calla hasta que JAN la devuelva. Devuelve false si no se pudo (el bot debe responder otra cosa).
+ */
+export async function solicitarAsesor(waId: string): Promise<boolean> {
+  const r = await enCola(waId, async () => {
+    const sessionId = await sesionAbierta(waId)
+    const actual = await prisma.session.findUnique({ where: { id: sessionId }, select: { mode: true } })
+    if (actual?.mode === 'MANUAL') return true // ya estaba con asesor: no se duplica la solicitud
+    await prisma.session.update({
+      where: { id: sessionId },
+      data: {
+        mode: 'MANUAL',
+        assignedTo: null,
+        assignedToName: null,
+        advisorRequestedAt: new Date(),
+        version: { increment: 1 },
+        agentMode: false,
+        agentKind: null,
+      },
+    })
+    await evento('HANDOFF_REQUESTED', { waId, sessionId, detail: { origen: 'menu' } })
+    return true
+  })
+  return r === true
 }
 
 /** Evento de auditoría (sin cédula ni teléfono en `detail`). Mejor esfuerzo. */
@@ -279,7 +323,8 @@ export function iniciarBarridoSesiones(alCerrar?: (waId: string) => Promise<void
     try {
       const corte = new Date(Date.now() - TIMEOUT_MS())
       const vencidas = await prisma.session.findMany({
-        where: { status: 'ACTIVE', lastActivityAt: { lt: corte } },
+        // Las sesiones con asesor (MANUAL) no se cierran ni se avisan por inactividad.
+        where: { status: 'ACTIVE', mode: { not: 'MANUAL' }, lastActivityAt: { lt: corte } },
         select: { id: true, waId: true },
         take: 200,
       })
@@ -288,7 +333,7 @@ export function iniciarBarridoSesiones(alCerrar?: (waId: string) => Promise<void
         const cerro = await enCola(s.waId, async () => {
           // Se vuelve a comprobar dentro de la cola: pudo llegar un mensaje mientras tanto.
           const actual = await prisma.session.findUnique({ where: { id: s.id } })
-          if (actual?.status !== 'ACTIVE' || actual.lastActivityAt >= corte) return false
+          if (actual?.status !== 'ACTIVE' || actual.mode === 'MANUAL' || actual.lastActivityAt >= corte) return false
           await cerrar(s.id, s.waId, 'TIMEOUT')
           return true
         })
