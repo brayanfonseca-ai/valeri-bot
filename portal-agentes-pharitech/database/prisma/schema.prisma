@@ -179,6 +179,8 @@ model Agent {
   serviceAccounts ServiceAccount[]
   assignments     AccessAssignment[]
   accessPolicies  AccessPolicySimple[]
+  // Solo lado inverso de la relacion (no cambia la tabla agents).
+  agentConversations AgentConversation[]
 
   @@map("agents")
 }
@@ -473,4 +475,75 @@ model TemplateSend {
   @@index([templateId, createdAt])
   @@index([batchId])
   @@map("template_sends")
+}
+
+// ───────────── Conversaciones de agentes SIN fuente propia (p. ej. AGT-0004, AgentCore) ─────────────
+// Las alimenta POST /runtime/conversations/events con el JWT de un usuario del portal.
+
+enum AgentConversationStatus {
+  ACTIVE
+  CLOSED
+}
+
+model AgentConversation {
+  id                String                  @id @default(uuid()) @db.Uuid
+  agentId           String                  @map("agent_id") @db.Uuid
+  externalSessionId String                  @map("external_session_id")
+  userRef           String?                 @map("user_ref")   // ENMASCARADO (••• ••• 4567): es lo unico que se expone
+  userRaw           String?                 @map("user_raw")   // identificador completo; nunca sale por la API
+  channel           String?
+  status            AgentConversationStatus @default(ACTIVE)
+  mode              String?
+  startedAt         DateTime                @map("started_at") @db.Timestamptz
+  lastActivityAt    DateTime                @map("last_activity_at") @db.Timestamptz
+  closedAt          DateTime?               @map("closed_at") @db.Timestamptz
+  closeReason       String?                 @map("close_reason")
+  messageCount      Int                     @default(0) @map("message_count")
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz
+
+  agent       Agent               @relation(fields: [agentId], references: [id])
+  messages    AgentMessage[]
+  traceEvents AgentTraceEvent[]
+
+  @@unique([agentId, externalSessionId])
+  @@index([agentId, lastActivityAt])
+  @@map("agent_conversations")
+}
+
+model AgentMessage {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  eventId        String   @unique @map("event_id")
+  from           String   @map("from_role") // user | bot
+  type           String   @default("text")
+  text           String
+  at             DateTime @db.Timestamptz
+
+  conversation AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, at])
+  @@map("agent_messages")
+}
+
+model AgentTraceEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  eventId        String   @unique @map("event_id")
+  kind           String   // tool_call | tool_result | model | error | other
+  tool           String?
+  input          Json?
+  output         Json?
+  truncated      Boolean  @default(false)
+  latencyMs      Int?     @map("latency_ms")
+  error          String?
+  tokensIn       Int?     @map("tokens_in")
+  tokensOut      Int?     @map("tokens_out")
+  costUsd        Decimal? @map("cost_usd") @db.Decimal(12, 6)
+  at             DateTime @db.Timestamptz
+
+  conversation AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, at])
+  @@map("agent_trace_events")
 }
