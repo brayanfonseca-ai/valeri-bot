@@ -30,6 +30,9 @@ import { ValeriConversationsController } from './modules/valeri/valeri-conversat
 import { ValeriSource } from './modules/valeri/valeri-source';
 import { ValeriService } from './modules/valeri/valeri.service';
 import { ConversationsController } from './modules/conversations/conversations.controller';
+import { AgentConversationsController, RuntimeConversationsController } from './modules/conversations/agent-ingest.controller';
+import { AgentIngestService } from './modules/conversations/agent-ingest.service';
+import { AgentStoreSource } from './modules/conversations/agent-store.source';
 import { ArchiveController, ArchiveService } from './modules/archive/archive.controller';
 import { RuntimeSkillsController } from './modules/runtime/runtime-skills.controller';
 import { TemplatesController } from './modules/templates/templates.controller';
@@ -57,6 +60,8 @@ import { PaulaSource } from './modules/paula/paula-source';
     WhatsappUsersController,
     ValeriConversationsController,
     ConversationsController,
+    RuntimeConversationsController,
+    AgentConversationsController,
     ArchiveController,
     RuntimeSkillsController,
     TemplatesController,
@@ -82,6 +87,8 @@ import { PaulaSource } from './modules/paula/paula-source';
     ValeriService,
     PaulaSource,
     PaulaService,
+    AgentStoreSource,
+    AgentIngestService,
     ArchiveService,
     TemplatesService,
     MetaWhatsappClient,

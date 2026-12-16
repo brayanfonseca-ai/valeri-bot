@@ -64,9 +64,16 @@ tags:
   - name: Políticas de acceso
     description: Políticas ALLOW/DENY por empresa o usuario sobre un agente. Permisos `policies.manage`, `policies.delete`.
   - name: Autorización (runtime)
-    description: Motor de autorización consumido por los bots (esqueleto, deniega por defecto).
+    description: Evaluación de habilidades con regla simple (agente y habilidad ACTIVE, sin DENY aplicable). Requiere JWT.
   - name: Conversaciones
     description: Conversaciones de todos los agentes (solo lectura, teléfonos enmascarados). Se filtra por `agentId`; vacío = todos los agentes.
+  - name: Conversaciones de agentes nuevos
+    description: |
+      Agentes sin base propia (p. ej. `agente_prueba_2`, AGT-0004, en AgentCore). Su interfaz envía cada turno y su traza
+      con `POST /runtime/conversations/events` usando el **mismo token de login del portal** (8 h: renovar con
+      `POST /auth/login` antes de que venza o al recibir 401). Permiso: SUPERADMIN o `conversations.operate`.
+      Se leen con `/admin/conversations/search` y `/admin/conversations/messages` (`includeTrace`) y con
+      `GET /admin/agent-conversations/{id}/trace`.
   - name: Gobierno de habilidades (bots)
     description: Lo que consulta cada bot para saber qué opciones ofrecer. Suspender una habilidad = ventana de mantenimiento.
   - name: Archivo
@@ -1260,13 +1267,22 @@ paths:
     post:
       tags: [Autorización (runtime)]
       operationId: evaluarAutorizacionRuntime
-      summary: Evalúa si un bot puede ejecutar una habilidad (esqueleto)
+      summary: Evalúa si se puede ejecutar una habilidad de un agente (regla simple)
       description: |
-        **Esqueleto.** Aún no hay autenticación de servicio ni contexto de usuario verificado, por lo que no se
-        puede resolver empresa ni rol: **siempre responde `allowed: false` con `reasonCode: CONTEXT_UNRESOLVED`**
-        y `policyVersion: n/a`. Valida el cuerpo, pero no usa sus valores. Responde 201 (POST por defecto).
-        Códigos que definirá el motor: `IDENTITY_INACTIVE`, `COMPANY_AGENT_DISABLED`, `SKILL_UNAVAILABLE`,
-        `EXPLICIT_DENY`, `NO_GRANT`, `OUT_OF_SCOPE`, `ALLOW`, `CONTEXT_UNRESOLVED`.
+        **Requiere JWT** (no es pública): la persona evaluada es el usuario del token. Regla determinista, en este orden
+        (`policyVersion: simple-v1`):
+
+        1. El agente (`agentCode`: código, referencia `AGT-xxxx` o UUID) existe → si no, `AGENT_NOT_FOUND`.
+        2. El agente está `ACTIVE` y no archivado → si no, `AGENT_NOT_ACTIVE`.
+        3. La habilidad (`skillCode`: código, referencia `HAB-xxxx` o UUID) existe en ese agente → si no, `SKILL_NOT_FOUND`.
+        4. La habilidad está `ACTIVE` y no archivada → si no, `SKILL_NOT_ACTIVE`.
+        5. Ninguna política `DENY` activa y vigente aplica al usuario o a su empresa sobre el agente → si hay, `POLICY_DENY`.
+        6. Si todo se cumple: `allowed: true`, `reasonCode: ALLOW`.
+
+        Si faltan datos (usuario del token no resoluble, valores vacíos): `allowed: false`, `CONTEXT_UNRESOLVED`,
+        `policyVersion: n/a`. Solo el `DENY` explícito bloquea; no se exige una política `ALLOW`
+        (para eso está `/admin/access-policies/evaluate`). `resource` se valida pero aún no interviene en la decisión.
+        Cada llamada devuelve un `decisionId` nuevo. Responde 201 (POST por defecto).
       requestBody:
         required: true
         content:
@@ -1281,19 +1297,30 @@ paths:
                 id: NOV-123
       responses:
         '201':
-          description: Decisión del motor.
+          description: Decisión.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DecisionRuntimeRespuesta'
-              example:
-                data:
-                  allowed: false
-                  decisionId: 5d0c7a9e-3b2f-4e1d-9c8b-7a6f5e4d3c2b
-                  reasonCode: CONTEXT_UNRESOLVED
-                  policyVersion: n/a
+              examples:
+                permitido:
+                  value:
+                    data:
+                      allowed: true
+                      decisionId: 5d0c7a9e-3b2f-4e1d-9c8b-7a6f5e4d3c2b
+                      reasonCode: ALLOW
+                      policyVersion: simple-v1
+                habilidadInactiva:
+                  value:
+                    data:
+                      allowed: false
+                      decisionId: 8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+                      reasonCode: SKILL_NOT_ACTIVE
+                      policyVersion: simple-v1
         '400':
           $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
   /admin/conversations/search:
     post:
       tags: [Conversaciones]
@@ -1308,8 +1335,12 @@ paths:
         Cada conversación trae el objeto `agent` para saber de qué agente es. Las conversaciones se ordenan de la
         más reciente a la más antigua y los teléfonos salen enmascarados (`••• ••• 4567`).
 
+        Los agentes sin base propia (p. ej. `agente_prueba_2`, AgentCore) se leen de las tablas que llena
+        `POST /runtime/conversations/events`; su identificador de usuario sale enmascarado dejando los últimos 4.
+
         `sources` indica, por agente, de dónde salieron los datos: `OK` (consultado), `SIN_FUENTE` (el agente aún no
-        tiene una fuente de conversaciones conectada; hoy la tienen Valeri y Paula) o `ERROR` (la fuente falló; el resto
+        tiene una fuente de conversaciones conectada; la tienen Valeri, Paula y los agentes `AI_AGENT` o con
+        conversaciones ingestadas) o `ERROR` (la fuente falló; el resto
         de agentes se devuelve igual). Responde 404 si `agentId` no corresponde a ningún agente.
       requestBody:
         required: true
@@ -1373,6 +1404,11 @@ paths:
         conversaciones en su propia fuente. `from` es `user` (entrante) o `bot` (saliente). Si el mensaje no tiene
         texto (lista, botones, ventana, documento, imagen), `text` trae una descripción legible.
         Responde 404 si el agente no existe, si no tiene fuente conectada o si la conversación no existe.
+
+        **`includeTrace`** (opcional, `false` por defecto): en agentes de ingesta (p. ej. `agente_prueba_2`) añade los
+        eventos de traza intercalados por fecha como `{ id, from: 'trace', type: 'trace', kind, tool, latencyMs, error, at }`.
+        El detalle completo (input/output, tokens, costo) está en `GET /admin/agent-conversations/{id}/trace`.
+        En Valeri y Paula se ignora.
       requestBody:
         required: true
         content:
@@ -1396,6 +1432,156 @@ paths:
                 agent: { id: e55398f8-e049-48cb-b1f4-0bb7bf91af31, ref: AGT-0002, code: valeri, name: Valeri }
         '400':
           $ref: '#/components/responses/SolicitudInvalida'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /runtime/conversations/events:
+    post:
+      tags: [Conversaciones de agentes nuevos]
+      operationId: ingestarEventosConversacion
+      summary: Ingesta de conversaciones, mensajes y traza de un agente sin fuente propia
+      description: |
+        La interfaz de chat de un agente (p. ej. `agente_prueba_2`, AGT-0004, en Amazon Bedrock AgentCore) envía aquí
+        cada turno y su traza, en lotes de hasta **200 eventos**.
+
+        **Autenticación.** Es el **mismo token de login del portal** (`Authorization: Bearer <jwt>`): no hay claves de
+        servicio ni API keys. El token **dura 8 horas**: la interfaz debe renovarlo con `POST /auth/login` antes de que
+        venza o al recibir un `401`, y reintentar el lote (es idempotente).
+
+        **Permiso.** Rol `SUPERADMIN` o permiso `conversations.operate` (el mismo que usan las escrituras de Valeri y
+        Paula). Sin él responde 403. Usa un usuario ACTIVO dedicado a la interfaz con un rol que tenga ese permiso.
+
+        **Tipos de evento** (`type`): `conversation` (upsert por agente + `externalSessionId`), `message` y `trace`.
+        Si llega un `message` o `trace` de una sesión inexistente, la conversación se crea sola (ACTIVE).
+
+        **Idempotencia.** Se procesa todo el lote en una transacción. Un `eventId` ya guardado (o repetido en el lote) se
+        ignora y suma a `duplicates`. Los eventos `conversation` no guardan `eventId`: se reaplican sin efecto adverso y
+        siempre cuentan en `accepted`.
+
+        **Límites.** `text` ≤ 20000 caracteres; `input`/`output` de traza ≤ ~50 KB cada uno (si exceden se recortan y
+        la traza queda `truncated: true`); cuerpo ≤ 2 MB (el proxy puede limitar a 1 MB: mantén los lotes pequeños).
+        Solo agentes **sin fuente propia**: con `valeri` o `paula` responde 400.
+
+        **Privacidad.** `user` se guarda completo pero solo se expone enmascarado. La auditoría del portal
+        (`AGENT_INGEST`) registra cuentas por llamada, nunca texto de mensajes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestaEventosDto'
+            examples:
+              loteCompleto:
+                summary: Lote con los tres tipos de evento
+                value:
+                  agentId: agente_prueba_2
+                  events:
+                    - eventId: evt-conv-0001
+                      type: conversation
+                      externalSessionId: sess-7f3a
+                      user: '573001234567'
+                      channel: web
+                      status: ACTIVE
+                      mode: Agente IA
+                      startedAt: '2026-12-16T10:00:00Z'
+                    - eventId: evt-msg-0001
+                      type: message
+                      externalSessionId: sess-7f3a
+                      from: user
+                      text: Hola, necesito el estado de mi pedido
+                      at: '2026-12-16T10:00:02Z'
+                    - eventId: evt-trc-0001
+                      type: trace
+                      externalSessionId: sess-7f3a
+                      kind: tool_call
+                      tool: consultar_pedido
+                      input: { pedido: 'P-123' }
+                      output: { estado: 'EN_CAMINO' }
+                      latencyMs: 420
+                      tokensIn: 812
+                      tokensOut: 96
+                      costUsd: 0.0021
+                      at: '2026-12-16T10:00:03Z'
+                    - eventId: evt-msg-0002
+                      type: message
+                      externalSessionId: sess-7f3a
+                      messageType: text
+                      from: bot
+                      text: Tu pedido P-123 va en camino.
+                      at: '2026-12-16T10:00:04Z'
+                    - eventId: evt-conv-0002
+                      type: conversation
+                      externalSessionId: sess-7f3a
+                      status: CLOSED
+                      closedAt: '2026-12-16T10:05:00Z'
+                      closeReason: Finalizada por el usuario
+      responses:
+        '200':
+          description: Lote procesado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestaEventosRespuesta'
+              example:
+                data:
+                  accepted: 5
+                  duplicates: 0
+                  conversationIds:
+                    sess-7f3a: 4cbdd826-1c92-417f-991c-0841f137a4fd
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
+        '403':
+          $ref: '#/components/responses/SinPermiso'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+  /admin/agent-conversations/{id}/trace:
+    get:
+      tags: [Conversaciones de agentes nuevos]
+      operationId: trazaConversacionAgente
+      summary: Traza de una conversación de agente ingestada
+      description: |
+        Eventos de traza ordenados por fecha, con `input`/`output` completos (o recortados si `truncated`), tokens y
+        costo, más un `summary` calculado sobre toda la conversación (totales de tokens, costo en USD, latencia media y
+        errores). Mismo acceso que `/admin/conversations/*`: cualquier usuario autenticado. El `id` es el de la
+        conversación (`data[].id` de `/admin/conversations/search` o `conversationIds` de la ingesta).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Traza paginada y resumen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrazaAgenteRespuesta'
+              example:
+                conversation:
+                  id: 4cbdd826-1c92-417f-991c-0841f137a4fd
+                  externalSessionId: sess-7f3a
+                  status: ACTIVE
+                  agent: { id: e55398f8-e049-48cb-b1f4-0bb7bf91af31, ref: AGT-0004, code: agente_prueba_2, name: Jefe IA }
+                data:
+                  - id: 0b9d4c52-6c1c-4a0e-9d57-2f3d9a1a7c10
+                    eventId: evt-trc-0001
+                    kind: tool_call
+                    tool: consultar_pedido
+                    input: { pedido: 'P-123' }
+                    output: { estado: 'EN_CAMINO' }
+                    truncated: false
+                    latencyMs: 420
+                    error: null
+                    tokensIn: 812
+                    tokensOut: 96
+                    costUsd: 0.0021
+                    at: '2026-12-16T10:00:03.000Z'
+                summary: { events: 1, tokensIn: 812, tokensOut: 96, costUsd: 0.0021, avgLatencyMs: 420, errors: 0 }
+                page: { limit: 100, offset: 0, total: 1 }
+        '400':
+          $ref: '#/components/responses/SolicitudInvalida'
+        '401':
+          $ref: '#/components/responses/NoAutenticado'
         '404':
           $ref: '#/components/responses/NoEncontrado'
   /runtime/agents/{code}/skills:
@@ -2255,6 +2441,11 @@ components:
         type: string
         format: uuid
   responses:
+    SinPermiso:
+      description: El usuario del token no tiene el permiso requerido (`conversations.operate`) ni es SUPERADMIN.
+      content:
+        application/json:
+          example: { statusCode: 403, message: 'Tu rol no tiene el permiso "Atender conversaciones" (conversations.operate). Pídelo en Roles → Matriz.', error: Forbidden }
     NoAutenticado:
       description: Falta el token, es inválido o venció, o el usuario ya no está activo.
       content:
@@ -2958,8 +3149,12 @@ components:
         decisionId: { type: string, format: uuid }
         reasonCode:
           type: string
-          enum: [IDENTITY_INACTIVE, COMPANY_AGENT_DISABLED, SKILL_UNAVAILABLE, EXPLICIT_DENY, NO_GRANT, OUT_OF_SCOPE, ALLOW, CONTEXT_UNRESOLVED]
-        policyVersion: { type: string }
+          description: |
+            Regla simple vigente (`policyVersion: simple-v1`): `ALLOW`, `AGENT_NOT_FOUND`, `AGENT_NOT_ACTIVE`,
+            `SKILL_NOT_FOUND`, `SKILL_NOT_ACTIVE`, `POLICY_DENY`, `CONTEXT_UNRESOLVED` (`policyVersion: n/a`).
+            Los demás códigos pertenecen al motor completo (`AuthorizationEngine.evaluate`), aún no expuesto.
+          enum: [ALLOW, AGENT_NOT_FOUND, AGENT_NOT_ACTIVE, SKILL_NOT_FOUND, SKILL_NOT_ACTIVE, POLICY_DENY, CONTEXT_UNRESOLVED, IDENTITY_INACTIVE, COMPANY_AGENT_DISABLED, SKILL_UNAVAILABLE, EXPLICIT_DENY, NO_GRANT, OUT_OF_SCOPE]
+        policyVersion: { type: string, example: simple-v1 }
     EventoAuditoria:
       type: object
       description: |
@@ -3017,6 +3212,139 @@ components:
           description: 'Id del agente dueño de la conversación: UUID, código o referencia.'
           example: valeri
         conversationId: { type: string, maxLength: 120, description: 'UUID en Valeri; en Paula es el id de sesión (`SES#...`).' }
+        includeTrace:
+          type: boolean
+          default: false
+          description: |
+            Solo agentes de ingesta (p. ej. `agente_prueba_2`). Si es `true`, intercala los eventos de traza como
+            mensajes `from: trace` ordenados por fecha. Por defecto `false` (formato anterior, sin cambios).
+    EventoIngestaBase:
+      type: object
+      required: [eventId, type, externalSessionId]
+      properties:
+        eventId: { type: string, minLength: 8, maxLength: 100, description: 'Clave de idempotencia. Un `eventId` repetido se ignora y cuenta como duplicado.', example: evt-0001-abcdef }
+        type: { type: string, enum: [conversation, message, trace] }
+        externalSessionId: { type: string, maxLength: 200, description: 'Id de la sesión en el agente (AgentCore).', example: sess-7f3a }
+    EventoConversacion:
+      description: 'Crea o actualiza (upsert por agente + `externalSessionId`) la conversación. Solo se modifican los campos enviados; `lastActivityAt` nunca retrocede.'
+      allOf:
+        - $ref: '#/components/schemas/EventoIngestaBase'
+        - type: object
+          properties:
+            user: { type: string, maxLength: 200, description: 'Identificador de la persona (teléfono, correo, id). Se guarda completo y solo se expone enmascarado (`••• ••• 4567`).', example: '573001234567' }
+            channel: { type: string, maxLength: 60, example: web }
+            status: { type: string, enum: [ACTIVE, CLOSED] }
+            mode: { type: string, maxLength: 60, example: Agente IA }
+            startedAt: { type: string, format: date-time }
+            lastActivityAt: { type: string, format: date-time }
+            closedAt: { type: string, format: date-time }
+            closeReason: { type: string, maxLength: 200 }
+    EventoMensaje:
+      description: 'Mensaje de la conversación. Si la sesión no existe se crea automáticamente (ACTIVE).'
+      allOf:
+        - $ref: '#/components/schemas/EventoIngestaBase'
+        - type: object
+          required: [from, text, at]
+          properties:
+            from: { type: string, enum: [user, bot] }
+            messageType: { type: string, maxLength: 40, default: text }
+            text: { type: string, maxLength: 20000 }
+            at: { type: string, format: date-time }
+    EventoTraza:
+      description: 'Paso de la traza del agente. `input` y `output` admiten JSON libre con tope de ~50 KB cada uno; si exceden se guardan recortados (`{_truncated: true, preview}`) y la traza queda con `truncated: true`.'
+      allOf:
+        - $ref: '#/components/schemas/EventoIngestaBase'
+        - type: object
+          required: [kind, at]
+          properties:
+            kind: { type: string, enum: [tool_call, tool_result, model, error, other] }
+            tool: { type: string, maxLength: 200 }
+            input: { description: 'JSON libre (objeto, arreglo, texto...).' }
+            output: { description: 'JSON libre.' }
+            latencyMs: { type: integer, minimum: 0 }
+            error: { type: string, maxLength: 5000 }
+            tokensIn: { type: integer, minimum: 0 }
+            tokensOut: { type: integer, minimum: 0 }
+            costUsd: { type: number, minimum: 0, maximum: 999999, description: 'Hasta 6 decimales.' }
+            at: { type: string, format: date-time }
+    IngestaEventosDto:
+      type: object
+      required: [agentId, events]
+      properties:
+        agentId: { type: string, maxLength: 80, description: 'Código (`agente_prueba_2`), referencia (`AGT-0004`) o UUID.', example: agente_prueba_2 }
+        events:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: 'Cada elemento se valida según `type`.'
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/EventoConversacion'
+              - $ref: '#/components/schemas/EventoMensaje'
+              - $ref: '#/components/schemas/EventoTraza'
+            discriminator:
+              propertyName: type
+              mapping:
+                conversation: '#/components/schemas/EventoConversacion'
+                message: '#/components/schemas/EventoMensaje'
+                trace: '#/components/schemas/EventoTraza'
+    IngestaEventosRespuesta:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            accepted: { type: integer, description: 'Eventos procesados (los de tipo `conversation` se reaplican de forma idempotente y cuentan siempre).' }
+            duplicates: { type: integer, description: 'Mensajes o trazas cuyo `eventId` ya existía (o venía repetido en el lote).' }
+            conversationIds:
+              type: object
+              additionalProperties: { type: string, format: uuid }
+              description: 'Mapa `externalSessionId` → id de la conversación en el portal.'
+    TrazaAgenteEvento:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        eventId: { type: string }
+        kind: { type: string, enum: [tool_call, tool_result, model, error, other] }
+        tool: { type: string, nullable: true }
+        input: { nullable: true, description: 'JSON tal como se ingestó (o recorte si `truncated`).' }
+        output: { nullable: true }
+        truncated: { type: boolean }
+        latencyMs: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+        tokensIn: { type: integer, nullable: true }
+        tokensOut: { type: integer, nullable: true }
+        costUsd: { type: number, nullable: true }
+        at: { type: string, format: date-time }
+    TrazaAgenteRespuesta:
+      type: object
+      properties:
+        conversation:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            externalSessionId: { type: string }
+            status: { type: string, enum: [ACTIVE, CLOSED] }
+            agent: { $ref: '#/components/schemas/AgenteResumen' }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/TrazaAgenteEvento' }
+        summary:
+          type: object
+          description: 'Calculado sobre TODA la conversación, no solo la página.'
+          properties:
+            events: { type: integer }
+            tokensIn: { type: integer }
+            tokensOut: { type: integer }
+            costUsd: { type: number }
+            avgLatencyMs: { type: integer, nullable: true }
+            errors: { type: integer, description: 'Eventos con `kind: error` o con `error` informado.' }
+        page:
+          type: object
+          properties:
+            limit: { type: integer }
+            offset: { type: integer }
+            total: { type: integer }
     AgenteResumen:
       type: object
       properties:

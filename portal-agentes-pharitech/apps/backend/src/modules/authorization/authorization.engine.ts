@@ -40,6 +40,11 @@ export class AuthorizationEngine {
     return decide(true, 'ALLOW');
   }
 
+  /** Decision de la regla simple (agente/habilidad ACTIVE + sin DENY aplicable). */
+  decide(allowed: boolean, reasonCode: string, policyVersion: string): Decision {
+    return { allowed, decisionId: randomUUID(), reasonCode, policyVersion };
+  }
+
   /** Motor no disponible o contexto sin resolver: nunca ejecutar. */
   denyUnresolved(): Decision {
     return { allowed: false, decisionId: randomUUID(), reasonCode: 'CONTEXT_UNRESOLVED', policyVersion: 'n/a' };
