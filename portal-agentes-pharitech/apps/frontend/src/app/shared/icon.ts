@@ -29,6 +29,15 @@ const PATHS: Record<string, string> = {
   book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
   chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12zM8 11h.01M12 11h.01M16 11h.01',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  flow: 'M3 5h6v4H3zM15 15h6v4h-6zM15 5h6v4h-6zM9 7h3v10h3M12 7h3',
+  webhook: 'M12 3v6M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM9 15l-4 5M15 15l4 5M3 20h4M17 20h4',
+  phone: 'M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2',
+  branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
+  headset: 'M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v5H4zM17 14h3v5h-3zM20 19c0 2-3 3-6 3',
+  flag: 'M5 21V4M5 4h12l-2 4 2 4H5',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  play: 'M6 4l14 8-14 8z',
+  save: 'M5 3h12l4 4v14H3V3zM7 3v6h8V3M7 21v-7h10v7',
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
 };
 

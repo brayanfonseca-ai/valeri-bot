@@ -1,0 +1,449 @@
+/**
+ * Modelo del estudio "Desarrollo": catálogo de nodos, flujo de ejemplo y validación.
+ * Todo es local al navegador salvo el guardado (PUT /admin/desarrollo/flujos/:agentId).
+ * Regla de oro: el flujo NUNCA guarda secretos, solo NOMBRES de variables de entorno.
+ */
+
+export type NodeType =
+  | 'webhook' | 'meta' | 'mensaje' | 'menu' | 'pregunta' | 'condicion' | 'habilidad' | 'agente_ia' | 'escalar' | 'fin'
+  | 'otp' | 'servicio' | 'documento' | 'fecha' | 'temporizador' | 'nota';
+
+/** Fila del menú. desc es la descripción que ve el cliente; 
+estringida = solo se muestra a números autorizados. */
+export interface MenuOption { id: string; title: string; desc?: string; restringida?: boolean; }
+
+export interface FlowNode {
+  id: string;
+  type: NodeType;
+  x: number;
+  y: number;
+  data: NodeData;
+}
+/** Campos de texto del nodo; el Menú además lleva `options`. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type NodeData = { [key: string]: any; options?: MenuOption[] };
+export interface FlowConn { id: string; from: string; out: string; to: string; }
+export interface FlowView { x: number; y: number; zoom: number; }
+export interface FlowDef { nodes: FlowNode[]; connections: FlowConn[]; view: FlowView; }
+
+export interface FieldDef {
+  key: string;
+  label: string;
+  kind: 'text' | 'textarea' | 'select' | 'secretVar' | 'skill';
+  required?: boolean;
+  placeholder?: string;
+  help?: string;
+  options?: { value: string; label: string }[];
+}
+
+export interface NodeSpec {
+  type: NodeType;
+  label: string;
+  group: 'Conexión' | 'Conversación' | 'Lógica' | 'Seguridad y datos' | 'Inteligencia' | 'Cierre' | 'Anotación';
+  icon: string;
+  /** Color del encabezado (tokens JAN cuando existen). */
+  color: string;
+  help: string;
+  hasInput: boolean;
+  fields: FieldDef[];
+  defaults: () => FlowNode['data'];
+}
+
+export interface PortDef { id: string; label: string; }
+
+export const OPERADORES = [
+  { value: 'igual', label: 'es igual a' },
+  { value: 'distinto', label: 'es distinto de' },
+  { value: 'contiene', label: 'contiene' },
+  { value: 'empieza', label: 'empieza por' },
+  { value: 'vacio', label: 'está vacío' },
+  { value: 'no_vacio', label: 'no está vacío' },
+];
+const SIN_VALOR = new Set(['vacio', 'no_vacio']);
+
+export const MAX_OPCIONES_MENU = 10;
+export const MAX_NODOS = 200;
+
+/** Colores de los recuadros Nota/Grupo (nombre -> color de borde y título). */
+export const NOTE_COLORS: Record<string, string> = {
+  gris: '#64748b', azul: '#2563eb', verde: '#15803d', ambar: '#b45309', rojo: '#dc2626', violeta: '#7c3aed', turquesa: '#0f766e',
+};
+
+/** Formatos que puede exigir una Pregunta. Con formato, la Pregunta gana una salida «Formato inválido». */
+export const FORMATOS_PREGUNTA = [
+  { value: '', label: 'Cualquier texto' },
+  { value: 'cedula', label: 'Cédula (5 a 15 dígitos)' },
+  { value: 'celular', label: 'Celular (10 dígitos, con o sin +57)' },
+  { value: 'codigo6', label: 'Código de 6 dígitos' },
+];
+
+export const NODE_SPECS: Record<NodeType, NodeSpec> = {
+  webhook: {
+    type: 'webhook', label: 'Webhook (disparador)', group: 'Conexión', icon: 'webhook', color: '#7c3aed', hasInput: false,
+    help: 'Es la puerta de entrada: Meta avisa por aquí cada vez que un cliente escribe. Todo flujo empieza en un único Webhook.',
+    fields: [
+      { key: 'path', label: 'Ruta o identificador', kind: 'text', required: true, placeholder: '/webhook/mi_agente', help: 'Dirección que se registra en Meta para recibir los mensajes.' },
+      { key: 'verifyTokenVar', label: 'Token de verificación (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'META_VERIFY_JEFE_IA' },
+      { key: 'evento', label: 'Evento que lo dispara', kind: 'text', placeholder: 'Mensaje entrante de WhatsApp' },
+    ],
+    defaults: () => ({ path: '/webhook/agente', verifyTokenVar: '', evento: 'Mensaje entrante de WhatsApp' }),
+  },
+  meta: {
+    type: 'meta', label: 'Meta WhatsApp', group: 'Conexión', icon: 'phone', color: '#16a34a', hasInput: true,
+    help: 'Indica desde qué número de WhatsApp Business responde el agente. Los datos están en Meta Business > WhatsApp > Configuración de la API.',
+    fields: [
+      { key: 'nombreNumero', label: 'Nombre del número', kind: 'text', required: true, placeholder: 'Pruebas Pharitech' },
+      { key: 'phoneNumberId', label: 'Phone Number ID', kind: 'text', required: true, placeholder: '123456789012345' },
+      { key: 'wabaId', label: 'WABA ID', kind: 'text', required: true, placeholder: '987654321098765' },
+      { key: 'tokenVar', label: 'Token de acceso (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'META_TOKEN_JEFE_IA' },
+    ],
+    defaults: () => ({ nombreNumero: '', phoneNumberId: '', wabaId: '', tokenVar: '' }),
+  },
+  mensaje: {
+    type: 'mensaje', label: 'Mensaje', group: 'Conversación', icon: 'chat', color: '#0b5cad', hasInput: true,
+    help: 'Envía un texto al cliente y sigue al siguiente paso. Puedes usar variables como {{nombre}}.',
+    fields: [{ key: 'texto', label: 'Texto', kind: 'textarea', required: true, placeholder: 'Hola {{nombre}}, ¿en qué te ayudo?' }],
+    defaults: () => ({ texto: 'Hola {{nombre}} 👋' }),
+  },
+  menu: {
+    type: 'menu', label: 'Menú', group: 'Conversación', icon: 'menu', color: '#c08a00', hasInput: true,
+    help: 'Muestra opciones para que el cliente elija. Cada opción tiene su propia salida. Hasta 3 se ven como botones; más de 3, como lista.',
+    fields: [
+      { key: 'titulo', label: 'Título', kind: 'textarea', required: true, placeholder: '¿Qué necesitas?' },
+      { key: 'boton', label: 'Texto del botón (lista)', kind: 'text', placeholder: 'Ver opciones' },
+      { key: 'variable', label: 'Guardar la opción elegida en la variable (opcional)', kind: 'text', placeholder: 'anio' },
+    ],
+    defaults: () => ({ titulo: '¿Qué necesitas?', boton: 'Ver opciones', options: [{ id: 'op1', title: 'Opción 1' }] }),
+  },
+  pregunta: {
+    type: 'pregunta', label: 'Pregunta', group: 'Conversación', icon: 'help', color: '#0e7490', hasInput: true,
+    help: 'Hace una pregunta, espera la respuesta del cliente y la guarda en una variable para usarla después ({{variable}}).',
+    fields: [
+      { key: 'texto', label: 'Pregunta', kind: 'textarea', required: true, placeholder: '¿Cuál es tu número de pedido?' },
+      { key: 'variable', label: 'Guardar la respuesta en la variable', kind: 'text', required: true, placeholder: 'pedido' },
+      { key: 'formato', label: 'Formato esperado (opcional)', kind: 'select', options: FORMATOS_PREGUNTA, help: 'Si eliges un formato, aparece la salida «Formato inválido» para pedir el dato otra vez.' },
+    ],
+    defaults: () => ({ texto: '¿Cuál es tu nombre?', variable: 'nombre' }),
+  },
+  condicion: {
+    type: 'condicion', label: 'Condición', group: 'Lógica', icon: 'branch', color: '#be185d', hasInput: true,
+    help: 'Decide el camino según una variable: si se cumple sale por "Sí", si no por "No".',
+    fields: [
+      { key: 'campo', label: 'Variable a revisar', kind: 'text', required: true, placeholder: 'mensaje' },
+      { key: 'operador', label: 'Operador', kind: 'select', required: true, options: OPERADORES },
+      { key: 'valor', label: 'Valor', kind: 'text', placeholder: 'hola' },
+    ],
+    defaults: () => ({ campo: 'mensaje', operador: 'contiene', valor: '' }),
+  },
+  habilidad: {
+    type: 'habilidad', label: 'Habilidad', group: 'Inteligencia', icon: 'bolt', color: '#b45309', hasInput: true,
+    help: 'Ejecuta una habilidad del agente (consultar, registrar…). Si está activa o no se gobierna desde el portal (Habilidades y Políticas).',
+    fields: [{ key: 'codigo', label: 'Código de la habilidad', kind: 'skill', required: true, placeholder: 'consultar_pedido' }],
+    defaults: () => ({ codigo: '' }),
+  },
+  agente_ia: {
+    type: 'agente_ia', label: 'Agente IA (AgentCore)', group: 'Inteligencia', icon: 'spark', color: '#4338ca', hasInput: true,
+    help: 'Pasa la conversación a un agente de IA en Amazon Bedrock AgentCore. Cuando el cliente termina, vuelve por la salida "Volver al menú".',
+    fields: [
+      { key: 'harnessArn', label: 'ARN del harness', kind: 'text', required: true, placeholder: 'arn:aws:bedrock-agentcore:us-east-1:…:runtime/…' },
+      { key: 'qualifier', label: 'Endpoint (qualifier, opcional)', kind: 'text', placeholder: 'DEFAULT' },
+      { key: 'saludo', label: 'Mensaje de bienvenida (opcional)', kind: 'textarea', placeholder: 'Escríbeme con tus palabras. Para volver al menú escribe menú.' },
+      { key: 'salida', label: 'Mensaje al salir (opcional)', kind: 'textarea', placeholder: 'Listo, salimos de la conversación 👋' },
+      {
+        key: 'salidaAsesor', label: '¿Puede pedir un asesor?', kind: 'select',
+        options: [{ value: '', label: 'No' }, { value: 'si', label: 'Sí: agrega la salida «Necesito un asesor»' }],
+        help: 'Si el cliente escribe «asesor» (o toca «Necesito un asesor»), el flujo sigue por la salida «Necesito un asesor».',
+      },
+    ],
+    defaults: () => ({ harnessArn: '', qualifier: '', saludo: '', salida: '', salidaAsesor: '' }),
+  },
+  escalar: {
+    type: 'escalar', label: 'Escalar a asesor', group: 'Cierre', icon: 'headset', color: '#dc2626', hasInput: true,
+    help: 'Transfiere la conversación a una persona del equipo. Desde ese momento el bot guarda silencio y la conversación no se cierra por inactividad. Cuando el asesor termina, el flujo sigue por «Cuando el asesor termina».',
+    fields: [
+      { key: 'texto', label: 'Texto de espera', kind: 'textarea', required: true, placeholder: 'Te comunico con un asesor…' },
+      { key: 'horario', label: 'Horario de atención (informativo)', kind: 'text', placeholder: 'Lunes a viernes, 8:00 a. m. a 5:00 p. m.' },
+    ],
+    defaults: () => ({ texto: 'Te comunico con un asesor, en un momento te atiende.', horario: '' }),
+  },
+  fin: {
+    type: 'fin', label: 'Fin', group: 'Cierre', icon: 'flag', color: '#475569', hasInput: true,
+    help: 'Termina la conversación con un mensaje de despedida.',
+    fields: [{ key: 'texto', label: 'Mensaje de cierre', kind: 'textarea', required: true, placeholder: '¡Gracias por escribirnos!' }],
+    defaults: () => ({ texto: '¡Gracias por escribirnos! 👋' }),
+  },
+  otp: {
+    type: 'otp', label: 'Autenticación OTP', group: 'Seguridad y datos', icon: 'lock', color: '#0f766e', hasInput: true,
+    help: 'Envía un código de verificación por WhatsApp y espera que el cliente lo escriba. Tiene cuatro salidas: verificado, código incorrecto, código vencido y bloqueado por demasiados intentos. El código nunca se guarda en el flujo.',
+    fields: [
+      { key: 'texto', label: 'Mensaje al enviar el código', kind: 'textarea', required: true, placeholder: 'Te enviamos un código de 6 dígitos…' },
+      { key: 'digitos', label: 'Dígitos del código', kind: 'text', placeholder: '6' },
+      { key: 'vencimientoMin', label: 'Vence en (minutos)', kind: 'text', required: true, placeholder: '5' },
+      { key: 'maxIntentos', label: 'Intentos fallidos antes de bloquear', kind: 'text', required: true, placeholder: '3', help: 'Al superarlos, sale por «Bloqueado» y la persona debe pedir ayuda a una persona del equipo.' },
+      { key: 'servicioVar', label: 'Servicio de códigos (nombre de la variable secreta)', kind: 'secretVar', placeholder: 'OTP_BOT_TOKEN' },
+    ],
+    defaults: () => ({ texto: 'Te enviamos un código de verificación de 6 dígitos por WhatsApp. Escríbelo aquí. Vence en 5 minutos.', digitos: '6', vencimientoMin: '5', maxIntentos: '3', servicioVar: '' }),
+  },
+  servicio: {
+    type: 'servicio', label: 'Consulta a servicio (API/ETL)', group: 'Seguridad y datos', icon: 'bolt', color: '#0369a1', hasInput: true,
+    help: 'Llama a un servicio externo (API, ETL) y guarda el resultado en una variable. Sale por «Correcto», «Sin datos» o «Error del servicio». En «Probar flujo» devuelve el valor de ejemplo.',
+    fields: [
+      { key: 'servicio', label: 'Nombre del servicio', kind: 'text', required: true, placeholder: 'ETL · días de vacaciones' },
+      { key: 'ruta', label: 'Ruta o descripción (sin datos secretos)', kind: 'text', placeholder: 'GET /vacaciones/{cédula}' },
+      { key: 'variableSalida', label: 'Guardar el resultado en la variable', kind: 'text', required: true, placeholder: 'dias_vacaciones' },
+      { key: 'ejemplo', label: 'Valor de ejemplo (solo para Probar flujo)', kind: 'text', placeholder: '12' },
+      { key: 'apiKeyVar', label: 'Credencial (nombre de la variable secreta)', kind: 'secretVar', placeholder: 'ETL_TOKEN' },
+    ],
+    defaults: () => ({ servicio: '', ruta: '', variableSalida: 'resultado', ejemplo: 'ejemplo', apiKeyVar: '' }),
+  },
+  documento: {
+    type: 'documento', label: 'Enviar documento (PDF)', group: 'Conversación', icon: 'chat', color: '#9333ea', hasInput: true,
+    help: 'Envía un archivo PDF al cliente por WhatsApp, con un texto de acompañamiento. En «Probar flujo» solo se simula el envío.',
+    fields: [
+      { key: 'archivo', label: 'Nombre del archivo', kind: 'text', required: true, placeholder: 'Comprobante_{{mes}}.pdf' },
+      { key: 'texto', label: 'Texto que acompaña al archivo', kind: 'textarea', placeholder: '📄 Tu documento.' },
+    ],
+    defaults: () => ({ archivo: 'documento.pdf', texto: '' }),
+  },
+  fecha: {
+    type: 'fecha', label: 'Fecha (calendario)', group: 'Conversación', icon: 'help', color: '#0891b2', hasInput: true,
+    help: 'Muestra un botón que abre un calendario para que el cliente elija una fecha y la guarda en una variable. En «Probar flujo» se simula con una fecha.',
+    fields: [
+      { key: 'texto', label: 'Texto del mensaje', kind: 'textarea', required: true, placeholder: 'Toca el botón y elige el día…' },
+      { key: 'boton', label: 'Texto del botón', kind: 'text', placeholder: 'Elegir fecha' },
+      { key: 'variable', label: 'Guardar la fecha en la variable', kind: 'text', required: true, placeholder: 'fecha_inicio' },
+      { key: 'reglas', label: 'Reglas del calendario', kind: 'text', placeholder: 'Desde hoy hasta 1 año; sin domingos ni festivos' },
+    ],
+    defaults: () => ({ texto: 'Elige la fecha en el calendario.', boton: 'Elegir fecha', variable: 'fecha', reglas: '' }),
+  },
+  temporizador: {
+    type: 'temporizador', label: 'Esperar inactividad', group: 'Lógica', icon: 'actualizar', color: '#a16207', hasInput: false,
+    help: 'Vigila la conversación entera: si el cliente deja de escribir los minutos indicados, el flujo sigue por «Al vencer» (aviso y cierre). No tiene entrada porque se activa solo, desde cualquier espera. No aplica mientras atiende un asesor.',
+    fields: [{ key: 'minutos', label: 'Minutos de silencio', kind: 'text', required: true, placeholder: '10' }],
+    defaults: () => ({ minutos: '10' }),
+  },
+  nota: {
+    type: 'nota', label: 'Nota / Grupo', group: 'Anotación', icon: 'menu', color: '#64748b', hasInput: false,
+    help: 'Solo una anotación visual: un recuadro con título y texto para agrupar y explicar pasos. No hace nada en el flujo ni se puede conectar.',
+    fields: [
+      { key: 'titulo', label: 'Título', kind: 'text', placeholder: 'Autenticación' },
+      { key: 'texto', label: 'Texto de la nota', kind: 'textarea', placeholder: 'Qué ocurre en este grupo…' },
+      { key: 'color', label: 'Color', kind: 'select', options: Object.keys(NOTE_COLORS).map((k) => ({ value: k, label: k })) },
+      { key: 'ancho', label: 'Ancho (px)', kind: 'text', placeholder: '520' },
+      { key: 'alto', label: 'Alto (px)', kind: 'text', placeholder: '260' },
+    ],
+    defaults: () => ({ titulo: 'Grupo', texto: '', color: 'azul', ancho: '520', alto: '260' }),
+  },
+};
+
+/** Título visible del nodo: el nombre que le puso la persona (data.etiqueta) o el del tipo. */
+export function nodeTitle(n: FlowNode): string {
+  const e = (n.data['etiqueta'] ?? '').toString().trim();
+  return e || NODE_SPECS[n.type].label;
+}
+
+export const PALETTE_GROUPS: NodeSpec['group'][] = ['Conexión', 'Conversación', 'Lógica', 'Seguridad y datos', 'Inteligencia', 'Cierre', 'Anotación'];
+
+export function cumpleFormato(formato: string, texto: string): boolean {
+  const t = (texto ?? '').trim();
+  switch (formato) {
+    case 'cedula': return /^\d{5,15}$/.test(t);
+    case 'celular': return /^(\+?57)?\d{10}$/.test(t.replace(/[\s-]/g, ''));
+    case 'codigo6': return /^\d{6}$/.test(t);
+    default: return true;
+  }
+}
+
+/** Salidas (puertos) de un nodo. El Menú tiene una por opción. */
+export function outputsOf(n: FlowNode): PortDef[] {
+  switch (n.type) {
+    case 'menu': return (n.data.options ?? []).map((o, i) => ({ id: 'opt:' + o.id, label: o.title || `Opción ${i + 1}` }));
+    case 'condicion': return [{ id: 'si', label: 'Sí' }, { id: 'no', label: 'No' }];
+    case 'agente_ia': return n.data['salidaAsesor'] === 'si' ? [{ id: 'out', label: 'Volver al menú' }, { id: 'asesor', label: 'Necesito un asesor' }] : [{ id: 'out', label: 'Volver al menú' }];
+    case 'escalar': return [{ id: 'out', label: 'Cuando el asesor termina' }];
+    case 'pregunta': return n.data['formato'] ? [{ id: 'out', label: 'Siguiente' }, { id: 'invalido', label: 'Formato inválido' }] : [{ id: 'out', label: 'Siguiente' }];
+    case 'otp': return [{ id: 'ok', label: 'Verificado' }, { id: 'incorrecto', label: 'Código incorrecto' }, { id: 'vencido', label: 'Código vencido' }, { id: 'bloqueado', label: 'Bloqueado' }];
+    case 'servicio': return [{ id: 'ok', label: 'Correcto' }, { id: 'sin_datos', label: 'Sin datos' }, { id: 'error', label: 'Error del servicio' }];
+    case 'temporizador': return [{ id: 'vencio', label: 'Al vencer' }];
+    case 'fin': case 'nota': return [];
+    default: return [{ id: 'out', label: 'Siguiente' }];
+  }
+}
+
+// ---- Geometría del nodo (compartida por el lienzo y las conexiones) ----
+export const NODE_W = 232;
+export const HEAD_H = 40;
+export const BODY_H = 34;
+export const PORT_H = 24;
+const num = (v: unknown, d: number) => { const k = Number(v); return Number.isFinite(k) && k > 0 ? k : d; };
+export function nodeWidth(n: FlowNode) { return n.type === 'nota' ? Math.max(160, num(n.data['ancho'], 520)) : NODE_W; }
+export function nodeHeight(n: FlowNode) {
+  if (n.type === 'nota') return Math.max(60, num(n.data['alto'], 260));
+  return HEAD_H + BODY_H + Math.max(outputsOf(n).length, 1) * PORT_H + 6;
+}
+export function inPortPos(n: FlowNode) { return { x: n.x, y: n.y + HEAD_H / 2 }; }
+export function outPortPos(n: FlowNode, portId: string) {
+  const i = Math.max(0, outputsOf(n).findIndex((p) => p.id === portId));
+  return { x: n.x + NODE_W, y: n.y + HEAD_H + BODY_H + i * PORT_H + PORT_H / 2 };
+}
+
+export function uid(prefix = 'n') {
+  return `${prefix}_${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36).slice(-3)}`;
+}
+
+export function newNode(type: NodeType, x: number, y: number): FlowNode {
+  return { id: uid(type.slice(0, 3)), type, x: Math.round(x), y: Math.round(y), data: NODE_SPECS[type].defaults() };
+}
+
+/** Flujo de ejemplo: Webhook → Meta → Bienvenida → Menú (2 opciones) → Mensaje / Escalar → Fin. */
+export function sampleFlow(agentCode: string, agentName: string): FlowDef {
+  const n = (id: string, type: NodeType, x: number, y: number, data: FlowNode['data']): FlowNode => ({ id, type, x, y, data });
+  const nodes: FlowNode[] = [
+    n('webhook', 'webhook', 40, 200, { path: `/webhook/${agentCode}`, verifyTokenVar: `META_VERIFY_${agentCode.toUpperCase()}`, evento: 'Mensaje entrante de WhatsApp' }),
+    n('meta', 'meta', 320, 200, { nombreNumero: 'Número de pruebas', phoneNumberId: '000000000000000', wabaId: '000000000000000', tokenVar: `META_TOKEN_${agentCode.toUpperCase()}` }),
+    n('bienvenida', 'mensaje', 600, 200, { texto: `Hola {{nombre}} 👋, soy ${agentName}. Estoy aquí para ayudarte.` }),
+    n('menu', 'menu', 880, 180, {
+      titulo: '¿En qué te puedo ayudar?', boton: 'Ver opciones',
+      options: [{ id: 'info', title: 'Información' }, { id: 'asesor', title: 'Hablar con asesor' }],
+    }),
+    n('info', 'mensaje', 1180, 80, { texto: 'Atendemos de lunes a viernes de 8:00 a. m. a 6:00 p. m.' }),
+    n('asesor', 'escalar', 1180, 300, { texto: 'Te comunico con un asesor, en un momento te atiende.' }),
+    n('fin', 'fin', 1480, 200, { texto: '¡Gracias por escribirnos! 👋' }),
+  ];
+  const c = (from: string, out: string, to: string): FlowConn => ({ id: `c_${from}_${out.replace(':', '_')}`, from, out, to });
+  return {
+    nodes,
+    connections: [
+      c('webhook', 'out', 'meta'), c('meta', 'out', 'bienvenida'), c('bienvenida', 'out', 'menu'),
+      c('menu', 'opt:info', 'info'), c('menu', 'opt:asesor', 'asesor'), c('info', 'out', 'fin'), c('asesor', 'out', 'fin'),
+    ],
+    view: { x: 30, y: 20, zoom: 0.8 },
+  };
+}
+
+// ---------------- Validación ----------------
+export interface Issue { level: 'error' | 'warn'; text: string; nodeId?: string; }
+
+const VAR_NAME = /^[A-Z][A-Z0-9_]{2,63}$/;
+
+export function validate(def: FlowDef): Issue[] {
+  const out: Issue[] = [];
+  const byId = new Map(def.nodes.map((n) => [n.id, n]));
+  const name = (n: FlowNode) => `«${nodeTitle(n)}»`;
+
+  if (def.nodes.length > MAX_NODOS) out.push({ level: 'error', text: `El flujo tiene ${def.nodes.length} nodos; el máximo es ${MAX_NODOS}.` });
+  const webhooks = def.nodes.filter((n) => n.type === 'webhook');
+  if (webhooks.length === 0) out.push({ level: 'error', text: 'Falta el Webhook disparador: arrástralo desde la paleta (grupo Conexión).' });
+  if (webhooks.length > 1) for (const w of webhooks.slice(1)) out.push({ level: 'error', nodeId: w.id, text: 'Solo puede haber un Webhook disparador; elimina los demás.' });
+  if (!def.nodes.some((n) => n.type === 'meta')) out.push({ level: 'warn', text: 'No hay nodo Meta WhatsApp: el flujo no sabe desde qué número responder.' });
+
+  // Campos obligatorios y nombres de variables secretas
+  for (const n of def.nodes) {
+    const spec = NODE_SPECS[n.type];
+    for (const f of spec.fields) {
+      const v = (n.data[f.key] ?? '').toString().trim();
+      if (f.key === 'valor' && n.type === 'condicion' && SIN_VALOR.has(n.data['operador'])) continue;
+      if (f.required && !v) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: falta «${f.label}».` });
+      if (f.kind === 'secretVar' && v && !VAR_NAME.test(v)) {
+        out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: «${v}» no parece un nombre de variable (usa MAYÚSCULAS y _ , p. ej. META_TOKEN_JEFE_IA). Nunca pegues el secreto aquí.` });
+      }
+    }
+    if (n.type === 'condicion' && !SIN_VALOR.has(n.data['operador']) && !(n.data['valor'] ?? '').trim()) {
+      out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: falta el «Valor» a comparar.` });
+    }
+    for (const [type, key, label] of [['otp', 'vencimientoMin', 'Vence en (minutos)'], ['otp', 'maxIntentos', 'Intentos fallidos'], ['temporizador', 'minutos', 'Minutos de silencio']] as const) {
+      if (n.type === type) {
+        const k = Number((n.data[key] ?? '').toString().trim());
+        if (!(Number.isInteger(k) && k > 0)) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: «${label}» debe ser un número entero mayor que 0.` });
+      }
+    }
+    if (n.type === 'menu') {
+      const ops = n.data.options ?? [];
+      if (!ops.length) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: agrega al menos una opción.` });
+      if (ops.length > MAX_OPCIONES_MENU) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: máximo ${MAX_OPCIONES_MENU} opciones.` });
+      const ids = new Set<string>();
+      ops.forEach((o, i) => {
+        if (!o.id.trim() || !o.title.trim()) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: la opción ${i + 1} está vacía (necesita id y título).` });
+        if (o.title.length > 24) out.push({ level: 'warn', nodeId: n.id, text: `${name(n)}: «${o.title}» supera 24 caracteres; WhatsApp lo recorta.` });
+        if (ids.has(o.id)) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: el id «${o.id}» está repetido.` });
+        ids.add(o.id);
+      });
+    }
+  }
+
+  // Salidas sin conectar (advertencia)
+  for (const n of def.nodes) {
+    for (const p of outputsOf(n)) {
+      if (!def.connections.some((c) => c.from === n.id && c.out === p.id)) {
+        if (n.type === 'escalar') continue; // escalar puede terminar ahí
+        out.push({ level: 'warn', nodeId: n.id, text: `${name(n)}: la salida «${p.label}» no lleva a ningún paso.` });
+      }
+    }
+  }
+
+  // Alcanzables desde el Webhook (el Temporizador de inactividad es un segundo punto de partida: se activa solo)
+  const timers = def.nodes.filter((n) => n.type === 'temporizador');
+  for (const t of timers.slice(1)) out.push({ level: 'warn', nodeId: t.id, text: 'Hay más de un Temporizador de inactividad; el simulador usa solo el primero.' });
+  if (webhooks.length === 1) {
+    const roots = [webhooks[0].id, ...timers.map((t) => t.id)];
+    const seen = new Set<string>(roots);
+    const queue = [...roots];
+    while (queue.length) {
+      const id = queue.shift()!;
+      for (const c of def.connections) if (c.from === id && !seen.has(c.to) && byId.has(c.to)) { seen.add(c.to); queue.push(c.to); }
+    }
+    for (const n of def.nodes) if (n.type !== 'nota' && !seen.has(n.id)) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: no se puede alcanzar desde el Webhook; conéctalo o elimínalo.` });
+  }
+
+  // Ciclos sin una pausa (Pregunta o Menú) => se repetirían sin fin
+  for (const comp of cycles(def)) {
+    if (!comp.some((id) => ['pregunta', 'menu', 'otp', 'fecha', 'agente_ia', 'escalar'].includes(byId.get(id)?.type ?? ''))) {
+      out.push({ level: 'warn', nodeId: comp[0], text: 'Hay un ciclo sin una pausa (Pregunta, Menú, Fecha, OTP, Agente IA o Asesor): el bot se repetiría sin esperar al cliente.' });
+    }
+  }
+  return out;
+}
+
+/** Componentes fuertemente conexos con ciclo (Tarjan). */
+function cycles(def: FlowDef): string[][] {
+  const adj = new Map<string, string[]>();
+  for (const n of def.nodes) adj.set(n.id, []);
+  for (const c of def.connections) adj.get(c.from)?.push(c.to);
+  let idx = 0;
+  const index = new Map<string, number>(), low = new Map<string, number>(), stack: string[] = [], on = new Set<string>();
+  const res: string[][] = [];
+  const strong = (v: string) => {
+    index.set(v, idx); low.set(v, idx); idx++; stack.push(v); on.add(v);
+    for (const w of adj.get(v) ?? []) {
+      if (!index.has(w)) { strong(w); low.set(v, Math.min(low.get(v)!, low.get(w)!)); }
+      else if (on.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!));
+    }
+    if (low.get(v) === index.get(v)) {
+      const comp: string[] = [];
+      let w: string;
+      do { w = stack.pop()!; on.delete(w); comp.push(w); } while (w !== v);
+      if (comp.length > 1 || (adj.get(v) ?? []).includes(v)) res.push(comp);
+    }
+  };
+  for (const n of def.nodes) if (!index.has(n.id)) strong(n.id);
+  return res;
+}
+
+// ---------------- Simulación (solo navegador) ----------------
+export function interpolate(text: string, vars: Record<string, string>) {
+  return (text ?? '').replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k: string) => vars[k] ?? `{{${k}}}`);
+}
+
+export function evalCondition(data: FlowNode['data'], vars: Record<string, string>): boolean {
+  const actual = (vars[(data['campo'] ?? '').trim()] ?? '').toString().trim().toLowerCase();
+  const valor = (data['valor'] ?? '').toString().trim().toLowerCase();
+  switch (data['operador']) {
+    case 'igual': return actual === valor;
+    case 'distinto': return actual !== valor;
+    case 'contiene': return actual.includes(valor);
+    case 'empieza': return actual.startsWith(valor);
+    case 'vacio': return !actual;
+    case 'no_vacio': return !!actual;
+    default: return false;
+  }
+}

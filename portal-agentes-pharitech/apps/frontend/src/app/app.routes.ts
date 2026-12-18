@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { agentGuard, authGuard, conversationsGuard, permGuard, superadminGuard } from './core/auth.guard';
 
+import { desarrolloGuard } from './features/desarrollo/desarrollo-access';
 export const routes: Routes = [
   {
     path: 'login', title: 'Iniciar sesión',
@@ -33,6 +34,13 @@ export const routes: Routes = [
           // Ficha del catálogo (Resumen · Habilidades · Disponibilidad por empresa) de cualquier agente
           { path: ':code/ficha', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
           { path: ':code', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
+        ],
+      },
+      {
+        path: 'desarrollo', canActivate: [desarrolloGuard],
+        children: [
+          { path: '', title: 'Desarrollo', loadComponent: () => import('./features/desarrollo/desarrollo').then((m) => m.Desarrollo) },
+          { path: ':agentId', title: 'Desarrollo - Editor', loadComponent: () => import('./features/desarrollo/flow-editor').then((m) => m.FlowEditor) },
         ],
       },
       {

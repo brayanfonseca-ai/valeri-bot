@@ -1,0 +1,234 @@
+@if (loading()) { <p class="muted pad">Cargando el editor…</p> }
+@if (error()) {
+  <div class="pad"><p class="msg err" role="alert">{{ error() }}</p><button class="btn-ghost mini" type="button" (click)="goBack()">Volver a Desarrollo</button></div>
+}
+@if (agent(); as a) {
+  <div class="studio">
+    <!-- Barra superior -->
+    <header class="bar">
+      <button class="btn-ghost mini" type="button" (click)="goBack()" aria-label="Volver a la lista de agentes">← Agentes</button>
+      <div class="who">
+        <b>{{ a.name }}</b> <span class="idref">{{ a.ref }}</span>
+        <input class="input fname" [ngModel]="nombre()" (ngModelChange)="nombre.set($event); dirty.set(true)" aria-label="Nombre del flujo" maxlength="120" />
+        <span class="tag dim">{{ fecha() }}</span>
+        @if (dirty()) { <span class="tag tone-orange">Sin guardar</span> }
+      </div>
+      <button type="button" class="status" [class.bad]="errors().length" [class.ok]="!errors().length" (click)="showIssues.set(!showIssues())"
+        [attr.aria-expanded]="showIssues()" aria-label="Ver validación del flujo">
+        @if (errors().length) { ⚠ {{ errors().length }} error(es) }
+        @else { ✓ Flujo válido }
+        @if (warns().length) { · {{ warns().length }} aviso(s) }
+      </button>
+      <button class="btn-ghost mini" type="button" (click)="startTest()"><ph-icon name="play" [size]="14" /> Probar flujo</button>
+      <button class="btn-grad small" type="button" (click)="save()" [disabled]="saving()"><ph-icon name="save" [size]="14" /> {{ saving() ? 'Guardando…' : 'Guardar' }}</button>
+    </header>
+    @if (notice(); as n) { <p class="msg" [class.err]="!n.ok" [class.okm]="n.ok" role="status">{{ n.text }}</p> }
+    @if (showIssues() && issues().length) {
+      <ul class="issues" aria-label="Validación">
+        @for (i of issues(); track $index) {
+          <li [class.e]="i.level === 'error'">
+            <span aria-hidden="true">{{ i.level === 'error' ? '✕' : '!' }}</span>
+            @if (i.nodeId) { <button type="button" class="link" (click)="focusIssue(i.nodeId)">{{ i.text }}</button> } @else { {{ i.text }} }
+          </li>
+        }
+      </ul>
+    }
+
+    <div class="body">
+      <!-- Paleta -->
+      <aside class="palette" aria-label="Paleta de nodos">
+        <p class="tip">Arrastra un bloque al lienzo, o haz clic para añadirlo.</p>
+        @for (g of groups; track g) {
+          <h4>{{ g }}</h4>
+          @for (t of types; track t) {
+            @if (specs[t].group === g) {
+              <button type="button" class="pal" draggable="true" (dragstart)="paletteDrag($event, t)" (click)="addNode(t)"
+                [style.--c]="specs[t].color" [attr.aria-label]="'Añadir nodo ' + specs[t].label">
+                <span class="ico"><ph-icon [name]="specs[t].icon" [size]="14" /></span>{{ specs[t].label }}
+              </button>
+            }
+          }
+        }
+      </aside>
+
+      <!-- Lienzo -->
+      <section class="canvas" #canvas tabindex="0" aria-label="Lienzo del flujo. Suprimir borra lo seleccionado."
+        (wheel)="onWheel($event)" (pointerdown)="bgDown($event)" (keydown)="onCanvasKey($event)"
+        (dragover)="canvasDragOver($event)" (drop)="canvasDrop($event)">
+        <div class="world" [style]="worldStyle()">
+          <svg class="wires" width="1" height="1" aria-hidden="true">
+            @for (p of paths(); track p.id) {
+              <path class="wire-hit" [attr.d]="p.d" (pointerdown)="connClick($event, p.id)" />
+              <path class="wire" [class.sel]="selConn() === p.id" [attr.d]="p.d" />
+            }
+            @if (linkLine()) { <path class="wire tmp" [attr.d]="linkD()" /> }
+          </svg>
+          @for (n of def().nodes; track n.id) {
+            <div class="node" [class.nota]="n.type === 'nota'" [class.sel]="selected() === n.id" [class.err]="nodeHasError(n.id)" [class.act]="activeId() === n.id && testing()"
+              [style.left.px]="n.x" [style.top.px]="n.y" [style.width.px]="nodeWd(n)" [style.height.px]="nodeH(n)" [style.--c]="nodeColor(n)"
+              [attr.data-in]="specs[n.type].hasInput ? n.id : null" (pointerdown)="nodeDown($event, n)">
+              @if (specs[n.type].hasInput) { <span class="port in" [attr.data-in]="n.id" title="Entrada" aria-hidden="true"></span> }
+              @if (n.type === 'nota') {
+                <div class="nhead nhead-nota">{{ val(n, 'titulo') || 'Nota' }}</div>
+                <div class="nnota">{{ val(n, 'texto') }}</div>
+              } @else {
+                <div class="nhead" [title]="specs[n.type].label"><ph-icon [name]="specs[n.type].icon" [size]="14" /> {{ title(n) }}</div>
+                <div class="nsum">{{ summary(n) }}</div>
+                @for (o of outs(n); track o.id) {
+                  <div class="nout">{{ o.label }}
+                    <span class="port out" role="button" [attr.aria-label]="'Conectar salida ' + o.label" title="Arrastra hasta la entrada de otro nodo"
+                      (pointerdown)="portDown($event, n, o.id)"></span>
+                  </div>
+                }
+              }
+            </div>
+          }
+        </div>
+        <div class="zoom">
+          <button type="button" (click)="zoomBy(1.2)" aria-label="Acercar">+</button>
+          <button type="button" (click)="zoomBy(1/1.2)" aria-label="Alejar">−</button>
+          <button type="button" (click)="fit()" aria-label="Ajustar a la pantalla">⤢</button>
+        </div>
+        <p class="canvas-hint">Rueda: zoom · Arrastra el fondo: mover · Salida → entrada: conectar · Supr: borrar</p>
+      </section>
+
+      <!-- Configuración -->
+      <aside class="config" aria-label="Configuración del nodo">
+        @if (selNode(); as n) {
+          <h3 [style.color]="selSpec()!.color">{{ selSpec()!.label }}</h3>
+          <details class="what" open>
+            <summary>¿Para qué sirve?</summary>
+            <p>{{ selSpec()!.help }}</p>
+          </details>
+          @if (n.type !== 'nota') {
+            <label class="fld">
+              <span>Nombre del paso (opcional)</span>
+              <input class="input" [ngModel]="val(n, 'etiqueta')" (ngModelChange)="setField(n.id, 'etiqueta', $event)" [placeholder]="selSpec()!.label" maxlength="40" />
+              <small class="help">Se muestra en el encabezado del nodo en lugar del nombre del tipo.</small>
+            </label>
+          }
+          @for (f of selSpec()!.fields; track f.key) {
+            <label class="fld">
+              <span>{{ f.label }}@if (f.required) { <i class="req" aria-hidden="true"> *</i> }</span>
+              @switch (f.kind) {
+                @case ('textarea') {
+                  <textarea class="input" rows="3" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)"></textarea>
+                }
+                @case ('select') {
+                  <select class="input" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)">
+                    @for (o of f.options ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+                  </select>
+                }
+                @case ('skill') {
+                  @if (skills().length) {
+                    <select class="input" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)">
+                      <option value="">— elige una habilidad del agente —</option>
+                      @for (s of skills(); track s) { <option [value]="s">{{ s }}</option> }
+                    </select>
+                    <small class="help">O escribe un código distinto:</small>
+                  }
+                  <input class="input mono" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" />
+                }
+                @case ('secretVar') {
+                  <input class="input mono" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" autocomplete="off" spellcheck="false" />
+                  <small class="warn"><ph-icon name="lock" [size]="12" /> Escribe solo el <b>nombre</b> de la variable (p. ej. META_TOKEN_JEFE_IA). El token real se configura en el servidor y <b>nunca se guarda aquí</b>.</small>
+                }
+                @default {
+                  <input class="input" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" />
+                }
+              }
+              @if (f.help) { <small class="help">{{ f.help }}</small> }
+            </label>
+          }
+          @if (n.type === 'menu') {
+            <div class="opts">
+              <span class="lbl">Opciones ({{ options(n).length }}/{{ maxOpciones }})</span>
+              @for (o of options(n); track o.id) {
+                <div class="opt">
+                  <input class="input" [ngModel]="o.title" (ngModelChange)="setOption(n.id, o.id, $event)" [attr.aria-label]="'Título de la opción ' + o.id" maxlength="24" [class.bad]="!o.title.trim()" />
+                  <button type="button" class="x" (click)="removeOption(n.id, o.id)" [attr.aria-label]="'Quitar la opción ' + o.title"><ph-icon name="close" [size]="13" /></button>
+                </div>
+                <div class="opt-extra">
+                  <input class="input" [ngModel]="o.desc ?? ''" (ngModelChange)="setOptionExtra(n.id, o.id, { desc: $event })" [attr.aria-label]="'Descripción de la opción ' + o.title" maxlength="72" placeholder="Descripción (opcional, máx. 72)" />
+                  <label class="chk"><input type="checkbox" [ngModel]="!!o.restringida" (ngModelChange)="setOptionExtra(n.id, o.id, { restringida: $event })" /> Solo números autorizados</label>
+                </div>
+              }
+              <button class="btn-ghost mini" type="button" (click)="addOption(n.id)" [disabled]="options(n).length >= maxOpciones">+ Añadir opción</button>
+            </div>
+          }
+          <button class="btn-ghost mini danger" type="button" (click)="deleteNode(n.id)"><ph-icon name="trash" [size]="14" /> Eliminar nodo</button>
+        } @else if (selConn()) {
+          <h3>Conexión</h3>
+          <p class="muted">Une una salida con una entrada.</p>
+          <button class="btn-ghost mini danger" type="button" (click)="deleteSelection()"><ph-icon name="trash" [size]="14" /> Eliminar conexión</button>
+        } @else {
+          <h3>Configuración</h3>
+          <p class="muted">Haz clic en un nodo para editarlo. Cada nodo explica para qué sirve.</p>
+          <ol class="mini-steps">
+            <li>Todo flujo empieza en un <b>Webhook</b>.</li>
+            <li>Une la salida (círculo derecho) con la entrada (círculo izquierdo) del siguiente paso.</li>
+            <li>Corrige los errores de la barra superior y guarda.</li>
+          </ol>
+        }
+      </aside>
+    </div>
+  </div>
+
+  <!-- Probar flujo -->
+  @if (testing()) {
+    <div class="chat" role="dialog" aria-label="Probar flujo (simulado)">
+      <header>
+        <b>Probar flujo</b> <span class="tag tone-orange">Simulado</span>
+        <button type="button" class="x" (click)="startTest()" aria-label="Reiniciar prueba" title="Reiniciar"><ph-icon name="actualizar" [size]="15" /></button>
+        <button type="button" class="x" (click)="closeTest()" aria-label="Cerrar prueba"><ph-icon name="close" [size]="15" /></button>
+      </header>
+      <div class="msgs" aria-live="polite">
+        @for (m of chat(); track $index) { <div class="bub" [class.bot]="m.from === 'bot'" [class.user]="m.from === 'user'" [class.sys]="m.from === 'sys'">{{ m.text }}</div> }
+      </div>
+      @if (waiting(); as w) {
+        <div class="reply">
+          @if (w.kind === 'menu' && waitNode(); as mn) {
+            @if (visibleOptions(mn).length > 3) { <small>{{ val(mn, 'boton') || 'Ver opciones' }} (lista):</small> }
+            <div class="choices" [class.list]="visibleOptions(mn).length > 3">
+              @for (o of visibleOptions(mn); track o.id) { <button type="button" (click)="pickOption(o.id)" [title]="o.desc ?? ''">{{ o.title }}</button> }
+            </div>
+          } @else if (w.kind === 'pregunta' || w.kind === 'otp' || w.kind === 'agente') {
+            @if (w.kind === 'otp') {
+              <small>Código simulado correcto: <b>{{ otpHint }}</b></small>
+              <div class="choices">
+                <button type="button" (click)="quickAnswer(otpHint)">Código correcto</button>
+                <button type="button" (click)="quickAnswer('000000')">Código incorrecto</button>
+                <button type="button" (click)="expirarOtp()">Código vencido</button>
+              </div>
+            }
+            <form (ngSubmit)="sendAnswer()" class="ask">
+              <input class="input" name="a" [ngModel]="answer()" (ngModelChange)="answer.set($event)" [placeholder]="w.kind === 'otp' ? 'Escribe el código…' : w.kind === 'agente' ? 'Escribe tu mensaje (menú para salir)…' : 'Escribe la respuesta del cliente…'" aria-label="Respuesta del cliente" />
+              <button class="btn-grad small" type="submit">Enviar</button>
+            </form>
+          } @else if (w.kind === 'fecha') {
+            <div class="choices"><button type="button" (click)="elegirFecha()">📅 Elegir fecha (simulada)</button></div>
+          } @else if (w.kind === 'asesor') {
+            <small>Un asesor atiende; el bot guarda silencio.</small>
+            <div class="choices"><button type="button" (click)="asesorTermina()">El asesor termina la atención</button></div>
+          } @else { <small>La conversación terminó. Pulsa ↻ para repetir.</small> }
+          @if (canIdle()) { <div class="choices"><button type="button" class="idle" (click)="inactividad()">⏱ Dejar pasar el tiempo de inactividad</button></div> }
+        </div>
+      }
+      <details class="simopts">
+        <summary>Opciones de la prueba</summary>
+        <label>Servicios simulados
+          <select class="input" [ngModel]="simServicio()" (ngModelChange)="simServicio.set($event)">
+            <option value="ok">Responden bien</option><option value="sin_datos">Sin datos</option><option value="error">Con error</option>
+          </select>
+        </label>
+        <label class="chk"><input type="checkbox" [ngModel]="simAutorizado()" (ngModelChange)="simAutorizado.set($event)" /> Soy un número autorizado</label>
+        <label>Variables de prueba (a=b, c=d)
+          <input class="input" [ngModel]="simVars()" (ngModelChange)="simVars.set($event)" placeholder="con_asesor=si" />
+        </label>
+        @if (memoriaTxt()) { <small>{{ memoriaTxt() }}</small> }
+        <button type="button" class="btn-ghost mini" (click)="olvidarMemoria()">Olvidar verificación y reiniciar</button>
+        <small>Cambia las opciones y pulsa ↻ para aplicarlas.</small>
+      </details>
+    </div>
+  }
+}

@@ -12,6 +12,7 @@ import { CATEGORY_LABEL, PreferencesService } from '../core/preferences.service'
 import { TopSearchService } from '../core/top-search.service';
 import { HelpContent } from '../features/help/help-content';
 import { Icon } from '../shared/icon';
+import { DesarrolloAccessService } from '../features/desarrollo/desarrollo-access';
 
 export interface NavItem {
   label: string; path: string; icon: string; perm?: string | string[];
@@ -19,6 +20,8 @@ export interface NavItem {
   superadmin?: boolean;
   /** Solo si el usuario tiene acceso (políticas) a alguna bandeja de agente. */
   consoles?: boolean;
+  /** Solo si el backend confirma que el correo esta en DESARROLLO_EMAILS. */
+  desarrollo?: boolean;
   /** Rutas que dejan el ítem resaltado (por defecto: las que empiezan por `path`). */
   match?: RegExp;
 }
@@ -41,6 +44,7 @@ export const NAV: NavGroup[] = [
     { label: 'Archivo', path: '/archivo', icon: 'archive', superadmin: true },
     { label: 'Conversaciones', path: '/conversaciones', icon: 'chat', consoles: true, match: BANDEJAS },
     { label: 'Empresas', path: '/empresas', icon: 'building', perm: 'agents.read' },
+    { label: 'Desarrollo', path: '/desarrollo', icon: 'flow', desarrollo: true },
   ] },
   { key: 'accesos', title: 'Usuarios y accesos', icon: 'shield', items: [
     { label: 'Usuarios del portal', path: '/configuracion/usuarios', icon: 'users', perm: 'users.read' },
@@ -67,6 +71,7 @@ export class Shell {
   protected readonly notif = inject(NotificationService);
   protected readonly search = inject(TopSearchService);
   private readonly router = inject(Router);
+  private readonly dev = inject(DesarrolloAccessService);
 
   /** Menú fijado abierto (botón del pie). Si no, se contrae solo y se abre al pasar el mouse o con el teclado. */
   protected readonly fijo = signal(localStorage.getItem(MENU_FIJO) === '1');
@@ -92,6 +97,7 @@ export class Shell {
   protected readonly canClearBell = computed(() => this.auth.user()?.role === 'SUPERADMIN');
 
   constructor() {
+    void this.auth.whenReady().then(() => this.dev.check());
     this.paulaAlerts.start();
     this.valeriAlerts.start();
     this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed())
@@ -101,6 +107,7 @@ export class Shell {
   }
 
   private visible(n: NavItem) {
+    if (n.desarrollo) return this.dev.allowed();
     if (n.superadmin) return this.auth.user()?.role === 'SUPERADMIN';
     if (n.consoles) return [...CONSOLAS].some((c) => this.auth.agentAccess(c).allowed);
     return this.auth.can(n.perm);

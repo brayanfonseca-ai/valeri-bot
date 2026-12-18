@@ -100,6 +100,8 @@ tags:
       Agente de prueba (`agente_prueba`): conversaciones con el agente AgentCore jefe_ia; solo lo ven los números
       autorizados (variable PRUEBA_AGENTE_NUMEROS del bot). Se consultan con
       `GET /admin/valeri/conversations?agentKind=prueba` y sus mensajes con `/admin/valeri/conversations/{id}/messages`.
+  - name: 'Desarrollo (solo pruebas)'
+    description: 'Estudio visual para diseÃ±ar el flujo de conversaciÃ³n de un agente. Solo para correos en DESARROLLO_EMAILS; entorno de pruebas.'
 paths:
   /auth/login:
     post:
@@ -2390,6 +2392,171 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/ValeriConversacion' }
         '409': { description: Ya estaba cerrada. }
+  /admin/desarrollo/acceso:
+    get:
+      tags: ['Desarrollo (solo pruebas)']
+      operationId: desarrolloAcceso
+      summary: Indica si el usuario de la sesión puede usar el estudio Desarrollo
+      description: 'Toma el usuario del JWT y compara su correo (sin distinguir mayúsculas) con la variable de entorno `DESARROLLO_EMAILS` (lista separada por comas; vacía = nadie). Nunca responde 403: devuelve `allowed: false`.'
+      responses:
+        '200':
+          description: Resultado del control de acceso.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      allowed: { type: boolean }
+              example: { data: { allowed: true } }
+        '401': { description: Sin sesión válida. }
+  /admin/desarrollo/flujos:
+    get:
+      tags: ['Desarrollo (solo pruebas)']
+      operationId: desarrolloListarFlujos
+      summary: Lista los agentes vigentes con el estado de su flujo
+      description: Solo para correos incluidos en `DESARROLLO_EMAILS`; si no, 403 "No disponible".
+      responses:
+        '200':
+          description: Agentes con estado del flujo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        agent:
+                          type: object
+                          properties:
+                            id: { type: string, format: uuid }
+                            ref: { type: string }
+                            code: { type: string }
+                            name: { type: string }
+                            description: { type: string, nullable: true }
+                            type: { type: string }
+                            status: { type: string }
+                        hasFlow: { type: boolean }
+                        version: { type: integer }
+                        estado: { type: string, enum: [BORRADOR, LISTO], nullable: true }
+                        nombre: { type: string, nullable: true }
+                        updatedAt: { type: string, format: date-time, nullable: true }
+        '401': { description: Sin sesión válida. }
+        '403': { description: No disponible (correo fuera de DESARROLLO_EMAILS). }
+  /admin/desarrollo/flujos/{agentId}:
+    parameters:
+      - name: agentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: ['Desarrollo (solo pruebas)']
+      operationId: desarrolloObtenerFlujo
+      summary: Devuelve el agente y su flujo (null si aún no tiene)
+      responses:
+        '200':
+          description: Agente y flujo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      agent:
+                        type: object
+                        properties:
+                          id: { type: string, format: uuid }
+                          ref: { type: string }
+                          code: { type: string }
+                          name: { type: string }
+                      flow:
+                        nullable: true
+                        allOf: [{ $ref: '#/components/schemas/DesarrolloFlujo' }]
+        '403': { description: No disponible. }
+        '404': { description: Agente no encontrado. }
+    put:
+      tags: ['Desarrollo (solo pruebas)']
+      operationId: desarrolloGuardarFlujo
+      summary: Crea o actualiza (upsert) el flujo del agente
+      description: 'Cada guardado incrementa `version` y registra auditoría `DESARROLLO_FLUJO_CREADO` / `DESARROLLO_FLUJO_ACTUALIZADO` (solo versión, estado y número de nodos; nunca la definición). Límites: 512 KB y 200 nodos. Si algún nodo trae campos `token`, `secret` o `password` (o un valor con forma de credencial) responde 400: los secretos no se guardan, solo el nombre de la variable de entorno.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre, definicion]
+              properties:
+                nombre: { type: string, maxLength: 120 }
+                estado: { type: string, enum: [BORRADOR, LISTO] }
+                definicion:
+                  type: object
+                  required: [nodes]
+                  properties:
+                    nodes:
+                      type: array
+                      maxItems: 200
+                      items:
+                        type: object
+                        required: [id, type]
+                        properties:
+                          id: { type: string }
+                          type: { type: string, enum: [webhook, meta, mensaje, menu, pregunta, condicion, habilidad, agente_ia, escalar, fin] }
+                          x: { type: number }
+                          y: { type: number }
+                          data: { type: object, additionalProperties: true }
+                    connections:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          id: { type: string }
+                          from: { type: string }
+                          out: { type: string }
+                          to: { type: string }
+                    view:
+                      type: object
+                      properties:
+                        x: { type: number }
+                        y: { type: number }
+                        zoom: { type: number }
+            example:
+              nombre: Flujo de prueba
+              estado: BORRADOR
+              definicion:
+                nodes:
+                  - { id: webhook, type: webhook, x: 40, y: 200, data: { path: /webhook/demo, verifyTokenVar: META_VERIFY_DEMO } }
+                  - { id: fin, type: fin, x: 320, y: 200, data: { texto: '¡Gracias!' } }
+                connections:
+                  - { id: c1, from: webhook, out: out, to: fin }
+                view: { x: 0, y: 0, zoom: 1 }
+      responses:
+        '200':
+          description: Flujo guardado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: { type: string, format: uuid }
+                      nombre: { type: string }
+                      version: { type: integer }
+                      estado: { type: string, enum: [BORRADOR, LISTO] }
+                      updatedAt: { type: string, format: date-time }
+        '400': { description: Definición inválida, más de 200 nodos o contiene secretos. }
+        '403': { description: No disponible. }
+        '404': { description: Agente no encontrado. }
+        '413': { description: El flujo supera 512 KB. }
 components:
   securitySchemes:
     bearerAuth:
@@ -2569,6 +2736,16 @@ components:
             message: 'Falta VALERI_DATABASE_URL: la base de Valeri no está configurada.'
             error: Service Unavailable
   schemas:
+    DesarrolloFlujo:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string }
+        definicion: { type: object, additionalProperties: true }
+        version: { type: integer }
+        estado: { type: string, enum: [BORRADOR, LISTO] }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string }
     UsuarioSesion:
       type: object
       description: Usuario autenticado (sin datos sensibles).

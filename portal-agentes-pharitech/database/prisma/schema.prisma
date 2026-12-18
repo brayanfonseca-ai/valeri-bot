@@ -181,8 +181,29 @@ model Agent {
   accessPolicies  AccessPolicySimple[]
   // Solo lado inverso de la relacion (no cambia la tabla agents).
   agentConversations AgentConversation[]
+  // Solo lado inverso de la relacion (estudio "Desarrollo"; no cambia la tabla agents).
+  flow AgentFlow?
 
   @@map("agents")
+}
+
+/// Diseño visual (nodos y conexiones) del flujo de conversación de un agente. Estudio "Desarrollo".
+/// Nunca guarda secretos: solo nombres de variables de entorno.
+model AgentFlow {
+  id         String   @id @default(uuid()) @db.Uuid
+  agentId    String   @unique @map("agent_id") @db.Uuid
+  nombre     String
+  definicion Json
+  version    Int      @default(1)
+  estado     String   @default("BORRADOR")
+  createdBy  String   @map("created_by") @db.VarChar(16)
+  updatedBy  String   @map("updated_by") @db.VarChar(16)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@map("agent_flows")
 }
 
 model AgentCapability {

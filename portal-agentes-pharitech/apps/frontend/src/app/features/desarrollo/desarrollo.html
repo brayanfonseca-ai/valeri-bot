@@ -1,0 +1,75 @@
+<div class="head">
+  <div>
+    <h1 class="page-title">Desarrollo <span class="tag tone-orange">Solo pruebas</span></h1>
+    <p class="page-sub">
+      Diseña con bloques cómo conversa cada agente: de dónde llegan los mensajes, qué responde, qué opciones ofrece
+      y cuándo pasa a una persona. Nada de lo que hagas aquí se envía a WhatsApp.
+    </p>
+  </div>
+  <button class="btn-grad small" type="button" (click)="toggleForm()" [attr.aria-expanded]="showForm()">
+    {{ showForm() ? 'Cancelar' : '+ Nuevo agente' }}
+  </button>
+</div>
+
+<ol class="steps" aria-label="Cómo funciona">
+  <li><b>1</b> Crea o elige un agente.</li>
+  <li><b>2</b> Arrastra bloques al lienzo y únelos (salida → entrada).</li>
+  <li><b>3</b> Pulsa <i>Probar flujo</i> para conversar con él en un chat simulado.</li>
+  <li><b>4</b> Guarda. Si no hay errores queda <i>Listo</i>.</li>
+</ol>
+
+@if (showForm()) {
+  <form class="form" (ngSubmit)="create()">
+    <h3>Nuevo agente</h3>
+    <div class="grid">
+      <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="set('name', $event)" placeholder="Ej.: Jefe IA" required maxlength="80" /></label>
+      <label>Código único<input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="jefe_ia" required maxlength="40" /></label>
+      <label>Tipo
+        <select class="input" name="t" [ngModel]="f().type" (ngModelChange)="set('type', $event)">
+          @for (t of tipos; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+        </select>
+      </label>
+      <label class="wide">Descripción<input class="input" name="d" [ngModel]="f().description" (ngModelChange)="set('description', $event)" placeholder="Qué hace y para quién" maxlength="300" /></label>
+    </div>
+    <p class="hint"><ph-icon name="shield" [size]="13" /> Se registra en el Catálogo sin habilidades ni políticas: nadie más lo ve hasta que lo configures.</p>
+    @if (formMsg()) { <p class="msg err" role="alert">{{ formMsg() }}</p> }
+    <button class="btn-grad small" type="submit" [disabled]="busy()">{{ busy() ? 'Creando…' : 'Crear y abrir el editor' }}</button>
+  </form>
+}
+
+@if (error()) { <p class="msg err" role="alert">{{ error() }}</p> }
+@if (loading()) { <p class="muted">Cargando agentes…</p> }
+
+<div class="grid-cards">
+  @for (it of items(); track it.agent.id) {
+    <article class="card" [class.susp]="it.agent.status !== 'ACTIVE'">
+      <div class="body">
+        <header>
+          <span class="ini" aria-hidden="true">{{ it.agent.name.charAt(0) }}</span>
+          <div>
+            <h3>{{ it.agent.name }} <span class="idref">{{ it.agent.ref }}</span></h3>
+            <small>{{ tipoLabel[it.agent.type] ?? it.agent.type }} · <span class="mono">{{ it.agent.code }}</span></small>
+          </div>
+          @if (!it.hasFlow) { <span class="tag dim">Sin flujo</span> }
+          @else if (it.estado === 'LISTO') { <span class="tag tone-green">Listo</span> }
+          @else { <span class="tag tone-orange">Borrador</span> }
+        </header>
+        @if (it.agent.description) { <p class="desc">{{ it.agent.description }}</p> }
+        <div class="facts">
+          @if (it.hasFlow) {
+            <span>Versión <b>{{ it.version }}</b></span>
+            <span>Actualizado <b>{{ fecha(it.updatedAt) }}</b></span>
+          } @else {
+            <span>Aún no tiene flujo: al abrirlo verás un ejemplo listo para editar.</span>
+          }
+        </div>
+        <footer>
+          <button class="btn-ghost mini" type="button" (click)="open(it)" [attr.aria-label]="(it.hasFlow ? 'Editar flujo de ' : 'Diseñar flujo de ') + it.agent.name">
+            {{ it.hasFlow ? 'Editar flujo' : 'Diseñar flujo' }} <ph-icon name="arrow" [size]="14" />
+          </button>
+        </footer>
+      </div>
+    </article>
+  }
+</div>
+@if (!loading() && !items().length && !error()) { <p class="muted">No hay agentes. Crea el primero con «Nuevo agente».</p> }
