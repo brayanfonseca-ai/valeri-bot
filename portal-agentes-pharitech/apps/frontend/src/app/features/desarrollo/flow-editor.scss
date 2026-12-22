@@ -82,6 +82,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .opt-extra { margin: -2px 0 8px; display: flex; flex-direction: column; gap: 2px; .input { width: 100%; box-sizing: border-box; font-size: 12px; } }
 .chk { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; }
 .chat .choices .idle { border-color: #a16207; color: #a16207; }
+/* Detalle técnico */
+.modal.tec { width: min(760px, 100%); }
+.modal.tec .tec-head { display: flex; align-items: center; justify-content: space-between; .x { background: none; border: 0; cursor: pointer; } }
+.modal.tec .kv { display: grid; grid-template-columns: 170px 1fr; gap: 4px 10px; font-size: 13px; margin: 6px 0; align-items: center; > span:nth-child(odd) { color: #64748b; } }
+.modal.tec .card-tec { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+.modal.tec .pasos { margin: 4px 0 0 18px; padding: 0; font-size: 13px; li { margin: 4px 0; } }
+.modal.tec .cp { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; margin-left: 4px; }
+.modal.tec code.wrap { word-break: break-all; }
+.modal.tec .warn { color: #a16207; }
+.modal.tec .row { gap: 6px; }
+@media (max-width: 600px) { .modal.tec .kv { grid-template-columns: 1fr; } }
 .chat header .expand { font-size: 16px; line-height: 1; }
 /* Pantalla completa (estilo ChatGPT): ocupa toda la ventana y centra la conversación en una columna legible. */
 .chat.full { inset: 0; right: 0; bottom: 0; width: auto; height: auto; max-width: none; max-height: none; border-radius: 0; border: 0; z-index: 1000; box-shadow: none;

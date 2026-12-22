@@ -20,6 +20,7 @@
         @if (warns().length) { · {{ warns().length }} aviso(s) }
       </button>
       <button class="btn-ghost mini" type="button" (click)="startTest()"><ph-icon name="play" [size]="14" /> Probar flujo</button>
+      <button class="btn-ghost mini" type="button" (click)="tecOpen.set(true)" title="Cómo conectar este agente: Meta, canales, agentes de IA, variables y API">ⓘ Detalle técnico</button>
       <button class="btn-ghost mini" type="button" (click)="openTemplate()" title="Guarda este flujo como plantilla reutilizable">Guardar como plantilla</button>
       <button class="btn-ghost mini" type="button" (click)="openPublish()" [disabled]="errors().length > 0" title="Crea en el portal las habilidades que declara el flujo">
         <ph-icon name="bolt" [size]="14" /> Publicar@if (publicada()) { <span class="tag dim">v{{ publicada() }}</span> }
@@ -248,6 +249,85 @@
           <button type="button" class="btn-ghost mini" (click)="tplOpen.set(false)">Cerrar</button>
           <button type="button" class="btn-grad small" (click)="saveTemplate()" [disabled]="tplBusy()">{{ tplBusy() ? 'Guardando…' : 'Guardar plantilla' }}</button>
         </div>
+      </div>
+    </div>
+  }
+
+  <!-- Detalle técnico -->
+  @if (tecOpen()) {
+    @let t = tecnico();
+    <div class="modal-back" (click)="tecOpen.set(false)">
+      <div class="modal tec" role="dialog" aria-modal="true" aria-label="Detalle técnico" (click)="$event.stopPropagation()">
+        <div class="tec-head">
+          <h3>Detalle técnico</h3>
+          <button type="button" class="x" (click)="tecOpen.set(false)" aria-label="Cerrar"><ph-icon name="close" [size]="16" /></button>
+        </div>
+        <p class="hint-box">Todo lo que necesitas para conectar este agente. Los secretos (tokens, claves) nunca se muestran: aquí solo aparece el <b>nombre</b> de la variable que se configura en el servidor.</p>
+
+        <h4>Agente</h4>
+        @if (t.agente; as a) {
+          <div class="kv">
+            <span>Nombre</span><b>{{ a.name }}</b>
+            <span>Referencia</span><span><code>{{ a.ref }}</code> <button type="button" class="cp" (click)="copiar(a.ref)">{{ copiado() === a.ref ? '✓' : 'Copiar' }}</button></span>
+            <span>Código</span><span><code>{{ a.code }}</code> <button type="button" class="cp" (click)="copiar(a.code)">{{ copiado() === a.code ? '✓' : 'Copiar' }}</button></span>
+            <span>ID (UUID)</span><span><code>{{ a.id }}</code> <button type="button" class="cp" (click)="copiar(a.id)">{{ copiado() === a.id ? '✓' : 'Copiar' }}</button></span>
+            <span>Flujo</span><span>versión {{ t.version }}@if (t.publicada) { · publicado v{{ t.publicada }} } @else { · sin publicar }</span>
+          </div>
+        }
+
+        <h4>Conexión con Meta (WhatsApp)</h4>
+        @if (t.callback) {
+          <ol class="pasos">
+            <li>En <b>Meta for Developers</b> abre la app → <b>WhatsApp</b> → <b>Configuración</b> → <b>Webhook</b>.</li>
+            <li><b>URL de devolución de llamada:</b> <code>{{ t.callback }}</code> <button type="button" class="cp" (click)="copiar(t.callback)">{{ copiado() === t.callback ? '✓' : 'Copiar' }}</button>
+              @if (!t.callbackActivo) { <br /><small class="warn">Esta ruta aún no está activa en el servidor: se habilita cuando este flujo se ejecute en un bot real.</small> }</li>
+            <li><b>Token de verificación:</b> el valor de la variable <code>{{ t.verifyVar }}</code> (configurado en el servidor).</li>
+            <li>Suscribe el campo <b>messages</b>.</li>
+            <li>Con el número de la tabla de abajo (Phone Number ID y WABA ID), asigna el número a la app en <b>WhatsApp → Configuración de la API</b>.</li>
+          </ol>
+        } @else { <p class="muted">El flujo no tiene un bloque <b>Entrada</b> con ruta.</p> }
+
+        <h4>Canales</h4>
+        @for (c of t.canales; track c.id) {
+          <div class="card-tec">
+            <b>{{ c.nombre }}</b> <span class="tag dim">{{ c.label }}</span>
+            <div class="kv">
+              @for (d of c.datos; track d.k) {
+                <span>{{ d.k }}</span><span><code>{{ d.v }}</code> <button type="button" class="cp" (click)="copiar(d.v)">{{ copiado() === d.v ? '✓' : 'Copiar' }}</button></span>
+              } @empty { <span class="muted">Sin datos: complétalos en el bloque Canal.</span> }
+            </div>
+          </div>
+        } @empty { <p class="muted">El flujo no tiene bloque Canal.</p> }
+
+        <h4>Agentes de IA (Amazon Bedrock AgentCore)</h4>
+        @for (g of t.agentes; track g.id) {
+          <div class="card-tec">
+            <b>{{ g.nombre }}</b> <span class="tag" [class.tone-green]="g.real" [class.tone-orange]="!g.real">{{ g.real ? 'ARN real' : 'Pendiente' }}</span>
+            <div class="kv">
+              <span>ARN del harness</span><span><code class="wrap">{{ g.arn || '—' }}</code>@if (g.arn) { <button type="button" class="cp" (click)="copiar(g.arn)">{{ copiado() === g.arn ? '✓' : 'Copiar' }}</button> }</span>
+              <span>Endpoint</span><span><code>{{ g.qualifier }}</code></span>
+            </div>
+          </div>
+        } @empty { <p class="muted">El flujo no usa agentes de IA.</p> }
+
+        <h4>Habilidades que declara el flujo</h4>
+        @for (h of t.habilidades; track h.codigo) {
+          <div class="row"><code>{{ h.codigo }}</code> {{ h.nombre }} <span class="tag" [class.tone-green]="h.existe" [class.tone-orange]="!h.existe">{{ h.existe ? 'Ya existe' : 'Se crea al publicar' }}</span></div>
+        } @empty { <p class="muted">Ninguna.</p> }
+
+        <h4>Variables secretas a configurar en el servidor</h4>
+        <div class="row">
+          @for (s of t.secretos; track s) { <code>{{ s }}</code> } @empty { <span class="muted">Ninguna.</span> }
+          <code>AWS_ACCESS_KEY_ID</code><code>AWS_SECRET_ACCESS_KEY</code>
+        </div>
+
+        <h4>API (requiere token: Authorization: Bearer)</h4>
+        @for (e of t.api; track e.p) {
+          <div class="row"><span class="tag dim">{{ e.m }}</span><code class="wrap">{{ e.p }}</code> <button type="button" class="cp" (click)="copiar(t.origin + e.p)">{{ copiado() === t.origin + e.p ? '✓' : 'Copiar' }}</button><small class="muted">{{ e.d }}</small></div>
+        }
+        <div class="row"><small class="muted">Documentación completa:</small> <a [href]="t.origin + '/api/docs'" target="_blank" rel="noopener">{{ t.origin }}/api/docs</a></div>
+
+        <div class="actions"><button type="button" class="btn-grad small" (click)="tecOpen.set(false)">Cerrar</button></div>
       </div>
     </div>
   }

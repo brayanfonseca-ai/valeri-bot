@@ -531,6 +531,59 @@ export class FlowEditor implements OnInit {
     this.sim.start();
     this.sync();
   }
+  // ---------- Detalle técnico (ventana emergente) ----------
+  protected readonly tecOpen = signal(false);
+  protected readonly copiado = signal('');
+  /** Datos técnicos que se derivan del agente y del flujo actual: conexión a Meta y otros canales, agentes de IA, variables y API. */
+  protected readonly tecnico = computed(() => {
+    const a = this.agent();
+    const nodes = this.def().nodes;
+    const origin = typeof location !== 'undefined' ? location.origin : '';
+    const entrada = nodes.find((n) => n.type === 'webhook');
+    const rutaEntrada = String(entrada?.data['path'] ?? '');
+    const code = a?.code ?? '';
+    // Valeri y Paula ya tienen su webhook activo en el servidor; los demás usan la ruta de la Entrada (aún no publicada).
+    const webhookActivo = code === 'valeri' ? '/webhook' : code === 'paula' ? '/paula/webhook' : '';
+    const canales = nodes.filter((n) => n.type === 'meta' || n.type === 'canal').map((n) => {
+      const tipo = n.type === 'meta' ? 'whatsapp' : String(n.data['canalTipo'] || 'whatsapp');
+      const label = CANAL_TIPOS.find((c) => c.value === tipo)?.label ?? tipo;
+      const datos: { k: string; v: string }[] = [];
+      const add = (k: string, key: string) => { const v = String(n.data[key] ?? '').trim(); if (v) datos.push({ k, v }); };
+      if (tipo === 'whatsapp') { add('Nombre del número', 'nombreNumero'); add('Phone Number ID', 'phoneNumberId'); add('WABA ID', 'wabaId'); add('Variable del token de acceso', 'tokenVar'); }
+      if (tipo === 'telegram') { add('Bot', 'botNombre'); add('Variable del token', 'telegramTokenVar'); }
+      if (tipo === 'teams') { add('App ID', 'appId'); add('Variable del secreto', 'teamsSecretVar'); }
+      if (tipo === 'web') { add('Ruta', 'ruta'); add('Variable de la clave', 'claveVar'); }
+      return { id: n.id, nombre: nodeTitle(n), tipo, label, datos };
+    });
+    const agentes = nodes.filter((n) => n.type === 'agente_ia').map((n) => ({
+      id: n.id, nombre: nodeTitle(n),
+      arn: String(n.data['harnessArn'] ?? ''), qualifier: String(n.data['qualifier'] ?? '') || 'DEFAULT',
+      real: esArnReal(String(n.data['harnessArn'] ?? '')),
+    }));
+    const secretos = new Set<string>();
+    for (const n of nodes) for (const f of NODE_SPECS[n.type]?.fields ?? []) {
+      if (f.kind === 'secretVar') { const v = String(n.data[f.key] ?? '').trim(); if (v) secretos.add(v); }
+    }
+    const habilidades = extraerCapacidades(this.def()).map((c) => ({ codigo: c.codigo, nombre: c.nombre, existe: this.skills().includes(c.codigo) }));
+    return {
+      agente: a, version: this.version(), publicada: this.publicada(), origin,
+      callback: webhookActivo ? origin + webhookActivo : rutaEntrada ? origin + rutaEntrada : '',
+      callbackActivo: !!webhookActivo,
+      verifyVar: String(entrada?.data['verifyTokenVar'] ?? '') || 'META_VERIFY_TOKEN',
+      canales, agentes, secretos: [...secretos], habilidades,
+      api: a ? [
+        { m: 'GET', p: `/api/v1/admin/desarrollo/flujos/${a.id}`, d: 'Leer este flujo' },
+        { m: 'POST', p: `/api/v1/admin/desarrollo/flujos/${a.id}/publicar`, d: 'Publicar (crea las habilidades)' },
+        { m: 'POST', p: '/api/v1/admin/conversations/search', d: `Conversaciones del agente · body {"agentId":"${a.ref}"}` },
+        { m: 'POST', p: '/api/v1/admin/desarrollo/agentcore/probar', d: 'Probar un agente de AgentCore' },
+      ] : [],
+    };
+  });
+  protected async copiar(texto: string) {
+    try { await navigator.clipboard.writeText(texto); this.copiado.set(texto); setTimeout(() => this.copiado.set(''), 1500); }
+    catch { this.copiado.set(''); }
+  }
+
   protected closeTest() { this.testing.set(false); this.chatFull.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; this.pensando.set(false); this.agentSession = null; }
   /** Chat de prueba a pantalla completa (estilo ChatGPT). Esc vuelve a la ventana pequeña. */
   protected readonly chatFull = signal(false);
