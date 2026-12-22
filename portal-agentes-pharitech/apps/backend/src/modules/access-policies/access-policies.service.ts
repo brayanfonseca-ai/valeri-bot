@@ -101,6 +101,14 @@ export class AccessPoliciesService {
     steps.push({ label: 'Usuario activo', ok: active, detail: `Estado: ${user.status}` });
     if (!active) return done(false, 'USER_INACTIVE', `El usuario está ${user.status.toLowerCase()}.`, 'Estado del usuario');
 
+    // H-016: un agente suspendido, inactivo o archivado no da acceso a nadie, tampoco al alcance
+    // global del Superadministrador. Por eso este paso va ANTES del rol global.
+    if (agent.status !== 'ACTIVE' || agent.archivedAt) {
+      steps.push({ label: 'Agente activo', ok: false, detail: `${agent.name}: ${agent.archivedAt ? 'ARCHIVADO' : agent.status}` });
+      return done(false, 'AGENT_SUSPENDED', `${agent.name} no está activo: nadie puede usarlo, tampoco el Superadministrador.`, 'Estado del agente');
+    }
+    steps.push({ label: 'Agente activo', ok: true, detail: `${agent.name}: ACTIVE` });
+
     if (user.portalRole?.code === 'SUPERADMIN') {
       steps.push({ label: 'Rol global', ok: true, detail: 'Superadministrador: gobierno global' });
       return done(true, 'GLOBAL_ROLE', 'Superadministrador con alcance global.', 'Rol Superadministrador');
@@ -110,11 +118,6 @@ export class AccessPoliciesService {
     const companyOk = user.homeCompany?.status === 'ACTIVE';
     steps.push({ label: 'Empresa activa', ok: companyOk, detail: user.homeCompany ? `${user.homeCompany.name}: ${user.homeCompany.status}` : 'Sin empresa asignada' });
     if (!companyOk) return done(false, 'COMPANY_INACTIVE', `La empresa ${user.homeCompany?.name ?? ''} no está activa.`, 'Estado de la empresa');
-
-    if (agent.status !== 'ACTIVE') {
-      steps.push({ label: 'Agente activo', ok: false, detail: `${agent.name}: ${agent.status}` });
-      return done(false, 'AGENT_SUSPENDED', `${agent.name} está suspendido.`, 'Estado del agente');
-    }
 
     const enabled = await this.prisma.agentCompany.findUnique({ where: { agentId_companyId: { agentId, companyId: user.homeCompanyId! } } });
     steps.push({ label: 'Agente habilitado en su empresa', ok: !!enabled, detail: `${agent.name} en ${user.homeCompany?.name}` });

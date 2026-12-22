@@ -106,7 +106,10 @@ model User {
   status      EntityStatus @default(PENDING)
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
 
+  // Ultimo inicio de sesion correcto (QA H-004). null = nunca.
+  lastLoginAt DateTime?    @map("last_login_at") @db.Timestamptz
   identities     UserIdentity[]
+  notifications  Notification[]
   companies      UserCompany[]
   portalRole     Role?                @relation("UserPortalRole", fields: [portalRoleId], references: [id])
   homeCompany    Company?             @relation("UserHomeCompany", fields: [homeCompanyId], references: [id])
@@ -442,7 +445,28 @@ model AuditEvent {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([companyId, createdAt])
+  @@index([createdAt])
   @@map("audit_events")
+}
+
+/// Notificaciones persistentes por usuario (campana del portal). QA H-007 / H-026.
+model Notification {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  tipo       String   // security | policies | catalog | sessions | conversations
+  nivel      String   @default("info") // info | success | warning | danger
+  titulo     String
+  texto      String   @default("")
+  enlace     String?
+  origenRef  String?  @map("origen_ref") @db.VarChar(64)
+  clave      String?  @db.VarChar(160)
+  leida      Boolean  @default(false)
+  descartada Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, clave])
+  @@index([userId, createdAt])
+  @@map("notifications")
 }
 
 /// Plantilla de WhatsApp (Meta) de un agente. Habilidad "crear_plantilla"; permiso templates.manage.

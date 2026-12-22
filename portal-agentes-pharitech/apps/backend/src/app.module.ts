@@ -50,6 +50,12 @@ import { DesarrolloAccess, DesarrolloGuard } from './modules/desarrollo/desarrol
 import { ConexionesController } from './modules/conexiones/conexiones.controller';
 import { ConexionesService } from './modules/conexiones/conexiones.service';
 import { ConexionesAccess, ConexionesAdminGuard } from './modules/conexiones/conexiones.access';
+import { APP_FILTER } from '@nestjs/core';
+import { NotificationsService } from './infrastructure/notifications.service';
+import { RefNamesService } from './infrastructure/ref-names.service';
+import { ForbiddenAuditFilter } from './common/forbidden-audit.filter';
+import { AuditController, AuditReadService } from './modules/audit/audit.controller';
+import { NotificationsController } from './modules/notifications/notifications.controller';
 
 @Module({
   controllers: [
@@ -77,9 +83,15 @@ import { ConexionesAccess, ConexionesAdminGuard } from './modules/conexiones/con
     PaulaController,
     DesarrolloController,
     ConexionesController,
+    AuditController,
+    NotificationsController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_FILTER, useClass: ForbiddenAuditFilter },
+    RefNamesService,
+    NotificationsService,
+    AuditReadService,
     AuthService,
     PrismaService,
     RefSequenceService,

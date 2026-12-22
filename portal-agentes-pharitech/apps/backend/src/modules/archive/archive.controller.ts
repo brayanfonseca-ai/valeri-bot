@@ -1,15 +1,23 @@
 import {
   BadRequestException, Controller, ForbiddenException, Get, Headers, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AuditService } from '../../infrastructure/audit.service';
 import { PrismaService } from '../../infrastructure/prisma.service';
+
+/** Habilitacion por empresa retirada al archivar/restaurar un agente (QA H-025). */
+export interface HabilitacionRetirada {
+  companyId: string; companyRef: string; companyCode: string; companyName: string; estado: string;
+  habilidades: { ref: string; code: string; enabled: boolean }[];
+}
 
 /**
  * ARCHIVO (borrado lógico) de agentes y habilidades. Nada se elimina: se marca `archivedAt`,
  * queda inactivo y desaparece de los listados. Ver y restaurar el archivo es solo del SUPERADMIN.
  *
- * Al archivar, el estado pasa a INACTIVE (los bots dejan de ofrecerlo). Al restaurar vuelve como
- * SUSPENDED: alguien tiene que reactivarlo a propósito, nunca queda en línea por accidente.
+ * Al archivar, el estado pasa a INACTIVE (los bots dejan de ofrecerlo) y se retiran sus habilitaciones
+ * por empresa. Al restaurar vuelve como SUSPENDED y sin empresas: alguien tiene que reactivarlo y
+ * habilitarlo a propósito, nunca queda en línea ni con accesos heredados por accidente (QA H-025).
  *
  * PENDIENTE (B02): el actor llega por X-Actor-Id / X-Actor-Ref (sin sesión real todavía).
  */
@@ -45,20 +53,53 @@ export class ArchiveService {
     if (a.archivedAt) throw new BadRequestException(`${a.name} ya está archivado.`);
     return this.prisma.$transaction(async (tx) => {
       const agent = await tx.agent.update({ where: { id }, data: { archivedAt: new Date(), archivedBy: actorRef.slice(0, 16), status: 'INACTIVE' } });
-      await this.audit.record({ actorRef, eventType: 'ARCHIVE_AGENT', agentId: id, resourceRef: a.ref, before: { status: a.status }, after: { status: 'INACTIVE', archived: true } }, tx);
-      return agent;
+      // H-025: al archivar se retiran sus habilitaciones por empresa (mismo efecto que «Retirar de la
+      // empresa»). El detalle queda en la auditoria para poder rehacerlas a mano si hace falta.
+      const habilitacionesRetiradas = await this.retirarHabilitaciones(tx, id);
+      await this.audit.record({
+        actorRef, eventType: 'ARCHIVE_AGENT', agentId: id, resourceRef: a.ref,
+        before: { status: a.status, habilitaciones: habilitacionesRetiradas },
+        after: { status: 'INACTIVE', archived: true, habilitaciones: [] },
+      }, tx);
+      return { ...agent, habilitacionesRetiradas };
     });
   }
 
+  /**
+   * H-025 (seguridad): restaurar NUNCA reactiva habilitaciones por empresa. El agente vuelve SUSPENDIDO y
+   * sin empresas; si quedara alguna (agentes archivados antes de esta regla) se retira aqui y se informa
+   * en la respuesta y en la auditoria.
+   */
   async restoreAgent(id: string, actorRef: string) {
     const a = await this.prisma.agent.findUnique({ where: { id } });
     if (!a) throw new NotFoundException('Agente no encontrado.');
     if (!a.archivedAt) throw new BadRequestException(`${a.name} no está archivado.`);
     return this.prisma.$transaction(async (tx) => {
+      const habilitacionesRetiradas = await this.retirarHabilitaciones(tx, id);
       const agent = await tx.agent.update({ where: { id }, data: { archivedAt: null, archivedBy: null, status: 'SUSPENDED' } });
-      await this.audit.record({ actorRef, eventType: 'RESTORE_AGENT', agentId: id, resourceRef: a.ref, after: { status: 'SUSPENDED', archived: false } }, tx);
-      return agent;
+      await this.audit.record({
+        actorRef, eventType: 'RESTORE_AGENT', agentId: id, resourceRef: a.ref,
+        before: { habilitaciones: habilitacionesRetiradas },
+        after: { status: 'SUSPENDED', archived: false, habilitaciones: [] },
+      }, tx);
+      return { ...agent, habilitacionesRetiradas };
     });
+  }
+
+  /** Borra agent_companies y company_agent_skills del agente y devuelve lo que habia (para auditoria). */
+  private async retirarHabilitaciones(tx: Prisma.TransactionClient, agentId: string) {
+    const rows = await tx.agentCompany.findMany({
+      where: { agentId },
+      include: { company: { select: { id: true, ref: true, code: true, name: true } }, skills: { include: { skill: { select: { ref: true, code: true } } } } },
+    });
+    if (!rows.length) return [] as HabilitacionRetirada[];
+    await tx.companyAgentSkill.deleteMany({ where: { agentId } });
+    await tx.agentCompany.deleteMany({ where: { agentId } });
+    return rows.map((r): HabilitacionRetirada => ({
+      companyId: r.company.id, companyRef: r.company.ref, companyCode: r.company.code, companyName: r.company.name,
+      estado: r.status,
+      habilidades: r.skills.map((s) => ({ ref: s.skill.ref, code: s.skill.code, enabled: s.enabled })),
+    }));
   }
 
   async archiveSkill(id: string, actorRef: string) {

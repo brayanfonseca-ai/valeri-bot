@@ -162,6 +162,8 @@ export class FlowEditor implements OnInit {
       this.error.set(msgOf(e, 'No se pudo abrir el agente.'));
     } finally {
       this.loading.set(false);
+      // H-034: al abrir, el flujo se encuadra completo (misma acción que el botón «Ajustar»). Se espera a que el lienzo exista.
+      setTimeout(() => this.fit(), 60);
     }
   }
 

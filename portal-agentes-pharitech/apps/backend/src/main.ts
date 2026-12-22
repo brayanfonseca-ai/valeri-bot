@@ -8,6 +8,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import * as yaml from 'js-yaml';
 import { AppModule } from './app.module';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
+import { validationExceptionFactory } from './common/validation-es';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -19,7 +20,8 @@ async function bootstrap() {
   // CORS abierto SOLO para desarrollo local (demo). Pendiente (B02): restringir a origenes aprobados.
   app.enableCors({ origin: true, credentials: true });
   app.useGlobalPipes(
-    new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    // Mensajes de validacion en español para todos los DTOs (QA H-027).
+    new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, exceptionFactory: validationExceptionFactory }),
   );
   // Errores de Prisma (UNIQUE, llaves foraneas, no encontrado) -> 409/404 con requestId, no 500.
   app.useGlobalFilters(new PrismaExceptionFilter());

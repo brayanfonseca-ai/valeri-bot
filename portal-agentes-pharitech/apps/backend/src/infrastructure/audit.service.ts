@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { currentRequestId } from '../common/request-context';
 import { PrismaService } from './prisma.service';
 import { RefSequenceService } from './ref-sequence.service';
+import { NotificationsService } from './notifications.service';
 
 export interface AuditInput {
   actorRef: string;
@@ -29,11 +30,12 @@ export class AuditService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly refs: RefSequenceService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async record(input: AuditInput, db: Db = this.prisma) {
     const ref = await this.refs.next('AUD', db);
-    return db.auditEvent.create({
+    const ev = await db.auditEvent.create({
       data: {
         ref,
         actorType: 'PORTAL_USER',
@@ -48,6 +50,9 @@ export class AuditService {
         requestId: currentRequestId(),
       },
     });
+    // Notificaciones derivadas (fuera de la transaccion; solo si el evento queda confirmado).
+    this.notifications.fromAudit(ref, input);
+    return ev;
   }
 }
 

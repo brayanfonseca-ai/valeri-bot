@@ -55,9 +55,10 @@
 .chips i { width: 14px; height: 14px; border-radius: 4px; }
 
 footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
-footer .btn-ghost { min-width: 80px; height: 30px; padding: 0 8px; font-size: 12px; }
-footer .btn-ghost, footer .mini { flex: 1; text-align: center; }
-.mini { height: 30px; padding: 0; line-height: 30px; font-size: 12px; border-radius: 8px; }
+footer .btn-ghost { min-width: 80px; height: 30px; padding: 0 12px; font-size: 12px; }
+/* H-035: los botones se ajustan a su texto (nunca se desborda «Editar permisos») y envuelven de línea si hace falta */
+footer .btn-ghost, footer .mini { flex: 1 1 auto; text-align: center; white-space: nowrap; }
+.mini { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 14px; font-size: 12px; border-radius: 8px; }
 .btn-ghost.danger { color: var(--bad-text); border-color: color-mix(in srgb, var(--jan-danger-text) 35%, transparent); }
 .btn-ghost.danger:hover { background: var(--jan-danger-bg); }
 .msg { margin: 14px 0 0; font-size: 12.5px; color: var(--ok-text); }

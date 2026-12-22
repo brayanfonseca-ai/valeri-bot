@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+﻿import { signal } from '@angular/core';
 import { Ids, withIds } from './ids';
 
 /**
@@ -64,10 +64,10 @@ type NoIds<T> = Omit<T, 'id' | 'ref'>;
 type SeedAgent = NoIds<Omit<AgentInfo, 'skills'>> & { skills: NoIds<Skill>[] };
 
 const SEED_COMPANIES: NoIds<Company>[] = [
-  { code: 'TVIGIA', name: 'Transportes Vigía', externalId: 'TVIGIA', source: 'PENDIENTE_FUENTE_MAESTRA', status: 'Activa' },
-  { code: 'VILOGIC', name: 'Vilogic', externalId: 'VILOGIC', source: 'PENDIENTE_FUENTE_MAESTRA', status: 'Activa' },
-  { code: 'VESPECIAL', name: 'Vigía Especial', externalId: 'VESPECIAL', source: 'PENDIENTE_FUENTE_MAESTRA', status: 'Activa' },
-  { code: 'ENERGIK', name: 'Energik', externalId: 'ENERGIK', source: 'PENDIENTE_FUENTE_MAESTRA', status: 'Activa' },
+  { code: 'TVIGIA', name: 'Transportes Vigía', externalId: 'TVIGIA', source: 'Pendiente de validar con la fuente maestra', status: 'Activa' },
+  { code: 'VILOGIC', name: 'Vilogic', externalId: 'VILOGIC', source: 'Pendiente de validar con la fuente maestra', status: 'Activa' },
+  { code: 'VESPECIAL', name: 'Vigía Especial', externalId: 'VESPECIAL', source: 'Pendiente de validar con la fuente maestra', status: 'Activa' },
+  { code: 'ENERGIK', name: 'Energik', externalId: 'ENERGIK', source: 'Pendiente de validar con la fuente maestra', status: 'Activa' },
 ];
 
 const ALL4 = ['TVIGIA', 'VILOGIC', 'VESPECIAL', 'ENERGIK'];

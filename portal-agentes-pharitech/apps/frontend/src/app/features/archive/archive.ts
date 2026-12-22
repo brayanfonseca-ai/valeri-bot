@@ -1,6 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { ArchivedAgent, ArchivedSkill, GovernanceStore } from '../config/governance.store';
 import { Icon } from '../../shared/icon';
 import { Hint } from '../../shared/hint';
@@ -13,7 +14,7 @@ import { Hint } from '../../shared/hint';
  */
 @Component({
   selector: 'ph-archive',
-  imports: [FormsModule, DatePipe, Icon, Hint],
+  imports: [FormsModule, DatePipe, Icon, Hint, ConfirmDialog],
   template: `
     <h1 class="page-title">
       Archivo
@@ -40,12 +41,15 @@ import { Hint } from '../../shared/hint';
           <span><b>{{ a.name }}</b>@if (a.description) { <em class="block">{{ a.description }}</em> }</span>
           <span class="mono small">{{ a.code }}</span>
           <span class="small">{{ a._count.skills }}</span>
-          <span class="mono small">{{ a.archivedAt | date: 'dd/MM/yyyy HH:mm' }}</span>
-          <span class="mono small">{{ a.archivedBy || '—' }}</span>
+          <span class="mono small">{{ a.archivedAt | date: 'dd/MM/yyyy HH:mm' : '-0500' }}</span>
+          <span class="small" [title]="store.actorOf(a.archivedBy).ref">{{ store.actorOf(a.archivedBy).name }}</span>
           <span class="acts"><button class="btn-ghost" type="button" [disabled]="busy() === a.id" (click)="restore('agents', a.id, a.name)">Restaurar</button></span>
         </div>
       } @empty {
-        <div class="tr empty"><span>{{ loading() ? 'Cargando…' : 'No hay agentes archivados.' }}</span></div>
+        <div class="tr empty">
+          @if (q().trim() && data().agents.length) { <b>Sin resultados.</b> <button class="btn-ghost" type="button" (click)="q.set('')">Limpiar filtros</button> }
+          @else { <span>{{ loading() ? 'Cargando…' : 'No hay agentes archivados.' }}</span> }
+        </div>
       }
     </div>
 
@@ -59,17 +63,21 @@ import { Hint } from '../../shared/hint';
           <span><b>{{ s.name }}</b><em class="block mono">{{ s.agent.code }}.{{ s.code }}</em></span>
           <span>{{ s.agent.name }}@if (s.agent.archivedAt) { <em class="block">agente archivado</em> }</span>
           <span><span class="tag tone-blue">{{ s.type }}</span></span>
-          <span class="mono small">{{ s.archivedAt | date: 'dd/MM/yyyy HH:mm' }}</span>
-          <span class="mono small">{{ s.archivedBy || '—' }}</span>
+          <span class="mono small">{{ s.archivedAt | date: 'dd/MM/yyyy HH:mm' : '-0500' }}</span>
+          <span class="small" [title]="store.actorOf(s.archivedBy).ref">{{ store.actorOf(s.archivedBy).name }}</span>
           <span class="acts">
             <button class="btn-ghost" type="button" [disabled]="busy() === s.id || !!s.agent.archivedAt" (click)="restore('skills', s.id, s.name)"
               [title]="s.agent.archivedAt ? 'Restaura primero el agente ' + s.agent.name : 'Restaurar (vuelve en mantenimiento)'">Restaurar</button>
           </span>
         </div>
       } @empty {
-        <div class="tr empty"><span>{{ loading() ? 'Cargando…' : 'No hay habilidades archivadas.' }}</span></div>
+        <div class="tr empty">
+          @if (q().trim() && data().skills.length) { <b>Sin resultados.</b> <button class="btn-ghost" type="button" (click)="q.set('')">Limpiar filtros</button> }
+          @else { <span>{{ loading() ? 'Cargando…' : 'No hay habilidades archivadas.' }}</span> }
+        </div>
       }
     </div>
+    <ph-confirm-dialog />
   `,
   styles: `
     .page-sub b { color: var(--text); }
@@ -95,13 +103,15 @@ import { Hint } from '../../shared/hint';
     .small { font-size: 12px; }
     .acts { display: flex; gap: 6px; justify-content: flex-end; }
     .acts .btn-ghost { padding: 0 10px; height: 28px; font-size: 12px; }
-    .tr.empty { display: block; min-width: 0; color: var(--muted); font-size: 12.5px; }
+    .tr.empty { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--muted); font-size: 12.5px; }
+    .tr.empty .btn-ghost { height: 28px; padding: 0 10px; font-size: 12px; }
     .msg { margin: 8px 0 0; font-size: 12.5px; color: var(--ok-text); }
     .msg.err { color: var(--bad-text); }
   `,
 })
 export class Archive {
-  private readonly store = inject(GovernanceStore);
+  protected readonly store = inject(GovernanceStore);
+  protected readonly dlg = viewChild.required(ConfirmDialog);
 
   protected readonly data = signal<{ agents: ArchivedAgent[]; skills: ArchivedSkill[] }>({ agents: [], skills: [] });
   protected readonly loading = signal(false);
@@ -133,7 +143,13 @@ export class Archive {
   }
 
   protected async restore(kind: 'agents' | 'skills', id: string, name: string) {
-    if (!confirm(`¿Restaurar «${name}»? Vuelve SUSPENDIDO: tendrás que reactivarlo para que el agente lo ofrezca.`)) return;
+    const ok = await this.dlg().ask({
+      title: 'Restaurar del archivo',
+      message: `¿Restaurar «${name}»?`,
+      detail: 'Vuelve SUSPENDIDO: tendrás que reactivarlo para que el agente lo ofrezca.',
+      confirmLabel: 'Restaurar',
+    });
+    if (!ok) return;
     this.busy.set(id);
     const r = await this.store.restoreFromArchive(kind, id, name);
     this.busy.set(null);

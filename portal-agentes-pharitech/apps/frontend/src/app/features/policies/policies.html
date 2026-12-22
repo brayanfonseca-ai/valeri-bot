@@ -112,7 +112,9 @@
           {{ store.subjectLabel(p) }}
         </span>
         <span class="mono small">{{ p.validUntil ?? 'Indefinida' }}</span>
-        <span class="small">{{ p.reason }}<br /><em>por {{ p.createdBy }}</em></span>
+        <span class="small">{{ p.reason }}<br /><em [title]="store.actorOf(p.createdByRef || p.createdBy).ref">por {{ store.actorOf(p.createdByRef || p.createdBy).name }}</em>
+          @if (noEffect(p)) { <span class="no-effect" role="status"><ph-icon name="shield" [size]="12" /> Sin efecto: el agente no está habilitado en esta empresa</span> }
+        </span>
         <span><span class="st" [class.on]="store.isPolicyLive(p)">● {{ store.isPolicyLive(p) ? 'Vigente' : p.status === 'Suspendida' ? 'Suspendida' : 'Vencida' }}</span></span>
         <span class="acts">
           @if (canEdit()) {
@@ -124,11 +126,20 @@
         </span>
       </div>
     } @empty {
-      <div class="tr empty"><span>No hay políticas con esos filtros. Sin política, el acceso se niega.</span></div>
+      <div class="tr empty">
+        @if (fAgent() || fEffect()) {
+          <span><b>Sin resultados.</b> Ninguna política coincide con los filtros.</span>
+          <button class="btn-ghost" type="button" (click)="clearFilters()">Limpiar filtros</button>
+        } @else {
+          <span>No hay políticas. Sin política, el acceso se niega.</span>
+        }
+      </div>
     }
   </div>
   @if (msg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
 }
+
+<ph-confirm-dialog />
 
 <!-- ================= ACCESO EFECTIVO ================= -->
 @if (view() === 'efectivo') {
@@ -159,16 +170,24 @@
   <section class="probe">
     <div class="pick">
       <label>Usuario
-        <select class="input" [ngModel]="testUser()" (ngModelChange)="testUser.set($event)">
+        <select class="input" [ngModel]="testUser()" (ngModelChange)="testUser.set($event)" aria-describedby="probe-help-u">
+          <option value="">Elige un usuario…</option>
           @for (u of store.users(); track u.id) { <option [value]="u.email">{{ u.ref }} · {{ u.name }} · {{ companyName(u.company) }}</option> }
         </select>
+        <small id="probe-help-u">La persona cuyo acceso quieres revisar (con su empresa).</small>
       </label>
       <label>Agente
-        <select class="input" [ngModel]="testAgent()" (ngModelChange)="testAgent.set($event)">
+        <select class="input" [ngModel]="testAgent()" (ngModelChange)="testAgent.set($event)" aria-describedby="probe-help-a">
+          <option value="">Elige un agente…</option>
           @for (a of agents; track a.code) { <option [value]="a.code">{{ a.name }}</option> }
         </select>
+        <small id="probe-help-a">El agente al que intentaría entrar.</small>
       </label>
     </div>
+
+    @if (!test()) {
+      <p class="probe-empty">Elige un usuario y un agente para ver si tendría acceso y qué regla lo decide, paso a paso.</p>
+    }
 
     @if (test(); as t) {
       <div class="verdict" [class.ok]="t.d.allowed" [class.no]="!t.d.allowed">

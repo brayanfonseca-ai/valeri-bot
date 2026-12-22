@@ -68,7 +68,7 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
           <article class="card">
             <h3>En números</h3>
             <div class="kpis">
-              <div><b>{{ a.skills.length }}</b><small>habilidades</small></div>
+              <div><b>{{ a.skills.length }}</b><small>habilidades del agente</small></div>
               <div><b class="ok">{{ activeSkills() }}</b><small>activas</small></div>
               <div><b>{{ a.companies.length }}</b><small>empresas habilitadas</small></div>
             </div>
@@ -86,7 +86,7 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
       @if (tab() === 'empresas') {
         <p class="hint">Empresas donde {{ a.name }} está disponible. Para habilitarlo o retirarlo usa <a routerLink="/empresas">Empresas</a>.</p>
         <div class="table">
-          <div class="tr th"><span>ID</span><span>Empresa</span><span>Estado de la empresa</span><span>{{ a.name }}</span><span>Habilidades activas ahí</span><span></span></div>
+          <div class="tr th"><span>ID</span><span>Empresa</span><span>Estado de la empresa</span><span>{{ a.name }}</span><span>Habilitadas en la empresa</span><span></span></div>
           @for (c of companies(); track c.code) {
             @let on = a.companies.includes(c.code);
             <div class="tr" [class.off]="!on">
@@ -94,7 +94,7 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
               <span><b>{{ c.name }}</b></span>
               <span><span class="st" [class.on]="c.status === 'Activa'">● {{ c.status }}</span></span>
               <span><span class="tag" [class]="on ? 'tag tone-green' : 'tag dim'">{{ on ? 'Habilitado' : 'No habilitado' }}</span></span>
-              <span class="small">{{ on ? skillsIn(c.code) : '—' }}</span>
+              <span class="small" [title]="'Habilidades activas del agente habilitadas en esta empresa, de ' + a.skills.length + ' que tiene el agente'">{{ on ? skillsIn(c.code) + ' de ' + a.skills.length + ' habilitadas en esta empresa' : '—' }}</span>
               <span class="acts"><a class="btn-ghost" routerLink="/empresas">Editar en Empresas</a></span>
             </div>
           } @empty {
@@ -145,7 +145,7 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
     .hint a { color: var(--accent-text); text-decoration: underline; }
     /* Tabla estándar del portal (misma que Políticas de acceso) */
     .table { border-radius: 8px; border: 1px solid var(--line); background: var(--panel); overflow-x: auto; }
-    .tr { display: grid; grid-template-columns: 80px 1.4fr 150px 140px 150px 170px; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--line); align-items: center; font-size: 13px; min-width: 860px; }
+    .tr { display: grid; grid-template-columns: 80px 1.4fr 150px 140px 200px 170px; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--line); align-items: center; font-size: 13px; min-width: 860px; }
     .tr:last-child { border-bottom: 0; }
     .tr:not(.th):not(.empty):hover { background: rgba(var(--accent-rgb), .05); }
     .tr.off { opacity: .6; }

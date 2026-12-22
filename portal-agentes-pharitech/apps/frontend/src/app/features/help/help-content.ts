@@ -9,58 +9,65 @@ interface Term { term: string; def: string; }
 /** Pasos para empezar (en orden). */
 const QUICK: { title: string; text: string }[] = [
   { title: 'Ingresa con tu usuario', text: 'Cada persona tiene un rol y una empresa. El menú solo muestra lo que tu rol permite.' },
-  { title: 'Revisa empresas y agentes', text: 'En Empresas ves qué agentes tiene habilitados cada compañía. En Agentes y bots ves Paula, Valeri y sus habilidades.' },
+  { title: 'Revisa empresas y agentes', text: 'En Empresas ves qué agentes tiene habilitados cada compañía. En Agentes > Catálogo ves cada agente con sus habilidades y empresas.' },
   { title: 'Define quién entra a qué', text: 'En Políticas de acceso das o niegas un agente a una empresa completa o a una persona.' },
-  { title: 'Comprueba el resultado', text: 'Usa “Probar acceso” para ver si un usuario puede entrar a un agente y por qué regla.' },
-  { title: 'Audita', text: 'Todo cambio y todo acceso denegado queda en Auditoría con su ID único.' },
+  { title: 'Atiende conversaciones', text: 'Si tu rol tiene acceso, en Conversaciones tomas los chats de Paula y Valeri, respondes y los cierras.' },
+  { title: 'Audita', text: 'Todo cambio y todo acceso denegado queda en Auditoría con su referencia única (por ejemplo AUD-000001).' },
 ];
 
+/** Un apartado por módulo del menú (ver NAV en layout/shell.ts). */
 const GUIDES: Guide[] = [
   { id: 'inicio', icon: 'home', title: 'Inicio', path: '/inicio', summary: 'Resumen de la operación: agentes, empresas, usuarios y actividad reciente.',
     steps: ['Las tarjetas muestran los agentes a los que TU usuario tiene acceso.', 'La actividad reciente sale de la bitácora de auditoría.'] },
-  { id: 'empresas', icon: 'building', title: 'Empresas', path: '/empresas', summary: 'Compañías del grupo (Transportes Vigía, Vilogic, Vigía Especial, Energik) y los agentes habilitados para cada una.',
-    steps: ['“Nueva empresa” requiere el permiso companies.manage (solo Superadministrador).', 'Habilitar un agente para una empresa es el límite máximo: ninguna política puede dar más que eso.', 'Una empresa inactiva bloquea el acceso de todos sus usuarios.'] },
-  { id: 'agentes', icon: 'bot', title: 'Agentes y bots', path: '/agentes', summary: 'Catálogo de agentes (Paula, Valeri) con su estado, canales y habilidades.',
-    steps: ['Abre un agente para ver su ficha, habilidades y empresas habilitadas.', '“Nuevo agente” lo registra en estado borrador; no queda disponible hasta habilitarlo.', 'Si no tienes acceso a un agente, el portal te devuelve con un aviso.'] },
-  { id: 'habilidades', icon: 'bolt', title: 'Habilidades', path: '/habilidades', summary: 'Lo que cada agente sabe hacer, y para qué empresa y rol está habilitado.',
-    steps: ['Las habilidades nuevas se crean como Borrador.', 'Usa las matrices por empresa y por rol para habilitarlas.', 'Crear habilidades requiere skills.manage.'] },
-  { id: 'usuarios', icon: 'users', title: 'Usuarios', path: '/configuracion/usuarios', summary: 'Personas del portal, su empresa, rol y estado.',
-    steps: ['Todo usuario debe pertenecer a una empresa.', 'Suspender un usuario le corta el acceso de inmediato.', 'Los usuarios nuevos reciben la clave temporal Faro#Nuevo26.'] },
-  { id: 'roles', icon: 'shield', title: 'Roles', path: '/configuracion/roles', summary: 'Conjuntos de permisos (Superadministrador, Administrador delegado, Auditor…).',
-    steps: ['Los roles base están protegidos y no se pueden borrar.', 'Puedes crear roles personalizados y asignarles permisos.'] },
-  { id: 'matriz', icon: 'key', title: 'Permisos', path: '/configuracion/matriz', summary: 'Matriz rol × permiso con su nivel de riesgo.',
-    steps: ['Marca o desmarca para dar o quitar un permiso a un rol.', 'Los permisos de riesgo alto se resaltan.'] },
+  { id: 'catalogo', icon: 'grid', title: 'Agentes · Catálogo', path: '/agentes', summary: 'Agentes disponibles (Paula, Valeri y los que se registren), con su estado, canales y habilidades.',
+    steps: ['Abre un agente para ver su ficha: Resumen, Habilidades (códigos HAB-0001…) y Disponibilidad por empresa.', '“Nuevo agente” lo registra en borrador; no se ofrece a nadie hasta habilitarlo.', 'Las habilidades nuevas nacen como Borrador y se habilitan por empresa y por rol dentro de la ficha. Crearlas requiere el permiso skills.manage.', 'Si no tienes acceso a un agente, el portal te devuelve con un aviso.'] },
+  { id: 'conversaciones', icon: 'chat', title: 'Agentes · Conversaciones', path: '/conversaciones', summary: 'Bandejas de atención de Paula y Valeri (solo para quien tiene acceso a esos agentes).',
+    steps: ['Tomar conversación: queda asignada a ti y puedes responder.', 'Enviar: escribe y pulsa Enter (Shift+Enter agrega una línea). El mensaje sale por WhatsApp al cliente.', 'Nota interna: activa la casilla “Nota interna” para dejar un comentario que el cliente no ve.', 'Devolver: regresa la conversación al agente (bot) para que siga atendiendo.', 'Cerrar: termina la conversación. Cada conversación tiene su referencia, por ejemplo CON-0001.', 'Con el buscador de la barra superior filtras la lista de la bandeja.'] },
+  { id: 'plantillas', icon: 'documento', title: 'Plantillas de WhatsApp', path: '/conversaciones', summary: 'Botón “Plantillas” dentro de las consolas de conversación (requiere el permiso templates.manage).',
+    steps: ['Flujo: crear la plantilla (Meta la revisa), probarla con 1 persona y, solo después, enviarla de forma masiva con un Excel.', 'Reglas que aplica el servidor: máximo 3 plantillas por persona, 1 edición por día y envío masivo solo tras una prueba exitosa de la versión actual.'] },
+  { id: 'empresas', icon: 'building', title: 'Empresas', path: '/empresas', summary: 'Compañías del grupo y los agentes habilitados para cada una.',
+    steps: ['“Nueva empresa” requiere el permiso companies.manage (solo Superadministrador).', 'Habilitar un agente para una empresa es el límite máximo: ninguna política puede dar más que eso.', 'Una empresa suspendida bloquea el acceso de todos sus usuarios.', 'El código EMP-0001 identifica cada empresa.'] },
+  { id: 'usuarios', icon: 'users', title: 'Usuarios del portal', path: '/configuracion/usuarios', summary: 'Personas que entran al portal, su empresa, rol y estado.',
+    steps: ['Todo usuario debe pertenecer a una empresa y tener un rol.', 'Suspender un usuario le corta el acceso de inmediato.', 'Al crear un usuario se define una clave temporal: compártela por un canal seguro.', 'Cada usuario tiene su código, por ejemplo USR-0001.'] },
+  { id: 'whatsapp', icon: 'chat', title: 'Usuarios de WhatsApp', path: '/usuarios-autenticados', summary: 'Personas que hablan con los bots (Valeri, Paula). No son usuarios del portal.',
+    steps: ['Es una consulta de solo lectura: el botón Actualizar trae los datos más recientes.', 'Requiere el permiso users.read.'] },
+  { id: 'roles', icon: 'shield', title: 'Roles y matriz', path: '/configuracion/roles', summary: 'Conjuntos de permisos y la matriz rol × permiso con su nivel de riesgo.',
+    steps: ['Los roles base están protegidos y no se pueden borrar.', 'Puedes crear roles personalizados y asignarles permisos.', 'En la matriz marcas o desmarcas para dar o quitar un permiso; los de riesgo alto se resaltan.'] },
   { id: 'politicas', icon: 'scale', title: 'Políticas de acceso', path: '/politicas', summary: 'Reglas ALLOW / DENY por empresa o por persona sobre cada agente.',
     steps: ['Elige el alcance: empresa completa o una persona.', 'Una política puede tener fecha de vencimiento.', 'La pestaña “Acceso efectivo” muestra el resultado final por usuario y agente.'] },
   { id: 'auditoria', icon: 'list', title: 'Auditoría', path: '/configuracion/auditoria', summary: 'Bitácora de cambios, inicios de sesión y accesos denegados.',
-    steps: ['Busca por ID (AUD-, USR-, POL-…) o por texto.', 'Los eventos no se pueden editar ni borrar desde el portal.'] },
-  { id: 'preferencias', icon: 'gear', title: 'Preferencias', path: '/preferencias', summary: 'Tema claro u oscuro, notificaciones y comportamiento del menú.',
-    steps: ['El botón de sol / luna en la barra superior cambia el tema al instante.', 'Las preferencias se guardan en este navegador.'] },
+    steps: ['Busca por referencia (AUD-000001, USR-0001, POL-0001…) o por texto.', 'Los eventos no se pueden editar ni borrar desde el portal.'] },
+  { id: 'archivo', icon: 'archive', title: 'Archivo', path: '/archivo', summary: 'Agentes y habilidades archivados (solo Superadministrador).',
+    steps: ['Aquí se consultan los elementos archivados y se pueden restaurar.', 'Al restaurar, los elementos vuelven suspendidos: actívalos de nuevo cuando corresponda.'] },
+  { id: 'preferencias', icon: 'gear', title: 'Preferencias', path: '/preferencias', summary: 'Tema claro u oscuro, notificaciones, comportamiento del menú y datos de tu cuenta.',
+    steps: ['El botón de sol / luna en la barra superior cambia el tema al instante.', 'En “Mi cuenta” ves tu código (USR-0001) y tu UUID, que puedes copiar.', 'Las preferencias se guardan en este navegador. Se abren desde el menú de tu perfil (arriba a la derecha).'] },
+  { id: 'desarrollo', icon: 'flow', title: 'Desarrollo y Conexiones', path: '/desarrollo', summary: 'Desarrollo (editor de flujos de los agentes) y Conexiones (integraciones). Solo aparecen para usuarios autorizados.',
+    steps: ['Si no ves “Desarrollo” ni “Conexiones” en el menú, tu usuario no tiene ese acceso.', 'El acceso lo define el equipo de plataforma; el servidor lo vuelve a verificar en cada consulta.'] },
 ];
 
 const FAQ: Faq[] = [
-  { id: 'julian', q: '¿Por qué Julián (Energik) no ve a Valeri?', tags: 'energik valeri acceso denegado julian',
-    a: 'Valeri no está habilitado para Energik. Como la empresa es el límite máximo, ninguna política de persona puede abrirle el agente mientras la empresa no lo tenga habilitado.' },
+  { id: 'buscar', q: '¿Cómo busco un agente, empresa o usuario?', tags: 'buscar busqueda cabecera global',
+    a: 'Escribe en el buscador de la barra superior. Los resultados salen agrupados (Agentes, Empresas, Habilidades, Usuarios del portal); usa las flechas, Enter para abrir y Escape para cerrar. Dentro de una bandeja de conversaciones el mismo buscador filtra esa lista.' },
   { id: 'orden', q: '¿En qué orden se evalúa el acceso a un agente?', tags: 'regla orden evaluacion acceso',
     a: '1) Usuario activo → 2) Superadministrador entra a todo → 3) empresa activa → 4) agente activo → 5) agente habilitado para la empresa → 6) un DENY explícito gana → 7) un ALLOW da acceso → 8) si nada aplica, se niega.' },
+  { id: 'empresa-limite', q: '¿Por qué una persona no ve un agente aunque tenga una política que lo permite?', tags: 'empresa habilitada agente acceso denegado',
+    a: 'Porque el agente no está habilitado para su empresa. La empresa es el límite máximo: ninguna política de persona puede abrir un agente que la empresa no tenga habilitado.' },
   { id: 'deny', q: 'Si hay un ALLOW y un DENY para la misma persona, ¿qué pasa?', tags: 'allow deny conflicto',
     a: 'Gana el DENY. Negar siempre tiene prioridad para que un error de configuración no abra un acceso por accidente.' },
   { id: 'borrador', q: '¿Por qué mi habilidad nueva no aparece para nadie?', tags: 'habilidad borrador skill',
-    a: 'Toda habilidad nueva nace como Borrador. Hay que activarla y habilitarla por empresa y por rol en las matrices de Habilidades.' },
-  { id: 'ids', q: '¿Qué son los códigos USR-0001, POL-0003…?', tags: 'id uuid ref codigo',
-    a: 'Cada registro tiene un UUID único (pasa el mouse sobre el código para verlo) y un código legible por tipo: USR usuario, EMP empresa, AGT agente, HAB habilidad, ROL rol, PER permiso, POL política, AUD auditoría, NTF notificación.' },
+    a: 'Toda habilidad nueva nace como Borrador. Hay que activarla y habilitarla por empresa y por rol desde la ficha del agente (pestaña Habilidades).' },
+  { id: 'ids', q: '¿Qué son los códigos USR-0001, AUD-000001…?', tags: 'id uuid ref codigo referencia',
+    a: 'Cada registro tiene un UUID único (se ve en el detalle y en tu cuenta de Preferencias) y un código legible por tipo: AGT-0001 agente, HAB-0001 habilidad, USR-0001 usuario, EMP-0001 empresa, ROL-0001 rol, PER-0001 permiso, POL-0001 política, AUD-000001 auditoría, CON-0001 conversación, NTF-000001 notificación.' },
   { id: 'recarga', q: '¿Dónde se guardan mis cambios?', tags: 'datos recargar guardar base',
-    a: 'Roles, permisos y políticas se guardan en la base de datos. Las preferencias (tema, notificaciones) se guardan en este navegador.' },
-  { id: 'url', q: '¿Cómo entra otra persona de la oficina?', tags: 'url red lan docker compartir',
-    a: 'Desde un equipo en la misma red, abre http://192.168.0.221:8090. Fuera de la red de la oficina no está disponible.' },
+    a: 'Empresas, agentes, roles, permisos, usuarios y políticas se guardan en la base de datos. Las preferencias (tema, notificaciones) se guardan solo en este navegador.' },
   { id: 'notif', q: '¿Cómo apago o filtro las notificaciones?', tags: 'notificaciones campana avisos',
     a: 'En Preferencias → Notificaciones puedes apagarlas por completo, quitar los avisos emergentes o elegir categorías (seguridad, políticas, catálogo, inicios de sesión).' },
   { id: 'tema', q: '¿Cómo cambio a tema claro?', tags: 'tema claro oscuro modo',
     a: 'Con el botón de sol / luna junto a la campana, o en Preferencias → Apariencia, donde también puedes seguir el tema del sistema operativo.' },
-  { id: 'menu', q: 'No veo un módulo en el menú', tags: 'menu permiso no veo',
-    a: 'El menú se arma con los permisos de tu rol. Pide a un administrador que revise tu rol en Usuarios o en la matriz de Permisos.' },
-  { id: 'paula', q: '¿Paula y Valeri están conectados de verdad?', tags: 'paula valeri integracion real api',
-    a: 'Todavía no. Las pantallas de Paula y Valeri son simulaciones de su operación. La integración con las APIs reales es una fase posterior y requiere proteger primero el endpoint /chat de Paula.' },
+  { id: 'menu', q: 'No veo un módulo en el menú', tags: 'menu permiso no veo desarrollo conexiones',
+    a: 'El menú se arma con los permisos de tu rol. Archivo es solo para el Superadministrador, y Desarrollo y Conexiones solo para usuarios autorizados. Pide a un administrador que revise tu rol en Usuarios del portal o en la matriz de permisos.' },
+  { id: 'fechas', q: '¿Qué hora muestra el portal?', tags: 'fecha hora zona horaria bogota',
+    a: 'Las fechas se muestran como día/mes/año con hora de 24 horas, en la zona horaria de Colombia (America/Bogota).' },
 ];
 
 const TERMS: Term[] = [
@@ -69,7 +76,8 @@ const TERMS: Term[] = [
   { term: 'SELF / TEAM / COMPANY', def: 'Hasta dónde llega un permiso: solo lo propio, el equipo o toda la empresa.' },
   { term: 'Habilitación por empresa', def: 'Límite máximo de agentes que una empresa puede usar.' },
   { term: 'Borrador', def: 'Estado inicial de habilidades y agentes nuevos; no se ofrecen a nadie.' },
-  { term: 'Ref', def: 'Código legible y único de un registro (USR-, POL-, AUD-…). El UUID va en el detalle.' },
+  { term: 'Nota interna', def: 'Comentario en una conversación que ve el equipo pero no el cliente.' },
+  { term: 'Referencia (ref)', def: 'Código legible y único de un registro (AGT-0001, HAB-0001, USR-0001, AUD-000001, CON-0001…). El UUID va en el detalle.' },
 ];
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -87,7 +95,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 
       <label class="search">
         <ph-icon name="search" [size]="16" />
-        <input type="search" placeholder="Buscar en la ayuda… (ej. DENY, Valeri, borrador)" aria-label="Buscar en la ayuda"
+        <input type="search" placeholder="Buscar en la ayuda… (ej. DENY, conversación, borrador)" aria-label="Buscar en la ayuda"
           [value]="q()" (input)="q.set($any($event.target).value)" />
       </label>
 
@@ -144,7 +152,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
       <section class="support">
         <h2>Soporte</h2>
         <p>Equipo de plataforma JAN (Pharitech) · <span class="mono">soporte.portal&#64;pharitech.co</span>.</p>
-        <p class="muted">Al reportar un problema incluye el ID del registro (por ejemplo AUD-0012) para ubicarlo rápido.</p>
+        <p class="muted">Al reportar un problema incluye la referencia del registro (por ejemplo AUD-000001 o USR-0001) para ubicarlo rápido.</p>
       </section>
     </div>
   `,

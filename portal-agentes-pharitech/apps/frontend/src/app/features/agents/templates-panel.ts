@@ -1,7 +1,8 @@
-import { Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 
 /**
  * Plantillas de WhatsApp de un agente (habilidad "Crear plantilla", permiso templates.manage).
@@ -29,8 +30,9 @@ const VAR = '{{nombre}}';
 
 @Component({
   selector: 'ph-templates-panel',
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, ConfirmDialog],
   template: `
+    <ph-confirm-dialog />
     <div class="scrim" (click)="close.emit()"></div>
     <aside class="panel" role="dialog" [attr.aria-label]="'Plantillas de ' + agentName()">
       <header class="top">
@@ -128,7 +130,7 @@ const VAR = '{{nombre}}';
               <div class="steps">
                 <div class="step" [class.done]="!!t.testedAt && t.canMassSend">
                   <b>1 · Prueba a una persona</b>
-                  <small>{{ t.canMassSend ? 'Prueba exitosa el ' + (t.testedAt | date: 'dd/MM HH:mm') + '.' : 'Obligatoria antes del envío masivo.' }}</small>
+                  <small>{{ t.canMassSend ? 'Prueba exitosa el ' + (t.testedAt | date: 'dd/MM HH:mm' : '-0500') + '.' : 'Obligatoria antes del envío masivo.' }}</small>
                 </div>
                 <div class="step" [class.done]="t.canMassSend">
                   <b>2 · Envío masivo</b>
@@ -144,8 +146,8 @@ const VAR = '{{nombre}}';
                   <button class="btn-grad sm" type="button" [disabled]="busy() || !t.canMassSend" (click)="startMass()"
                     [title]="t.canMassSend ? 'Enviar a muchas personas' : 'Primero haz una prueba exitosa'">Envío masivo</button>
                   <button class="btn-ghost sm" type="button" [disabled]="busy() || !!t.nextEditAt || t.metaStatus === 'PENDING'" (click)="startEdit(t)"
-                    [title]="t.nextEditAt ? 'Podrás editarla desde ' + (t.nextEditAt | date: 'dd/MM HH:mm') : t.metaStatus === 'PENDING' ? 'Espera la revisión de Meta' : '1 edición por día'">
-                    Editar{{ t.nextEditAt ? ' (desde ' + (t.nextEditAt | date: 'dd/MM HH:mm') + ')' : '' }}</button>
+                    [title]="t.nextEditAt ? 'Podrás editarla desde ' + (t.nextEditAt | date: 'dd/MM HH:mm' : '-0500') : t.metaStatus === 'PENDING' ? 'Espera la revisión de Meta' : '1 edición por día'">
+                    Editar{{ t.nextEditAt ? ' (desde ' + (t.nextEditAt | date: 'dd/MM HH:mm' : '-0500') + ')' : '' }}</button>
                   <button class="btn-ghost sm danger" type="button" [disabled]="busy()" (click)="archive(t)">Archivar</button>
                 }
               </div>
@@ -201,7 +203,7 @@ const VAR = '{{nombre}}';
               <div class="table">
                 <div class="tr th sends"><span>Fecha</span><span>Tipo</span><span>Nombre</span><span>Teléfono</span><span>Resultado</span></div>
                 @for (s of sends(); track s.id) {
-                  <div class="tr sends"><span class="mono">{{ s.createdAt | date: 'dd/MM HH:mm' }}</span><span>{{ s.kind === 'TEST' ? 'Prueba' : 'Masivo' }}</span><span>{{ s.name || '—' }}</span><span class="mono">{{ s.phoneMasked }}</span>
+                  <div class="tr sends"><span class="mono">{{ s.createdAt | date: 'dd/MM HH:mm' : '-0500' }}</span><span>{{ s.kind === 'TEST' ? 'Prueba' : 'Masivo' }}</span><span>{{ s.name || '—' }}</span><span class="mono">{{ s.phoneMasked }}</span>
                     <span [class.bad]="s.status !== 'SENT'" [title]="s.error || ''">{{ s.status === 'SENT' ? '✓ Enviado' : '✕ ' + (s.error || 'Falló') }}</span></div>
                 } @empty { <div class="tr empty"><span>Sin envíos todavía.</span></div> }
               </div>
@@ -295,6 +297,7 @@ const VAR = '{{nombre}}';
   `,
 })
 export class TemplatesPanel {
+  private readonly dlg = viewChild.required(ConfirmDialog);
   private readonly api = inject(ApiService);
   readonly agentCode = input.required<string>();
   readonly agentName = input.required<string>();
@@ -482,7 +485,14 @@ export class TemplatesPanel {
 
   protected async massSend(t: Tpl, v: Validation) {
     const recipients = v.rows.filter((r) => r.ok).map((r) => ({ name: r.name, phone: r.phone }));
-    if (!confirm(`Se enviará «${t.title}» a ${recipients.length} personas por WhatsApp. Cada mensaje tiene costo en Meta. ¿Continuar?`)) return;
+    const okSend = await this.dlg().ask({
+      title: 'Enviar plantilla',
+      message: `Se enviará «${t.title}» a ${recipients.length} personas por WhatsApp.`,
+      detail: 'Cada mensaje tiene costo en Meta y no se puede deshacer.',
+      confirmLabel: 'Enviar',
+      danger: true,
+    });
+    if (!okSend) return;
     this.busy.set(true);
     try {
       const r = await this.api.post<{ data: Batch }>(`/admin/templates/${t.id}/send`, { recipients });
@@ -504,7 +514,13 @@ export class TemplatesPanel {
   }
 
   protected async archive(t: Tpl) {
-    if (!confirm(`¿Archivar «${t.title}»? Deja de verse aquí y libera uno de tus 3 cupos. No se borra.`)) return;
+    const okArch = await this.dlg().ask({
+      title: 'Archivar plantilla',
+      message: `¿Archivar «${t.title}»? Deja de verse aquí y libera uno de tus 3 cupos.`,
+      detail: 'No se borra: queda archivada.',
+      confirmLabel: 'Archivar',
+    });
+    if (!okArch) return;
     this.busy.set(true);
     try { await this.api.post(`/admin/templates/${t.id}/archive`, {}); this.selId.set(null); this.mode.set('view'); await this.load(false); }
     catch (e) { this.msg.set({ ok: false, text: this.err(e) }); }

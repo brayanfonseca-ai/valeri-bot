@@ -1,14 +1,15 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { AGENTS, COMPANIES } from '../../core/catalog';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { GovernanceStore } from '../config/governance.store';
 
 @Component({
   selector: 'ph-companies',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, RouterLink, Icon, ConfirmDialog],
   template: `
     <div class="head">
       <div>
@@ -44,7 +45,10 @@ import { GovernanceStore } from '../config/governance.store';
             <span class="ico"><ph-icon name="building" [size]="20" /></span>
             <div>
               <h3>{{ c.name }}</h3>
-              <small class="mono"><span class="idref" [title]="'UUID: ' + c.id">{{ c.ref }}</span> {{ c.code }} · {{ c.source }}:{{ c.externalId }}</small>
+              <small class="mono"><span class="idref" [title]="'UUID: ' + c.id">{{ c.ref }}</span> {{ c.code }}
+                @if (pendingSource(c.source)) { <span class="src-pending" title="Aún no se ha cruzado esta empresa con la fuente maestra (ERP / Buk).">Pendiente de validar con la fuente maestra</span> }
+                @else { · {{ c.source }}:{{ c.externalId }} }
+              </small>
             </div>
             <span class="tag" [class]="c.status === 'Activa' ? 'tag tone-green' : 'tag tone-red'">{{ c.status }}</span>
           </header>
@@ -58,15 +62,21 @@ import { GovernanceStore } from '../config/governance.store';
             @for (a of agents; track a.code) {
               @let on = a.companies.includes(c.code);
               <div class="ag-row">
-                <a [routerLink]="['/agentes', a.code, 'ficha']" [queryParams]="{ tab: 'empresas' }">{{ a.name }}</a>
-                <small>{{ on ? skillsOn(a.code, c.code) + ' habilidades' : '' }}</small>
+                <span class="ag-name">
+                  <a [routerLink]="['/agentes', a.code, 'ficha']" [queryParams]="{ tab: 'empresas' }">{{ a.name }}</a>
+                  @if (a.status !== 'Activo') { <span class="tag tone-orange susp-tag">Suspendido</span> }
+                </span>
+                <small [title]="'Habilidades activas del agente habilitadas en esta empresa (de ' + a.skills.length + ' que tiene el agente)'">{{ on ? skillsOn(a.code, c.code) + ' de ' + a.skills.length + ' habilitadas en esta empresa' : a.skills.length + ' habilidades del agente' }}</small>
                 @if (canEnable()) {
-                  <button type="button" class="sw" [class.on]="on" (click)="run(store.toggleAgentCompany(a.code, c.code))" [disabled]="busy() || (c.status !== 'Activa' && !on)"
+                  <button type="button" class="sw" [class.on]="on" (click)="toggleAgent(a, c)" [disabled]="busy() || (c.status !== 'Activa' && !on)"
                     [attr.aria-label]="(on ? 'Retirar ' : 'Habilitar ') + a.name + ' en ' + c.name">
                     <i></i>{{ on ? 'Habilitado' : 'No habilitado' }}
                   </button>
                 } @else {
                   <span class="tag" [class]="on ? 'tag tone-green' : 'tag dim'">{{ on ? 'Habilitado' : 'No habilitado' }}</span>
+                }
+                @if (a.status !== 'Activo') {
+                  <p class="susp-warn" role="status">Agente suspendido: no dará servicio hasta reactivarlo{{ on ? '' : ' (aunque lo habilites aquí)' }}.</p>
                 }
               </div>
             }
@@ -76,7 +86,7 @@ import { GovernanceStore } from '../config/governance.store';
             <footer>
               @if (canCreate()) {
                 @if (c.status === 'Activa') {
-                  <button class="btn-ghost" type="button" [disabled]="busy()" (click)="run(store.setCompanyStatus(c.code, 'Suspendida'), 'Empresa ' + c.name + ' suspendida.')">Suspender empresa</button>
+                  <button class="btn-ghost" type="button" [disabled]="busy()" (click)="suspendCompany(c.code, c.name)">Suspender empresa</button>
                 } @else {
                   <button class="btn-ghost" type="button" [disabled]="busy()" (click)="run(store.setCompanyStatus(c.code, 'Activa'), 'Empresa ' + c.name + ' reactivada.')">Reactivar</button>
                 }
@@ -89,11 +99,12 @@ import { GovernanceStore } from '../config/governance.store';
         </article>
       }
     </div>
+    <ph-confirm-dialog />
     @if (delMsg(); as m) { <p class="msg" [class.err]="!m.ok">{{ m.text }}</p> }
     <p class="note">
       Una empresa <b>suspendida</b> bloquea el acceso de sus usuarios a todos los agentes. Al retirar un agente de una empresa,
       sus habilidades también dejan de estar habilitadas allí. <b>Eliminar</b> es definitivo y solo se permite si no tiene
-      usuarios, agentes habilitados ni políticas propias.
+      usuarios, agentes habilitados ni políticas propias. Es la única acción definitiva: los agentes y las habilidades se archivan, no se borran.
     </p>
   `,
   styles: `
@@ -121,6 +132,10 @@ import { GovernanceStore } from '../config/governance.store';
     .agents { display: flex; flex-direction: column; gap: 6px; }
     .ag-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
     .ag-row a:hover { color: var(--accent-text); }
+    .ag-name { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .susp-tag { font-size: 10.5px; }
+    .susp-warn { grid-column: 1 / -1; margin: 0; padding: 6px 9px; border-radius: 6px; font-size: 11.5px; color: var(--warn-text, var(--warn)); background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+    .src-pending { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-family: inherit; color: var(--warn-text, var(--warn)); background: color-mix(in srgb, var(--warn) 14%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
     .ag-row small { font-size: 11px; color: var(--muted); }
     .sw { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--line-strong); background: var(--bg-1); color: var(--muted); }
     .sw i { width: 22px; height: 12px; border-radius: 999px; background: var(--jan-border); position: relative; }
@@ -168,9 +183,55 @@ export class Companies {
     this.delMsg.set(r.ok ? (okText ? { ok: true, text: okText } : null) : { ok: false, text: r.reason });
   }
 
+  protected readonly dlg = viewChild.required(ConfirmDialog);
+
+  /** La fuente aún no se validó: se muestra una etiqueta legible, nunca el marcador técnico. */
+  protected pendingSource(source: string) { return !source || source.toUpperCase().includes('PENDIENTE'); }
+
   protected async remove(code: string, name: string) {
-    if (!confirm(`¿Eliminar definitivamente la empresa «${name}»? Esta acción no se puede deshacer.`)) return;
+    const users = this.store.peopleInCompany(code);
+    const ok = await this.dlg().ask({
+      title: 'Eliminar empresa',
+      message: `Vas a eliminar la empresa «${name}» (${code}).`,
+      detail: `Acción irreversible: es la única acción definitiva del portal (agentes y habilidades se archivan, no se borran). ${users ? `Hoy tiene ${users} usuario(s): el servidor la rechazará mientras existan.` : 'Solo se permite si no tiene usuarios, agentes habilitados ni políticas.'}`,
+      confirmLabel: 'Eliminar definitivamente',
+      danger: true,
+      requireText: name,
+    });
+    if (!ok) return;
     await this.run(this.store.deleteCompany(code), `Empresa «${name}» eliminada.`);
+  }
+
+  protected async suspendCompany(code: string, name: string) {
+    const users = this.store.peopleInCompany(code);
+    const ok = await this.dlg().ask({
+      title: 'Suspender empresa',
+      message: `¿Suspender «${name}»? Sus usuarios dejan de poder usar todos los agentes.`,
+      detail: `Usuarios afectados: ${users}. Es reversible: se reactiva desde esta misma tarjeta.`,
+      confirmLabel: 'Suspender empresa',
+      danger: true,
+    });
+    if (ok) await this.run(this.store.setCompanyStatus(code, 'Suspendida'), `Empresa ${name} suspendida (${users} usuario(s) afectados).`);
+  }
+
+  /** Habilitar es inmediato (con aviso si el agente está suspendido); retirar pide confirmación. */
+  protected async toggleAgent(a: { code: string; name: string; status: string; skills: unknown[] }, c: { code: string; name: string }) {
+    const on = AGENTS().find((x) => x.code === a.code)?.companies.includes(c.code) ?? false;
+    if (on) {
+      const n = this.skillsOn(a.code, c.code);
+      const ok = await this.dlg().ask({
+        title: 'Retirar agente de la empresa',
+        message: `¿Retirar a ${a.name} de «${c.name}»?`,
+        detail: `Los ${this.store.peopleInCompany(c.code)} usuario(s) de la empresa dejan de poder usarlo y sus ${n} habilidad(es) habilitadas allí se deshabilitan.`,
+        confirmLabel: 'Retirar agente',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    await this.run(
+      this.store.toggleAgentCompany(a.code, c.code),
+      !on && a.status !== 'Activo' ? `${a.name} habilitado en ${c.name}. Agente suspendido: no dará servicio hasta reactivarlo.` : undefined,
+    );
   }
 
   protected agentsOn(code: string) {

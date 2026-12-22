@@ -6,9 +6,17 @@
 .search input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); }
 
 .grid {
-  display: grid; grid-template-columns: minmax(300px, 2.4fr) repeat(var(--cols), minmax(120px, 1fr));
+  display: grid; grid-template-columns: minmax(220px, 2.2fr) repeat(var(--cols), minmax(92px, 1fr));
   border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
-  overflow: auto; max-height: calc(100vh - 290px);
+  /* H-021: un solo contexto de desplazamiento (el de la página). `clip` no crea contenedor de scroll,
+     así el encabezado sticky se queda fijo al desplazar la página. */
+  overflow: clip;
+}
+/* Encabezado de rol: el nombre completo en hasta 2 líneas (con el nombre entero en el tooltip) */
+.head.center .tag { max-width: 100%; padding: 2px 6px; font-size: 11px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+@media (max-width: 1000px) {
+  /* Pantallas angostas: no caben todas las columnas, se permite desplazar dentro de la tabla */
+  .grid { overflow: auto; max-height: calc(100vh - 220px); grid-template-columns: minmax(220px, 2fr) repeat(var(--cols), minmax(104px, 1fr)); }
 }
 /* Mismo estilo que la tabla de Políticas de acceso (estándar del portal) */
 .cell { padding: 11px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; font-size: 13px; }

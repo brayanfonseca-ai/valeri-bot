@@ -7,7 +7,8 @@
 .fname { max-width: 260px; }
 .idref { font-size: 11px; color: var(--jan-muted); font-family: monospace; }
 .status { border: 1px solid var(--jan-border); border-radius: 999px; padding: 4px 12px; background: var(--jan-surface); color: var(--jan-text); cursor: pointer; font-size: 13px; }
-.status.ok { color: #15803d; border-color: #15803d; }
+/* H-034: contraste suficiente en tema claro y oscuro (texto sobre fondo de éxito del tema) */
+.status.ok { color: var(--jan-success-text, #14532d); background: var(--jan-success-bg, #dcfce7); border-color: var(--jan-success-text, #15803d); font-weight: 600; }
 .status.bad { color: var(--jan-danger-text); background: var(--jan-danger-bg); border-color: var(--jan-danger-text); }
 .msg { margin: 0; padding: 6px 10px; border-radius: var(--jan-radius-sm); font-size: 13px; }
 .msg.err { background: var(--jan-danger-bg); color: var(--jan-danger-text); }

@@ -117,7 +117,7 @@
               <div>
                 <b>{{ c.name }}</b>
                 @if (c.reactivable) { <span class="tag tone-orange" title="Cerrada por inactividad: puede reactivarse tomándola durante 24 horas desde el último mensaje de la persona">Reactivable 24 h</span> }
-                <small class="mono">{{ maskPhone(c.phone) }} · inicio {{ c.startedAt | date: 'dd MMM, HH:mm' }}</small>
+                <small class="mono">{{ maskPhone(c.phone) }} · inicio {{ c.startedAt | date: 'dd MMM, HH:mm' : '-0500' }}</small>
               </div>
             </div>
             <div class="acts">
@@ -168,7 +168,7 @@
                   <span class="who">{{ msgLabel(m, c) }}</span>
                   <p>{{ m.text }}</p>
                   <small class="mono">
-                    {{ m.at | date: 'HH:mm:ss' }}
+                    {{ m.at | date: 'HH:mm:ss' : '-0500' }}
                     @if (m.deliveryStatus === 'FAILED') { · <span class="fail">no entregado</span> }
                     @else if (m.deliveryStatus === 'PENDING' && m.from !== 'user' && m.from !== 'note') { · enviando… }
                   </small>
@@ -267,16 +267,16 @@
             <dt>Contacto</dt><dd>{{ c.name }}</dd>
             <dt>Teléfono</dt><dd class="mono">{{ maskPhone(c.phone) }}</dd>
             <dt>Identidad</dt><dd>{{ c.verified ? 'Verificado' : 'Sin verificar' }}</dd>
-            @if (c.verifiedAt) { <dt>Verificado el</dt><dd class="mono">{{ c.verifiedAt | date: 'dd/MM/yyyy HH:mm' }}</dd> }
+            @if (c.verifiedAt) { <dt>Verificado el</dt><dd class="mono">{{ c.verifiedAt | date: 'dd/MM/yyyy HH:mm' : '-0500' }}</dd> }
             @if (c.phoneDeclared) { <dt>Celular declarado</dt><dd class="mono">{{ c.phoneDeclared }}</dd> }
             <dt>Estado</dt><dd>{{ c.status }}{{ c.reactivable ? ' · reactivable 24 h' : '' }}</dd>
             <dt>Modo</dt><dd><span class="tag" [class]="'tag ' + modeTone(c)">{{ c.modeLabel }}</span></dd>
             <dt>Asignada a</dt><dd>{{ c.assignedToName || 'Sin asignar' }}</dd>
-            <dt>Inicio</dt><dd class="mono">{{ c.startedAt | date: 'dd/MM/yyyy HH:mm' }}</dd>
-            <dt>Última actividad</dt><dd class="mono">{{ c.lastActivityAt | date: 'dd/MM HH:mm:ss' }}</dd>
+            <dt>Inicio</dt><dd class="mono">{{ c.startedAt | date: 'dd/MM/yyyy HH:mm' : '-0500' }}</dd>
+            <dt>Última actividad</dt><dd class="mono">{{ c.lastActivityAt | date: 'dd/MM HH:mm:ss' : '-0500' }}</dd>
             <dt>Mensajes</dt><dd class="mono">{{ c.messageCount }}</dd>
             @if (c.closeReason) { <dt>Motivo de cierre</dt><dd>{{ c.closeReason }}</dd> }
-            @if (c.closedAt) { <dt>Cerrada</dt><dd class="mono">{{ c.closedAt | date: 'dd/MM HH:mm' }}</dd> }
+            @if (c.closedAt) { <dt>Cerrada</dt><dd class="mono">{{ c.closedAt | date: 'dd/MM HH:mm' : '-0500' }}</dd> }
             @if (canAssign()) {
               <dt>ID de sesión</dt>
               <dd class="mono">{{ c.id }} <button type="button" class="link" (click)="copyId(c.id)">{{ copied() ? 'copiado' : 'copiar' }}</button></dd>
@@ -291,7 +291,7 @@
             @else {
               <ol class="timeline">
                 @for (e of audit(); track e.id) {
-                  <li><span class="mono">{{ e.at | date: 'dd/MM HH:mm:ss' }}</span> <b>{{ auditActionLabel(e.action) }}</b> <small>{{ e.actorName || (e.actorType === 'USER' ? 'Usuario' : e.actorType === 'BOT' ? 'Valeri' : 'Sistema') }}</small></li>
+                  <li><span class="mono">{{ e.at | date: 'dd/MM HH:mm:ss' : '-0500' }}</span> <b>{{ auditActionLabel(e.action) }}</b> <small>{{ e.actorName || (e.actorType === 'USER' ? 'Usuario' : e.actorType === 'BOT' ? 'Valeri' : 'Sistema') }}</small></li>
                 }
               </ol>
             }

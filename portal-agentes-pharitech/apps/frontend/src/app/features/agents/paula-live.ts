@@ -15,6 +15,7 @@ import {
   SugerenciaPalabra, aplicarSugerencia, corregirTextoSpell, corregirUltimaPalabraSiCargado, precargarDiccionario, sugerenciasUltimaPalabra,
 } from './paula-spell-correction';
 import { PaulaAlerts } from './paula-alerts';
+import { POLL_ACTIVE_MS, consolePollDelay, once, startPolling } from './polling';
 import { PaulaConversation, PaulaMode } from './paula-types';
 import { auditActionLabel, flowLabel, modeLabel, statusLabel } from './paula-labels';
 import { ActivatedRoute } from '@angular/router';
@@ -44,7 +45,6 @@ interface PendingMsg { key: string; clientMessageId: string; text: string; note:
 interface ConfirmSpec { title: string; body: string; confirm: string; danger?: boolean; withReason?: boolean; run: (reason?: string) => Promise<void>; }
 interface Toast { id: number; text: string; tone: 'ok' | 'err' | 'info'; }
 
-const POLL_MS = 4000;
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'mine', label: 'Mis conversaciones' },
   { key: 'unassigned', label: 'Sin asignar' },
@@ -101,7 +101,7 @@ export class PaulaLive {
   protected readonly tabs = TABS;
   protected readonly modes = MODES;
   protected readonly dirFilters = DIR_FILTERS;
-  protected readonly pollSeconds = POLL_MS / 1000;
+  protected readonly pollSeconds = POLL_ACTIVE_MS / 1000;
   protected readonly Math = Math;
 
   // Permisos (SUPERADMIN puede todo)
@@ -267,14 +267,15 @@ export class PaulaLive {
     this.alerts.start();
 
     void this.tick();
-    const timer = setInterval(() => { if (!document.hidden) void this.tick(); }, POLL_MS);
+    // 8 s con la consola activa, 30 s sin actividad del usuario y en pausa con la pestaña oculta (H-009).
+    const stopPolling = startPolling(() => this.tick(), consolePollDelay);
     // Reconexión: al volver a la pestaña o recuperar la red se refresca todo (equivale al refresh tras reconectar el socket).
     const onVisible = () => { if (!document.hidden) void this.tick(); };
     const onOnline = () => void this.tick();
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onOnline);
     inject(DestroyRef).onDestroy(() => {
-      clearInterval(timer);
+      stopPolling();
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);
       this.search.release();
@@ -438,8 +439,7 @@ export class PaulaLive {
     const k = this.tab();
     try {
       const calls: Promise<unknown>[] = [
-        this.api.get<{ data: PaulaStatus }>('/admin/paula/status').then((r) => this.status.set(r.data)).catch(() => undefined),
-        this.alerts.refresh(),
+        this.refreshStatus(),
       ];
       if (k !== 'directory') calls.push(this.fetchList(k));
       await Promise.all(calls);
@@ -447,6 +447,15 @@ export class PaulaLive {
     } finally {
       this.ticking = false;
     }
+  }
+
+  private statusAt = 0;
+  /** Estado de la cola: como máximo cada 30 s y con una sola petición en vuelo. */
+  private refreshStatus() {
+    if (Date.now() - this.statusAt < 30000 && this.status()) return Promise.resolve();
+    this.statusAt = Date.now();
+    return once('paula-status', () => this.api.get<{ data: PaulaStatus }>('/admin/paula/status'))
+      .then((r) => this.status.set(r.data)).catch(() => { this.statusAt = 0; });
   }
 
   private async fetchList(view: View) {
@@ -480,7 +489,8 @@ export class PaulaLive {
     this.actionError.set(''); this.assignUserId.set('');
     this.draft.set(''); this.noteMode.set(false); this.sugerencias.set(null);
     this.audit.set([]); this.auditError.set(''); this.auditFor = '';
-    void this.loadMessages();
+    this.msgsFor = '';
+    void this.loadMessages(true);
     void this.loadAudit();
   }
 
@@ -510,14 +520,23 @@ export class PaulaLive {
 
   protected back() { this.selectedId.set(null); this.showDetail.set(false); }
 
-  protected retryMessages() { this.msgsLoading.set(true); void this.loadMessages(); }
+  protected retryMessages() { this.msgsLoading.set(true); void this.loadMessages(true); }
 
-  private async loadMessages() {
+  /** Marca de la última carga de mensajes: id:versión:cantidad. Si no cambió, no se vuelve a pedir (salvo `force`). */
+  private msgsFor = '';
+  private msgsAt = 0;
+  private async loadMessages(force = false) {
     const id = this.selectedId();
     if (!id) return;
+    const c = this.selected();
+    const stamp = c ? `${c.id}:${c.version}:${c.messageCount}` : '';
+    // Respaldo: aunque la versión no cambie, se refresca como máximo cada 60 s (p. ej. si la conversación no está en la lista filtrada).
+    if (!force && stamp && this.msgsFor === stamp && Date.now() - this.msgsAt < 60000) return;
     try {
       const r = await this.api.get<{ data: PaulaMessage[]; hasMore?: boolean }>(`/admin/paula/conversations/${encodeURIComponent(id)}/messages`);
       if (this.selectedId() !== id) return;
+      this.msgsFor = stamp;
+      this.msgsAt = Date.now();
       const data = r.data ?? [];
       const last = data[data.length - 1];
       if (this.lastMsgId !== null && last && last.id !== this.lastMsgId && last.from === 'user') {
@@ -654,7 +673,7 @@ export class PaulaLive {
       if (p.note) await this.api.post(`/admin/paula/conversations/${encodeURIComponent(convId)}/notes`, { text: p.text });
       else await this.api.post(`/admin/paula/conversations/${encodeURIComponent(convId)}/messages`, { text: p.text, clientMessageId: p.clientMessageId });
       this.pending.update((l) => l.filter((x) => x.key !== key));
-      await this.loadMessages();
+      await this.loadMessages(true);
     } catch (e) {
       const msg = errText(e, 'No se pudo enviar el mensaje.');
       this.pending.update((l) => l.map((x) => (x.key === key ? { ...x, state: 'failed', error: msg } : x)));
@@ -670,7 +689,8 @@ export class PaulaLive {
       // La API devuelve la conversación actualizada: se usa de inmediato (sin esperar al sondeo).
       if (r?.data?.id && r.data.id === this.selectedId()) this.selectedSnapshot.set(r.data);
       this.toast(label, 'ok');
-      await this.tick();
+      // Tras una acción se refrescan ya la bandeja y la lista de atención (la campana tiene su propio ciclo de 30 s).
+      await Promise.all([this.tick(), this.alerts.refresh()]);
     } catch (e) {
       const msg = errText(e, 'No se pudo completar la acción.');
       this.actionError.set(msg);

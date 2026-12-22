@@ -4,11 +4,11 @@ import { AuthService } from '../../core/auth.service';
 import { NotificationService } from '../../core/notifications.service';
 import { PaulaConversation } from './paula-types';
 
-const POLL_MS = 4000;
+import { ALERTS_POLL_MS, ATTENTION_LIMIT, once } from './polling';
 
 /**
  * Vigilancia global de Paula (equivale al NotificationsService + campana del portal de Paula).
- * Consulta cada 4 s las conversaciones que requieren atención (bandeja `attention`):
+ * Consulta cada 30 s (en pausa con la pestaña oculta, máx. 50, una sola petición en vuelo) las conversaciones que requieren atención (bandeja `attention`):
  *  - handoff: modo MANUAL sin asignar (la persona pidió un asesor).
  *  - ia: modo AGENT (la persona está con el agente de IA; se monitorea).
  * Por cada nueva se agrega una notificación a la campana del portal (máx. 10, categoría "conversations") y se publica
@@ -42,19 +42,19 @@ export class PaulaAlerts {
     if (this.started) return;
     this.started = true;
     void this.tick();
-    setInterval(() => { if (!document.hidden) void this.tick(); }, POLL_MS);
+    setInterval(() => { if (!document.hidden) void this.tick(); }, ALERTS_POLL_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void this.tick(); });
     window.addEventListener('online', () => void this.tick());
   }
 
   /** Refresca ya (la consola lo usa tras tomar/asignar/devolver/cerrar). */
-  refresh() { return this.tick(); }
+  refresh() { return once('alerts-paula', () => this.tick()); }
 
   private async tick() {
     if (this.ticking || !this.allowed()) return;
     this.ticking = true;
     try {
-      const r = await this.api.get<{ data: PaulaConversation[]; configured?: boolean }>('/admin/paula/conversations?view=attention&limit=200');
+      const r = await this.api.get<{ data: PaulaConversation[]; configured?: boolean }>(`/admin/paula/conversations?view=attention&limit=${ATTENTION_LIMIT}`);
       if (r.configured === false) return;
       this.attention.set(r.data ?? []);
       this.procesar(r.data ?? []);

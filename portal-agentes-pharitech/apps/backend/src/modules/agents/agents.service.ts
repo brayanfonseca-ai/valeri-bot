@@ -14,12 +14,28 @@ export class AgentsService {
   ) {}
 
   /** Agentes vigentes: lo archivado (agente o habilidad) solo aparece en /admin/archive. */
-  list() {
-    return this.prisma.agent.findMany({
+  /**
+   * Cada habilitacion por empresa trae dos conteos explicitos (QA H-019):
+   * - habilidadesAgente: habilidades vigentes (no archivadas) del agente.
+   * - habilidadesHabilitadasEmpresa: de esas, cuantas estan habilitadas para ESA empresa.
+   */
+  async list() {
+    const agents = await this.prisma.agent.findMany({
       where: { archivedAt: null },
       orderBy: { ref: 'asc' },
-      include: { companies: true, skills: { where: { archivedAt: null } } },
+      include: {
+        companies: { include: { skills: { where: { enabled: true, skill: { archivedAt: null } }, select: { skillId: true } } } },
+        skills: { where: { archivedAt: null } },
+      },
     });
+    return agents.map((a) => ({
+      ...a,
+      companies: a.companies.map(({ skills, ...c }) => ({
+        ...c,
+        habilidadesAgente: a.skills.length,
+        habilidadesHabilitadasEmpresa: skills.length,
+      })),
+    }));
   }
 
   async get(id: string) {

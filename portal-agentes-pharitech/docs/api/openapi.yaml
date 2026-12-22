@@ -85,6 +85,20 @@ tags:
     description: Lo que consulta cada bot para saber qué opciones ofrecer. Suspender una habilidad = ventana de mantenimiento.
   - name: Archivo
     description: Agentes y habilidades no se eliminan, se archivan. Ver y restaurar es solo del Superadministrador.
+  - name: Usuarios
+    description: Usuarios del portal. Cada respuesta incluye `lastLoginAt` (último inicio de sesión correcto, ISO UTC o null).
+  - name: Auditoría
+    description: |
+      Bitácora real (tabla audit_events), solo lectura, paginada y con filtros. Exige `SUPERADMIN` o el permiso
+      `audit.read`. Registra, entre otros, inicios de sesión correctos y fallidos (nunca la contraseña), cierres de
+      sesión, denegaciones de permiso (`PERMISSION_DENIED`), cambios de empresas, usuarios, roles, agentes,
+      habilidades, políticas y archivo, acciones de conversación de Paula y Valeri, Desarrollo y Conexiones.
+  - name: Notificaciones
+    description: |
+      Campana del portal, persistente por usuario. Todo opera sobre el usuario del token. Las genera el servidor a
+      partir de la auditoría (cambios de estado de agentes y habilidades → administradores; acciones propias de
+      Conexiones y Desarrollo → quien las hizo; intento de inicio de sesión fallido → dueño de la cuenta) y el
+      portal puede crear avisos propios (p. ej. «Solicitud de asesor» de Paula/Valeri).
   - name: Plantillas de WhatsApp
     description: Habilidad "crear_plantilla" de cada agente. Permiso templates.manage; máx. 3 por usuario; 1 edición por día; envío masivo solo tras una prueba exitosa.
   - name: Portal
@@ -1627,12 +1641,22 @@ paths:
       tags: [Archivo]
       operationId: archivarAgente
       summary: Archiva un agente (reemplaza a eliminar)
-      description: 'Nada se borra: queda `INACTIVE`, sale de los listados y su bot no ofrece ninguna opción.'
+      description: |
+        El agente no se borra: queda `INACTIVE`, sale de los listados y su bot no ofrece ninguna opción.
+        Sus habilitaciones por empresa (y las habilidades habilitadas en cada empresa) se RETIRAN en la misma
+        transacción; el detalle queda en la auditoría (`ARCHIVE_AGENT.before.habilitaciones`) y en la respuesta.
       parameters:
         - $ref: '#/components/parameters/IdRuta'
         - $ref: '#/components/parameters/ActorRef'
       responses:
-        '200': { description: Agente archivado. }
+        '200':
+          description: Agente archivado, con las habilitaciones retiradas.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AgenteArchivoRespuesta' }
         '400': { $ref: '#/components/responses/SolicitudInvalida' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
   /admin/archive/agents/{id}/restore:
@@ -1640,12 +1664,30 @@ paths:
       tags: [Archivo]
       operationId: restaurarAgente
       summary: Restaura un agente archivado (solo Superadministrador)
-      description: 'Vuelve como `SUSPENDED`: hay que reactivarlo a propósito.'
+      description: |
+        Vuelve como `SUSPENDED` y SIN habilitaciones por empresa: hay que reactivarlo y volver a habilitarlo en
+        cada empresa a propósito (QA H-025). Si quedaba alguna habilitación (agentes archivados antes de esta
+        regla) se retira aquí y se lista en `habilitacionesRetiradas`.
       parameters:
         - $ref: '#/components/parameters/IdRuta'
         - { name: X-Actor-Id, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
-        '200': { description: Agente restaurado (suspendido). }
+        '200':
+          description: Agente restaurado (suspendido, sin habilitaciones).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AgenteArchivoRespuesta' }
+              example:
+                data:
+                  id: 4f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+                  ref: AGT-0007
+                  status: SUSPENDED
+                  archivedAt: null
+                  habilitacionesRetiradas:
+                    - { companyId: 9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d, companyRef: EMP-0002, companyCode: VILOGIC, companyName: Vigía Logística, estado: ACTIVE, habilidades: [{ ref: HAB-0012, code: consultar_saldo, enabled: true }] }
         '403': { description: No es Superadministrador. }
   /admin/archive/skills/{id}:
     post:
@@ -2544,6 +2586,153 @@ paths:
         '403': { description: No disponible. }
         '404': { description: No existe o no está compartida con el usuario. }
         '502': { description: 'Error del proveedor (Meta, AgentCore o AWS) o tiempo agotado; `message` sin secretos.' }
+  /admin/users:
+    get:
+      tags: [Usuarios]
+      operationId: listarUsuarios
+      summary: Usuarios del portal (incluye último acceso)
+      description: |
+        Lista de usuarios sin datos sensibles. `lastLoginAt` = último inicio de sesión CORRECTO (ISO 8601 en UTC,
+        con `Z`) o `null` si nunca entró. El portal lo muestra en America/Bogota (dd/MM/yyyy HH:mm).
+      responses:
+        '200':
+          description: Usuarios ordenados por referencia.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/UsuarioSesion' }
+              example:
+                data:
+                  - { id: d356d149-a1d4-480d-ac96-a26bbd0e32d2, ref: USR-0001, displayName: Admin PhariTech, email: admin@pharitech.co, status: ACTIVE, createdAt: '2026-12-03T21:30:00.000Z', lastLoginAt: '2026-12-23T14:05:12.345Z', portalRoleId: null, homeCompanyId: null, portalRole: null, homeCompany: null }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /admin/audit:
+    get:
+      tags: [Auditoría]
+      operationId: listarAuditoria
+      summary: Bitácora de auditoría paginada y filtrada
+      description: |
+        Orden: más reciente primero. Fechas en ISO 8601 UTC (`Z`); el portal las muestra en America/Bogota
+        (dd/MM/yyyy HH:mm:ss). `actorName` y `resourceName` vienen resueltos por nombre; el código queda en
+        `actorRef` / `resourceRef`. En un inicio de sesión fallido con un correo no registrado, `actorRef` es el
+        correo intentado y `actorKnown` es `false`.
+      parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: desde, in: query, required: false, description: 'Día inicial (AAAA-MM-DD, hora de Bogotá, desde las 00:00) o instante ISO.', schema: { type: string, example: '2026-12-01' } }
+        - { name: hasta, in: query, required: false, description: 'Día final (AAAA-MM-DD, hora de Bogotá, hasta las 23:59:59) o instante ISO.', schema: { type: string, example: '2026-12-31' } }
+        - { name: actor, in: query, required: false, description: 'USR-0001, correo o parte del nombre.', schema: { type: string, maxLength: 120 } }
+        - { name: tipo, in: query, required: false, description: 'Uno o varios `eventType` separados por coma; admite prefijo con * (p. ej. `PAULA_*`).', schema: { type: string, example: 'LOGIN,LOGIN_DENIED' } }
+        - { name: resultado, in: query, required: false, schema: { type: string, enum: [OK, DENEGADO] } }
+        - { name: q, in: query, required: false, description: 'Texto libre: id del evento, objeto (código o nombre), actor, tipo o acción en español.', schema: { type: string, maxLength: 120 } }
+      responses:
+        '200':
+          description: Página de eventos.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditoriaPagina' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { description: 'Sin permiso `audit.read` (queda registrado como PERMISSION_DENIED).' }
+  /admin/audit/tipos:
+    get:
+      tags: [Auditoría]
+      operationId: tiposAuditoria
+      summary: Tipos de evento presentes en la bitácora (para el filtro)
+      responses:
+        '200':
+          description: Tipos con su acción legible y cuántos hay.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        eventType: { type: string, example: LOGIN }
+                        action: { type: string, example: Inicio de sesión }
+                        total: { type: integer, example: 61 }
+        '403': { description: 'Sin permiso `audit.read`.' }
+  /admin/notifications:
+    get:
+      tags: [Notificaciones]
+      operationId: listarNotificaciones
+      summary: Notificaciones del usuario de la sesión
+      description: 'Más recientes primero; no incluye las descartadas. `meta.noLeidas` = total de no leídas (no solo las de esta página).'
+      parameters:
+        - { name: soloNoLeidas, in: query, required: false, schema: { type: boolean, default: false } }
+        - { name: limite, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: Bandeja.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Notificacion' } }
+                  meta: { type: object, properties: { noLeidas: { type: integer, example: 2 } } }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+    post:
+      tags: [Notificaciones]
+      operationId: crearNotificacionPropia
+      summary: Crea un aviso para el propio usuario (p. ej. «Solicitud de asesor»)
+      description: 'Solo para el usuario del token. Con `clave` no se duplica (devuelve la existente).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearNotificacionDto' }
+      responses:
+        '201':
+          description: Creada (o la existente con la misma clave).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Notificacion' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+  /admin/notifications/{id}/leer:
+    post:
+      tags: [Notificaciones]
+      operationId: leerNotificacion
+      summary: Marca una notificación como leída
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+      responses:
+        '200': { description: 'Marcada.', content: { application/json: { example: { data: { ok: true } } } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /admin/notifications/leer-todas:
+    post:
+      tags: [Notificaciones]
+      operationId: leerTodasNotificaciones
+      summary: Marca todas como leídas
+      responses:
+        '200': { description: 'Marcadas.', content: { application/json: { example: { data: { ok: true, actualizadas: 3 } } } } }
+  /admin/notifications/{id}/descartar:
+    post:
+      tags: [Notificaciones]
+      operationId: descartarNotificacion
+      summary: Descarta una notificación (sale de la bandeja; queda leída)
+      parameters:
+        - $ref: '#/components/parameters/IdRuta'
+      responses:
+        '200': { description: 'Descartada.', content: { application/json: { example: { data: { ok: true } } } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /admin/notifications/descartar-todas:
+    post:
+      tags: [Notificaciones]
+      operationId: descartarTodasNotificaciones
+      summary: Vacía la bandeja del usuario
+      responses:
+        '200': { description: 'Vaciada.', content: { application/json: { example: { data: { ok: true, actualizadas: 5 } } } } }
 components:
   securitySchemes:
     bearerAuth:
@@ -2602,8 +2791,8 @@ components:
               summary: Error de validación de DTO
               value:
                 statusCode: 400
-                message: ['email must be an email', 'companyId must be a UUID']
-                error: Bad Request
+                message: ['El correo no es válido.', 'La empresa no tiene un identificador válido.', 'La descripción no puede superar 300 caracteres.']
+                error: Solicitud inválida
             reglaNegocio:
               summary: Regla de negocio
               value:
@@ -2794,6 +2983,7 @@ components:
         email: { type: string, nullable: true }
         status: { type: string, enum: [PENDING, ACTIVE, SUSPENDED, INACTIVE] }
         createdAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time, nullable: true, description: 'Último inicio de sesión correcto (UTC). null = nunca.' }
         portalRoleId: { type: string, format: uuid, nullable: true }
         homeCompanyId: { type: string, format: uuid, nullable: true }
         portalRole:
@@ -3107,6 +3297,93 @@ components:
         agentId: { type: string, format: uuid }
         companyId: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/EstadoEntidad' }
+        habilidadesAgente: { type: integer, description: 'Solo en GET /admin/agents. Habilidades vigentes (no archivadas) del agente.', example: 6 }
+        habilidadesHabilitadasEmpresa: { type: integer, description: 'Solo en GET /admin/agents. De esas, cuántas están habilitadas para esta empresa.', example: 4 }
+    AgenteArchivoRespuesta:
+      type: object
+      description: Agente tras archivar o restaurar, con las habilitaciones por empresa que se retiraron.
+      additionalProperties: true
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: AGT-0007 }
+        status: { $ref: '#/components/schemas/EstadoEntidad' }
+        archivedAt: { type: string, format: date-time, nullable: true }
+        habilitacionesRetiradas:
+          type: array
+          items: { $ref: '#/components/schemas/HabilitacionRetirada' }
+    HabilitacionRetirada:
+      type: object
+      properties:
+        companyId: { type: string, format: uuid }
+        companyRef: { type: string, example: EMP-0002 }
+        companyCode: { type: string, example: VILOGIC }
+        companyName: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoEntidad' }
+        habilidades:
+          type: array
+          items:
+            type: object
+            properties:
+              ref: { type: string, example: HAB-0012 }
+              code: { type: string }
+              enabled: { type: boolean }
+    EventoAuditoriaVista:
+      type: object
+      description: Evento de auditoría tal como lo devuelve GET /admin/audit (nombres ya resueltos).
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: AUD-000123 }
+        createdAt: { type: string, format: date-time, example: '2026-12-23T14:05:12.345Z' }
+        eventType: { type: string, example: ARCHIVE_AGENT }
+        action: { type: string, example: Archivó agente, description: Acción legible en español. }
+        result: { type: string, enum: [OK, DENEGADO] }
+        actorRef: { type: string, example: USR-0001, description: 'Código del actor (o correo intentado en un login fallido).' }
+        actorName: { type: string, example: Admin PhariTech }
+        actorKnown: { type: boolean, description: 'false si el actor no corresponde a un usuario registrado.' }
+        resourceRef: { type: string, nullable: true, example: AGT-0007 }
+        resourceName: { type: string, nullable: true, example: Agente de prueba }
+        resourceKind: { type: string, nullable: true, example: Agente, description: 'Usuario, Empresa, Agente, Habilidad, Rol, Política, Plantilla, Conexión, Conversación o Ruta.' }
+        agentRef: { type: string, nullable: true }
+        agentName: { type: string, nullable: true }
+        companyRef: { type: string, nullable: true }
+        companyName: { type: string, nullable: true }
+        requestId: { type: string }
+        before: { nullable: true, description: Estado anterior (JSON). }
+        after: { nullable: true, description: Estado posterior (JSON). Nunca contiene contraseñas ni secretos. }
+    AuditoriaPagina:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/EventoAuditoriaVista' } }
+        meta:
+          type: object
+          properties:
+            page: { type: integer, example: 1 }
+            pageSize: { type: integer, example: 25 }
+            total: { type: integer, example: 240 }
+            totalPages: { type: integer, example: 10 }
+    Notificacion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tipo: { type: string, enum: [security, policies, catalog, sessions, conversations], description: Categoría de la campana. }
+        nivel: { type: string, enum: [info, success, warning, danger] }
+        titulo: { type: string, example: 'Agente archivado: Agente de prueba' }
+        texto: { type: string }
+        enlace: { type: string, nullable: true, example: /agentes, description: Ruta interna del portal. }
+        origenRef: { type: string, nullable: true, example: AUD-000123, description: Evento de auditoría u objeto que la originó. }
+        leida: { type: boolean }
+        createdAt: { type: string, format: date-time, description: 'Fecha REAL de creación (UTC). El «hace X» se calcula desde aquí.' }
+    CrearNotificacionDto:
+      type: object
+      required: [tipo, titulo]
+      properties:
+        tipo: { type: string, enum: [security, policies, catalog, sessions, conversations] }
+        nivel: { type: string, enum: [info, success, warning, danger], default: info }
+        titulo: { type: string, maxLength: 200 }
+        texto: { type: string, maxLength: 1000 }
+        enlace: { type: string, maxLength: 300, description: 'Ruta interna (empieza por /).' }
+        origenRef: { type: string, maxLength: 64 }
+        clave: { type: string, maxLength: 160, description: Deduplicación por usuario. }
     AgenteDetalle:
       allOf:
         - $ref: '#/components/schemas/Agente'
@@ -3272,8 +3549,8 @@ components:
     EventoAuditoria:
       type: object
       description: |
-        Evento de auditoría. Hoy ninguna ruta lo expone (el permiso `audit.read` está previsto). Se documenta
-        porque cada operación de escritura genera uno.
+        Evento de auditoría tal como se guarda (tabla audit_events). Para leerlo se usa GET /admin/audit, que
+        devuelve la vista `EventoAuditoriaVista` (nombres resueltos).
       properties:
         id: { type: string, format: uuid }
         ref: { type: string, example: AUD-0001 }

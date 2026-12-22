@@ -1,9 +1,10 @@
-import { Component, OnDestroy, computed, inject, input, signal } from '@angular/core';
+import { Component, OnDestroy, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { AgentCoversService, CoverFit, CoverPosition } from '../../core/agent-covers.service';
 import { AGENTS, AgentKind, AgentMode, COMPANIES, agentByCode, companyName, slug } from '../../core/catalog';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { GovernanceStore } from '../config/governance.store';
 
@@ -11,7 +12,7 @@ const CHANNELS = ['WhatsApp', 'Web', 'API', 'Voz', 'Interno'];
 
 @Component({
   selector: 'ph-agents-list',
-  imports: [FormsModule, RouterLink, Icon],
+  imports: [FormsModule, RouterLink, Icon, ConfirmDialog],
   templateUrl: './agents-list.html',
   styleUrl: './agents-list.scss',
 })
@@ -19,6 +20,7 @@ export class AgentsList implements OnDestroy {
   private readonly auth = inject(AuthService);
   protected readonly covers = inject(AgentCoversService);
   protected readonly store = inject(GovernanceStore);
+  protected readonly dlg = viewChild.required(ConfirmDialog);
   protected get agents() { return AGENTS(); }
   protected get companies() { return COMPANIES(); }
   protected get activeCompanies() { return COMPANIES().filter((c) => c.status === 'Activa'); }
@@ -111,7 +113,7 @@ export class AgentsList implements OnDestroy {
 
   protected async removeCover() {
     const a = this.coverFor();
-    if (!a || !confirm(`¿Quitar la imagen de «${a.name}»? La tarjeta vuelve a mostrar la identidad de JAN.`)) return;
+    if (!a || !(await this.dlg().ask({ title: 'Quitar imagen', message: `¿Quitar la imagen de «${a.name}»?`, detail: 'La tarjeta vuelve a mostrar la identidad de JAN.', confirmLabel: 'Quitar imagen', danger: true }))) return;
     this.coverBusy.set(true);
     const r = await this.covers.remove(a.id);
     this.coverBusy.set(false);
@@ -163,14 +165,25 @@ export class AgentsList implements OnDestroy {
   /** Suspender un agente = el bot no ofrece ninguna opción en WhatsApp hasta reactivarlo. */
   protected async toggleStatus(code: string, name: string, status: 'Activo' | 'Suspendido') {
     const next = status === 'Activo' ? 'Suspendido' : 'Activo';
-    if (next === 'Suspendido' && !confirm(`¿Suspender «${name}»? Deja de atender todas sus opciones en WhatsApp hasta que lo reactives.`)) return;
+    if (next === 'Suspendido' && !(await this.dlg().ask({
+      title: 'Suspender agente',
+      message: `¿Suspender «${name}»? Deja de atender todas sus opciones en WhatsApp hasta que lo reactives.`,
+      detail: 'Un agente suspendido no da acceso a nadie, tampoco al Superadministrador. Es reversible.',
+      confirmLabel: 'Suspender agente',
+    }))) return;
     const r = await this.store.setAgentStatus(code, next);
     this.delMsg.set(r.ok ? { ok: true, text: `«${name}» ${next === 'Activo' ? 'reactivado' : 'suspendido'}.` } : { ok: false, text: r.reason });
   }
 
   /** Archivar reemplaza a "eliminar": nada se borra; el SUPERADMIN lo restaura desde Archivo. */
   protected async remove(code: string, name: string) {
-    if (!confirm(`¿Archivar el agente «${name}»? Queda inactivo y deja de verse aquí. Solo el Superadministrador puede restaurarlo desde Archivo.`)) return;
+    if (!(await this.dlg().ask({
+      title: 'Archivar agente',
+      message: `¿Archivar el agente «${name}»? Queda inactivo y deja de verse aquí.`,
+      detail: 'No se borra nada: solo el Superadministrador puede restaurarlo desde Archivo (vuelve suspendido).',
+      confirmLabel: 'Archivar',
+      danger: true,
+    }))) return;
     const r = await this.store.archiveAgent(code);
     this.delMsg.set(r.ok ? { ok: true, text: `Agente «${name}» archivado.` } : { ok: false, text: r.reason });
   }

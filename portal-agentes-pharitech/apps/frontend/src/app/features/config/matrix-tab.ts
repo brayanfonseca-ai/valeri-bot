@@ -27,7 +27,7 @@ import { GovernanceStore, MODULES, Permission } from './governance.store';
     <div class="grid" [style.--cols]="store.portalRoles().length">
       <div class="head cell sticky"><b>Permiso</b></div>
       @for (r of store.portalRoles(); track r.code) {
-        <div class="head cell center">
+        <div class="head cell center" [title]="r.name + ' · ' + store.peopleIn(r.code) + ' personas · ' + r.perms.length + ' de ' + store.permissions.length + ' permisos'">
           <span class="tag" [class]="'tag tone-' + r.tone">{{ r.name }}</span>
           <small>{{ store.peopleIn(r.code) }} pers. · {{ r.perms.length }}/{{ store.permissions.length }}</small>
         </div>

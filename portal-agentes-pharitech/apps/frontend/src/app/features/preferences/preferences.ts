@@ -1,5 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { companyName } from '../../core/catalog';
@@ -7,6 +6,7 @@ import { NotificationService } from '../../core/notifications.service';
 import { OnboardingService } from '../../core/onboarding.service';
 import { CATEGORY_LABEL, NotifCategory, PreferencesService, ThemeMode } from '../../core/preferences.service';
 import { Icon } from '../../shared/icon';
+import { FechaPipe } from '../../shared/fecha';
 
 const THEMES: { v: ThemeMode; label: string; icon: string; help: string }[] = [
   { v: 'dark', label: 'Oscuro', icon: 'moon', help: 'Fondo azul marino. Recomendado para monitoreo prolongado.' },
@@ -16,7 +16,7 @@ const THEMES: { v: ThemeMode; label: string; icon: string; help: string }[] = [
 
 @Component({
   selector: 'ph-preferences',
-  imports: [Icon, DatePipe],
+  imports: [Icon, FechaPipe],
   template: `
     <div class="head">
       <div>
@@ -24,7 +24,7 @@ const THEMES: { v: ThemeMode; label: string; icon: string; help: string }[] = [
         <p class="page-sub">Ajustes de la página para este navegador. Se aplican al instante.</p>
       </div>
       <span class="saved" data-test="saved">
-        @if (p.savedAt(); as s) { <ph-icon name="check" [size]="14" /> Guardado · {{ s | date: 'HH:mm:ss' }} }
+        @if (p.savedAt(); as s) { <ph-icon name="check" [size]="14" /> Guardado · {{ s | fecha: 'seg' }} }
       </span>
     </div>
 
@@ -106,7 +106,10 @@ const THEMES: { v: ThemeMode; label: string; icon: string; help: string }[] = [
         <dl class="acct">
           <dt>Nombre</dt><dd>{{ u.name }}</dd>
           <dt>Correo</dt><dd class="mono">{{ u.email }}</dd>
-          <dt>ID</dt><dd><span class="idref" [title]="u.id">{{ u.ref }}</span> <span class="mono muted">{{ u.id }}</span></dd>
+          <dt>Código</dt><dd><span class="idref" data-test="user-ref">{{ u.ref }}</span></dd>
+          <dt>UUID</dt><dd class="uuid"><code class="mono muted" data-test="user-uuid">{{ u.id }}</code>
+            <button type="button" class="btn-ghost copy" (click)="copiarUuid(u.id)" aria-label="Copiar UUID">@if (copiado()) { <ph-icon name="check" [size]="14" /> } {{ copiado() ? 'Copiado' : 'Copiar' }}</button>
+            <span class="sr-only" role="status">{{ copiado() ? 'UUID copiado al portapapeles' : '' }}</span></dd>
           <dt>Rol</dt><dd>{{ auth.role()?.name }}</dd>
           <dt>Empresa</dt><dd>{{ companyName(u.company) }}</dd>
           <dt>Permisos</dt><dd>{{ auth.perms().size }}</dd>
@@ -157,7 +160,11 @@ const THEMES: { v: ThemeMode; label: string; icon: string; help: string }[] = [
     .muted { color: var(--muted); font-size: 12px; }
     .acct { display: grid; grid-template-columns: 110px 1fr; gap: 8px 14px; margin: 8px 0 0; font-size: 13px; }
     .acct dt { color: var(--muted); }
-    .acct dd { margin: 0; }
+    .acct dd { margin: 0; min-width: 0; }
+    .uuid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .uuid code { overflow-wrap: anywhere; font-size: 12px; }
+    .copy { padding: 3px 9px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .reset { display: flex; justify-content: flex-end; }
     @media (max-width: 760px) { .themes { grid-template-columns: 1fr; } }
   `,
@@ -174,6 +181,21 @@ export class Preferences {
   protected readonly cats = Object.keys(CATEGORY_LABEL) as NotifCategory[];
   protected readonly n = computed(() => this.p.prefs().notifications);
   protected readonly companyName = companyName;
+  protected readonly copiado = signal(false);
+
+  /** Copia el UUID (con respaldo para http sin portapapeles seguro). */
+  protected async copiarUuid(uuid: string) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(uuid); ok = true; } catch {
+      const t = document.createElement('textarea');
+      t.value = uuid; t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      t.remove();
+    }
+    this.copiado.set(ok);
+    if (ok) setTimeout(() => this.copiado.set(false), 2000);
+  }
 
   protected replayTour() {
     this.onboarding.resetAll();

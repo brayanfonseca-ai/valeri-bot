@@ -1,7 +1,8 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../../core/api.service';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { CANAL_TIPOS, FlowDef, NODE_SPECS, NodeType, inPortPos, nodeHeight, nodeWidth, normalizeFlow, outPortPos } from './flow-model';
 
@@ -61,13 +62,14 @@ const CANAL_LABEL: Record<string, string | undefined> = Object.fromEntries(CANAL
 /** Pantalla 1 del estudio: pestañas Agentes y Plantillas; alta de agentes (en blanco o desde plantilla). */
 @Component({
   selector: 'ph-desarrollo',
-  imports: [FormsModule, Icon],
+  imports: [FormsModule, Icon, ConfirmDialog],
   templateUrl: './desarrollo.html',
   styleUrl: './desarrollo.scss',
 })
 export class Desarrollo implements OnInit {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
+  private readonly dlg = viewChild.required(ConfirmDialog);
 
   protected readonly tipos = TIPOS;
   protected readonly tipoLabel = TIPO_LABEL;
@@ -251,7 +253,13 @@ export class Desarrollo implements OnInit {
     const p = this.usar();
     const agente = this.items().find((i) => i.agent.id === this.usarAgente());
     if (!p || !agente) { this.tplMsg.set({ ok: false, text: 'Elige un agente.' }); return; }
-    if (agente.hasFlow && !confirm(`Esto reemplaza el flujo actual (versión ${agente.version}) del agente ${agente.agent.name}. Las habilidades ya publicadas no se tocan. ¿Continuar?`)) return;
+    if (agente.hasFlow && !(await this.dlg().ask({
+      title: 'Reemplazar el flujo',
+      message: `Esto reemplaza el flujo actual (versión ${agente.version}) del agente ${agente.agent.name}.`,
+      detail: 'Las habilidades ya publicadas no se tocan.',
+      confirmLabel: 'Reemplazar flujo',
+      danger: true,
+    }))) return;
     this.busy.set(true);
     try {
       await this.api.post(`/admin/desarrollo/flujos/${agente.agent.id}/desde-plantilla/${p.id}`, {});
@@ -265,7 +273,15 @@ export class Desarrollo implements OnInit {
   }
 
   async eliminar(p: PlantillaResumen) {
-    if (!confirm(`¿Eliminar la plantilla «${p.nombre}»? Los agentes que ya la usaron no se afectan.`)) return;
+    const ok = await this.dlg().ask({
+      title: 'Eliminar plantilla',
+      message: `Vas a eliminar la plantilla «${p.nombre}».`,
+      detail: 'Acción irreversible. Los agentes que ya la usaron no se afectan.',
+      confirmLabel: 'Eliminar definitivamente',
+      danger: true,
+      requireText: p.nombre,
+    });
+    if (!ok) return;
     try {
       await this.api.delete(`/admin/desarrollo/plantillas/${p.id}`);
       this.plantillas.set(this.plantillas().filter((x) => x.id !== p.id));
@@ -276,7 +292,7 @@ export class Desarrollo implements OnInit {
   }
 
   protected fecha(d: string | null) {
-    return d ? new Date(d).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    return d ? new Date(d).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }) : '';
   }
 }
 

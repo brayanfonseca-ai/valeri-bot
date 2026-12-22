@@ -1,10 +1,10 @@
+<a class="skip-link" href="#contenido" (click)="saltarAlContenido($event)">Saltar al contenido</a>
 <div class="app" [class.collapsed]="collapsed()" [class.auto]="!fijo()">
   <nav #side class="side" aria-label="Principal" (pointerenter)="menuEnter($event)" (pointerleave)="menuLeave()" (focusin)="menuEnter()" (focusout)="menuFocusOut($event)">
     <a class="brand" routerLink="/inicio" title="JAN · Central de agentes">
       <img class="faro" src="jan/marca/jan_isotipo_oscuro.svg" alt="JAN · Inicio" width="28" height="23" />
       <img class="word" src="jan/marca/jan_horizontal_oscuro.svg" alt="JAN · Central de agentes" width="160" height="53" />
     </a>
-
     <div class="nav-scroll">
       @for (g of groups(); track $index) {
         @if (g.title) {
@@ -31,7 +31,6 @@
         }
       }
     </div>
-
     <div class="side-foot">
       @for (n of footer; track n.path) {
         <a [routerLink]="n.path" [class.on]="isActive(n)" [title]="n.label"><ph-icon [name]="n.icon" /><span>{{ n.label }}</span></a>
@@ -42,15 +41,39 @@
       </button>
     </div>
   </nav>
-
   <header class="top">
-    <label class="search">
-      <ph-icon name="search" [size]="16" />
-      <input type="search" [value]="search.q()" (input)="search.q.set($any($event.target).value)"
-        [placeholder]="search.placeholder()" [attr.aria-label]="search.placeholder()" />
-    </label>
-
-
+    <!-- Buscador de la cabecera: búsqueda global, salvo que una pantalla lo reclame (TopSearchService.claim) para filtrar su lista -->
+    <div class="search-wrap">
+      <label class="search">
+        <ph-icon name="search" [size]="16" />
+        <input type="search" autocomplete="off" data-test="top-search"
+          [value]="search.q()" (input)="onSearchInput($any($event.target).value)" (focus)="onSearchFocus()" (keydown)="onSearchKey($event)"
+          [placeholder]="search.placeholder()" [attr.aria-label]="search.placeholder()"
+          [attr.role]="globalMode() ? 'combobox' : null"
+          [attr.aria-autocomplete]="globalMode() ? 'list' : null"
+          [attr.aria-expanded]="globalMode() ? searchOpen() : null"
+          [attr.aria-controls]="globalMode() ? 'resultados-busqueda' : null"
+          [attr.aria-activedescendant]="searchOpen() && searchGroups().length ? 'hit-' + activeIdx() : null" />
+      </label>
+      @if (searchOpen()) {
+        <div class="pop search-pop" id="resultados-busqueda" role="listbox" aria-label="Resultados de la búsqueda">
+          @for (g of searchGroups(); track g.kind) {
+            <div class="sg" role="group" [attr.aria-label]="g.title">
+              <div class="sg-title" aria-hidden="true">{{ g.title }}</div>
+              @for (h of g.hits; track h.ref) {
+                <button type="button" role="option" tabindex="-1" class="hit" [id]="'hit-' + h.i" [class.on]="h.i === activeIdx()"
+                  [attr.aria-selected]="h.i === activeIdx()" (pointermove)="activeIdx.set(h.i)" (click)="goHit(h)">
+                  <ph-icon [name]="hitIcon[h.kind]" [size]="16" />
+                  <span class="txt"><b>{{ h.title }}</b><small>{{ h.sub }}</small></span>
+                </button>
+              }
+            </div>
+          } @empty {
+            <p class="empty" role="status">Sin resultados para «{{ search.q().trim() }}».</p>
+          }
+        </div>
+      }
+    </div>
     <div class="actions">
       <!-- Tema claro / oscuro -->
       <button class="icon-btn" type="button" data-test="theme-toggle" (click)="prefs.toggleTheme()"
@@ -58,25 +81,23 @@
         [attr.aria-label]="prefs.effectiveTheme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'">
         <ph-icon [name]="prefs.effectiveTheme() === 'dark' ? 'sun' : 'moon'" />
       </button>
-
       <!-- Notificaciones -->
       <div class="pop-wrap">
         <button class="icon-btn" type="button" data-test="bell" [class.active]="panel() === 'notif'" (click)="toggle('notif')"
-          aria-label="Notificaciones" title="Notificaciones" [attr.aria-expanded]="panel() === 'notif'">
+          [attr.aria-label]="notif.unread() ? 'Notificaciones, ' + notif.unread() + ' sin leer' : 'Notificaciones'" title="Notificaciones"
+          aria-haspopup="dialog" aria-controls="panel-notificaciones" [attr.aria-expanded]="panel() === 'notif'">
           <ph-icon name="bell" />
-          @if (notif.unread()) { <span class="badge">{{ notif.unread() > 9 ? '9+' : notif.unread() }}</span> }
+          @if (notif.unread()) { <span class="badge" aria-hidden="true">{{ notif.unread() > 9 ? '9+' : notif.unread() }}</span> }
         </button>
-
         @if (panel() === 'notif') {
-          <section class="pop notif" role="dialog" aria-label="Notificaciones">
+          <section class="pop notif" id="panel-notificaciones" role="dialog" aria-label="Notificaciones">
             <header>
               <b>Notificaciones</b>
               <div class="tabs">
-                <button type="button" [class.on]="notifTab() === 'all'" (click)="notifTab.set('all')">Todas</button>
-                <button type="button" [class.on]="notifTab() === 'unread'" (click)="notifTab.set('unread')">No leídas ({{ notif.unread() }})</button>
+                <button type="button" [class.on]="notifTab() === 'all'" [attr.aria-pressed]="notifTab() === 'all'" (click)="notifTab.set('all')">Todas</button>
+                <button type="button" [class.on]="notifTab() === 'unread'" [attr.aria-pressed]="notifTab() === 'unread'" (click)="notifTab.set('unread')">No leídas ({{ notif.unread() }})</button>
               </div>
             </header>
-
             @if (!prefs.prefs().notifications.enabled) {
               <p class="empty">Las notificaciones están desactivadas. Actívalas en <a routerLink="/preferencias" (click)="panel.set('none')">Preferencias</a>.</p>
             } @else {
@@ -88,7 +109,7 @@
                       <span class="txt">
                         <b>{{ n.title }}</b>
                         <small>{{ n.body }}</small>
-                        <em><span class="idref" [title]="n.id">{{ n.ref }}</span> · {{ catLabel[n.category].name }} · {{ ago(n.at) }}</em>
+                        <em><span class="idref" [title]="n.id">{{ n.ref }}</span> · {{ catLabel[n.category].name }} · <span [title]="n.at | fecha">{{ ago(n.at) }}</span></em>
                       </span>
                     </button>
                     <button type="button" class="link" (click)="notif.dismiss(n.id)" [attr.aria-label]="'Descartar: ' + n.title" title="Descartar">✕</button>
@@ -98,7 +119,6 @@
                 }
               </ul>
             }
-
             <footer>
               <button type="button" class="link" (click)="notif.markAllRead()" [disabled]="!notif.unread()">Marcar todo como leído</button>
               @if (canClearBell() && notif.items().length) { <button type="button" class="link" (click)="notif.clear()">Limpiar</button> }
@@ -107,16 +127,16 @@
           </section>
         }
       </div>
-
       <!-- Ayuda -->
       <button class="icon-btn" type="button" data-test="help" [class.active]="panel() === 'help'" (click)="toggle('help')"
-        aria-label="Ayuda y preguntas frecuentes" title="Ayuda y preguntas frecuentes" [attr.aria-expanded]="panel() === 'help'">
+        aria-label="Ayuda y preguntas frecuentes" title="Ayuda y preguntas frecuentes"
+        aria-haspopup="dialog" aria-controls="centro-ayuda" [attr.aria-expanded]="panel() === 'help'">
         <ph-icon name="help" />
       </button>
-
       <!-- Menú del perfil: Preferencias y Cerrar sesión -->
       <div class="pop-wrap">
-        <button type="button" class="me" (click)="profileOpen.set(!profileOpen())" [attr.aria-expanded]="profileOpen()" aria-label="Menú del perfil" title="Mi perfil">
+        <button type="button" class="me" (click)="toggle('profile')" [attr.aria-expanded]="panel() === 'profile'"
+          aria-haspopup="menu" aria-controls="menu-perfil" aria-label="Menú del perfil" title="Mi perfil">
           <span class="avatar">{{ initials() }}</span>
           <span class="who">
             <b>{{ auth.user()?.name }}</b>
@@ -124,9 +144,8 @@
           </span>
           <span class="caret" aria-hidden="true">▾</span>
         </button>
-        @if (profileOpen()) {
-          <div class="scrim" (click)="profileOpen.set(false)"></div>
-          <section class="pop profile" role="menu" aria-label="Mi perfil">
+        @if (panel() === 'profile') {
+          <section class="pop profile" id="menu-perfil" role="menu" aria-label="Mi perfil">
             <div class="ph"><b>{{ auth.user()?.name }}</b><small>{{ auth.user()?.email }}</small></div>
             <button type="button" role="menuitem" (click)="goPreferences()"><ph-icon name="gear" [size]="16" /> Preferencias</button>
             <button type="button" role="menuitem" class="out" (click)="logout()"><ph-icon name="logout" [size]="16" /> Cerrar sesión</button>
@@ -135,16 +154,11 @@
       </div>
     </div>
   </header>
-
-  <main class="content"><router-outlet /></main>
+  <main class="content" id="contenido" tabindex="-1"><router-outlet /></main>
 </div>
-
-@if (panel() !== 'none') {
-  <div class="scrim" [class.dim]="panel() === 'help'" (click)="panel.set('none')"></div>
-}
-
 @if (panel() === 'help') {
-  <aside class="drawer" role="dialog" aria-label="Centro de ayuda">
+  <div class="scrim dim" (click)="panel.set('none')"></div>
+  <aside class="drawer" id="centro-ayuda" role="dialog" aria-label="Centro de ayuda">
     <header>
       <span><ph-icon name="book" /> <b>Centro de ayuda</b></span>
       <span class="grow"></span>
@@ -154,7 +168,6 @@
     <div class="drawer-body"><ph-help-content [compact]="true" (navigate)="panel.set('none')" /></div>
   </aside>
 }
-
 <div class="toasts" aria-live="polite">
   @for (t of notif.toasts(); track t.id) {
     <div class="toast" [class]="'toast lv-' + t.level">

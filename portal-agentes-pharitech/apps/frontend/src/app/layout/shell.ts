@@ -12,7 +12,18 @@ import { CATEGORY_LABEL, PreferencesService } from '../core/preferences.service'
 import { TopSearchService } from '../core/top-search.service';
 import { HelpContent } from '../features/help/help-content';
 import { Icon } from '../shared/icon';
+import { FechaPipe, hace } from '../shared/fecha';
+import { AGENTS, COMPANIES } from '../core/catalog';
+import { GovernanceStore } from '../features/config/governance.store';
 import { DesarrolloAccessService } from '../features/desarrollo/desarrollo-access';
+
+type HitKind = 'agent' | 'company' | 'user' | 'skill';
+interface SearchHit { kind: HitKind; title: string; sub: string; ref: string; commands: string[]; extras?: { queryParams: Record<string, string> }; i: number; }
+interface SearchGroup { kind: HitKind; title: string; hits: SearchHit[]; }
+const HIT_TITLE: Record<HitKind, string> = { agent: 'Agentes', company: 'Empresas', user: 'Usuarios del portal', skill: 'Habilidades' };
+const HIT_ICON: Record<HitKind, string> = { agent: 'bot', company: 'building', user: 'users', skill: 'bolt' };
+const MAX_POR_GRUPO = 5;
+const normaliza = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 export interface NavItem {
   label: string; path: string; icon: string; perm?: string | string[];
@@ -58,11 +69,12 @@ export const NAV: NavGroup[] = [
 /** Pie de la barra lateral (junto a "Contraer menú"). Preferencias está en el menú del perfil. */
 export const NAV_FOOTER: NavItem[] = [{ label: 'Ayuda', path: '/ayuda', icon: 'help' }];
 
-type Panel = 'none' | 'notif' | 'help';
+/** Solo un desplegable abierto a la vez. */
+type Panel = 'none' | 'notif' | 'help' | 'profile' | 'search';
 
 @Component({
   selector: 'ph-shell',
-  imports: [RouterOutlet, RouterLink, Icon, HelpContent],
+  imports: [RouterOutlet, RouterLink, Icon, HelpContent, FechaPipe],
   templateUrl: './shell.html',
   styleUrl: './shell.scss',
 })
@@ -102,7 +114,12 @@ export class Shell {
     this.paulaAlerts.start();
     this.valeriAlerts.start();
     this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed())
-      .subscribe((e) => { this.url.set(e.urlAfterRedirects); this.abrirNodoActual(); if (!this.hovering) this.programarContraer(); });
+      .subscribe((e) => {
+        this.url.set(e.urlAfterRedirects); this.abrirNodoActual(); if (!this.hovering) this.programarContraer();
+        // Cambio de ruta: se cierra cualquier desplegable y la búsqueda global se limpia (la de una pantalla que la reclama no).
+        this.panel.set('none');
+        if (!this.search.claimed()) this.search.q.set('');
+      });
     queueMicrotask(() => this.abrirNodoActual());
     this.programarContraer();
   }
@@ -163,6 +180,7 @@ export class Shell {
   protected clickFuera(ev: PointerEvent) {
     const side = this.sideRef()?.nativeElement;
     if (side && !side.contains(ev.target as Node)) { this.hovering = false; this.contraerYa(); }
+    this.cerrarSiClicFuera(ev.target as Node | null);
   }
   private contraerYa() {
     clearTimeout(this.contraerTimer);
@@ -186,9 +204,8 @@ export class Shell {
   }
 
   // ----- Menú del perfil (Preferencias, Cerrar sesión) -----
-  protected readonly profileOpen = signal(false);
   protected goPreferences() {
-    this.profileOpen.set(false);
+    this.panel.set('none');
     void this.router.navigateByUrl('/preferencias');
   }
 
@@ -212,24 +229,113 @@ export class Shell {
     this.open(n);
   }
 
-  /** "hace 5 min" para la lista de notificaciones. */
+  /** Enlace «Saltar al contenido»: lleva el foco al `main` sin cambiar la ruta. */
+  protected saltarAlContenido(ev: Event) {
+    ev.preventDefault();
+    document.getElementById('contenido')?.focus();
+  }
+  /** "hace 5 min" para la lista de notificaciones (formato compartido en shared/fecha.ts). */
   protected ago(d: Date) {
-    const min = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
-    if (min < 1) return 'ahora';
-    if (min < 60) return `hace ${min} min`;
-    const h = Math.round(min / 60);
-    return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} d`;
+    return hace(d);
   }
 
+  // ----- Desplegables: uno solo abierto; se cierran con clic fuera, Escape y cambio de ruta -----
   @HostListener('document:keydown.escape')
   protected closePanels() {
+    const prev = this.panel();
+    if (prev === 'none') return;
     this.panel.set('none');
-    this.profileOpen.set(false);
+    // El foco vuelve al botón que abrió el desplegable (la búsqueda conserva el foco en su campo).
+    if (prev === 'notif') document.querySelector<HTMLElement>('[data-test="bell"]')?.focus();
+    else if (prev === 'profile') document.querySelector<HTMLElement>('.top .me')?.focus();
+    else if (prev === 'help') document.querySelector<HTMLElement>('[data-test="help"]')?.focus();
+  }
+  /** Un clic fuera de los desplegables (notificaciones, perfil, búsqueda, ayuda) los cierra. */
+  private cerrarSiClicFuera(target: Node | null) {
+    if (this.panel() === 'none') return;
+    const el = target instanceof Element ? target : target?.parentElement;
+    if (el?.closest('.pop-wrap, .search-wrap, .drawer')) return;
+    this.panel.set('none');
   }
 
+  // ----- Buscador global (cuando ninguna pantalla reclama el buscador con TopSearchService.claim) -----
+  private readonly store = inject(GovernanceStore);
+  protected readonly globalMode = computed(() => !this.search.claimed());
+  protected readonly activeIdx = signal(0);
+  protected readonly hitIcon = HIT_ICON;
+  protected readonly searchGroups = computed<SearchGroup[]>(() => {
+    const q = normaliza(this.search.q().trim());
+    if (!q || !this.globalMode()) return [];
+    const has = (...fields: (string | undefined)[]) => fields.some((f) => !!f && normaliza(f).includes(q));
+    const groups: SearchGroup[] = [];
+    let i = 0;
+    const push = (kind: HitKind, items: Omit<SearchHit, 'kind' | 'i'>[]) => {
+      if (!items.length) return;
+      groups.push({ kind, title: HIT_TITLE[kind], hits: items.slice(0, MAX_POR_GRUPO).map((h) => ({ ...h, kind, i: i++ })) });
+    };
+    if (this.auth.can('agents.read')) {
+      const agents = AGENTS();
+      push('agent', agents.filter((a) => has(a.name, a.code, a.ref, a.tagline)).map((a) => ({
+        title: a.name, sub: `${a.ref} · ${a.type}`, ref: a.ref, commands: ['/agentes', a.code, 'ficha'],
+      })));
+      push('company', COMPANIES().filter((c) => has(c.name, c.code, c.ref, c.externalId)).map((c) => ({
+        title: c.name, sub: `${c.ref} · ${c.code}`, ref: c.ref, commands: ['/empresas'], extras: { queryParams: { q: c.name, foco: c.code } },
+      })));
+      push('skill', agents.flatMap((a) => a.skills.filter((s) => has(s.name, s.code, s.ref)).map((s) => ({
+        title: s.name, sub: `${s.ref} · ${a.name}`, ref: s.ref, commands: ['/agentes', a.code, 'ficha'], extras: { queryParams: { tab: 'habilidades', q: s.code } },
+      }))));
+    }
+    if (this.auth.can('users.read')) {
+      push('user', this.store.users().filter((u) => has(u.name, u.email, u.ref)).map((u) => ({
+        title: u.name, sub: `${u.ref} · ${u.email}`, ref: u.ref, commands: ['/configuracion/usuarios'], extras: { queryParams: { q: u.email } },
+      })));
+    }
+    return groups;
+  });
+  private readonly flatHits = computed(() => this.searchGroups().flatMap((g) => g.hits));
+  protected readonly searchOpen = computed(() => this.panel() === 'search' && this.globalMode() && !!this.search.q().trim());
+
+  protected onSearchInput(value: string) {
+    this.search.q.set(value);
+    if (!this.globalMode()) return;
+    this.activeIdx.set(0);
+    this.panel.set(value.trim() ? 'search' : 'none');
+  }
+  protected onSearchFocus() {
+    if (this.globalMode() && this.search.q().trim()) this.panel.set('search');
+  }
+  protected onSearchKey(ev: KeyboardEvent) {
+    if (!this.globalMode()) return; // la pantalla que reclamó el buscador lo maneja sola
+    const n = this.flatHits().length;
+    switch (ev.key) {
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        if (!this.search.q().trim()) return;
+        ev.preventDefault();
+        if (this.panel() !== 'search') { this.panel.set('search'); return; }
+        if (!n) return;
+        this.activeIdx.set((this.activeIdx() + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n);
+        queueMicrotask(() => document.getElementById('hit-' + this.activeIdx())?.scrollIntoView({ block: 'nearest' }));
+        return;
+      }
+      case 'Enter': {
+        const hit = this.flatHits()[this.activeIdx()];
+        if (this.searchOpen() && hit) { ev.preventDefault(); this.goHit(hit); }
+        return;
+      }
+      case 'Escape':
+        if (this.panel() === 'search') this.panel.set('none');
+        else this.search.q.set('');
+        return;
+    }
+  }
+  protected goHit(h: SearchHit) {
+    this.panel.set('none');
+    this.search.q.set('');
+    void this.router.navigate(h.commands, h.extras);
+  }
   protected logout() {
     this.panel.set('none');
-    this.profileOpen.set(false);
     this.auth.logout();
     this.router.navigateByUrl('/login');
   }

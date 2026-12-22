@@ -4,7 +4,7 @@ export class CreateUserDto {
   @IsString() @IsNotEmpty() @MaxLength(120)
   name!: string;
 
-  @IsEmail() @MaxLength(160)
+  @IsEmail({}, { message: 'El correo no es válido.' }) @MaxLength(160)
   email!: string;
 
   @IsUUID('4')
@@ -23,7 +23,7 @@ export class UpdateUserDto {
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(120)
   name?: string;
 
-  @IsOptional() @IsEmail() @MaxLength(160)
+  @IsOptional() @IsEmail({}, { message: 'El correo no es válido.' }) @MaxLength(160)
   email?: string;
 
   @IsOptional() @IsUUID('4')
@@ -45,7 +45,7 @@ export class UpdateUserStatusDto {
 }
 
 export class LoginDto {
-  @IsEmail()
+  @IsEmail({}, { message: 'El correo no es válido.' })
   email!: string;
 
   @IsString() @MinLength(1) @MaxLength(200)

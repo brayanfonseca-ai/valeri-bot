@@ -17,7 +17,7 @@ export type Action = 'Ver' | 'Crear' | 'Editar' | 'Eliminar' | 'Administrar' | '
 export interface Permission extends Ids { code: string; label: string; help: string; action: Action; risk: Risk; module: string; }
 export interface Role extends Ids { code: string; name: string; description: string; kind: 'PORTAL' | 'BOT'; protectedRole: boolean; origin: 'Base' | 'Personalizado'; tone: string; perms: string[]; skills: number; }
 /** company = empresa a la que pertenece laboralmente (codigo del catalogo). Pertenencia no es permiso. */
-export interface PortalUser extends Ids { name: string; email: string; role: string; company: string; status: 'Activo' | 'Suspendido' | 'Pendiente'; lastAccess: string; }
+export interface PortalUser extends Ids { name: string; email: string; role: string; company: string; status: 'Activo' | 'Suspendido' | 'Pendiente'; lastAccess: string; /** Ultimo inicio de sesion (ISO) o null = nunca. Lo informa el backend. */ lastLoginAt?: string | null; }
 
 /**
  * Politica de acceso a un agente. Aplica a todos los usuarios de una empresa (COMPANY)
@@ -34,6 +34,8 @@ export interface AccessPolicy extends Ids {
   status: 'Activa' | 'Suspendida';
   reason: string;
   createdBy: string;
+  /** Código del autor tal como lo guarda el servidor (USR-000X): se resuelve a nombre al mostrarlo. */
+  createdByRef?: string;
 }
 
 export interface AccessStep { label: string; ok: boolean | null; detail: string; }
@@ -149,6 +151,7 @@ interface ApiUser {
   id: string; ref: string; displayName: string; email: string | null; status: string;
   portalRoleId: string | null; homeCompanyId: string | null;
   portalRole: { code: string } | null; homeCompany: { code: string } | null;
+  lastLoginAt?: string | null;
 }
 
 interface ApiPolicy {
@@ -557,7 +560,7 @@ export class GovernanceStore {
     return {
       id: u.id, ref: u.ref, name: u.displayName, email: u.email ?? '',
       role: u.portalRole?.code ?? '', company: u.homeCompany?.code ?? '',
-      status: STATUS_ES[u.status] ?? 'Pendiente', lastAccess: '—',
+      status: STATUS_ES[u.status] ?? 'Pendiente', lastAccess: '—', lastLoginAt: u.lastLoginAt ?? null,
     };
   }
 
@@ -630,8 +633,16 @@ export class GovernanceStore {
       subject: p.subjectType === 'USER' ? (p.user?.id ?? '') : (p.company?.code ?? ''),
       validUntil: p.validUntil ? p.validUntil.slice(0, 10) : null,
       status: p.status === 'ACTIVE' ? 'Activa' : 'Suspendida',
-      reason: p.reason, createdBy: author?.name ?? p.createdBy,
+      reason: p.reason, createdBy: author?.name ?? p.createdBy, createdByRef: p.createdBy,
     };
+  }
+
+  /** OP-01: nombre de la persona detrás de un código de actor (USR-000X, UUID o correo); si no existe, el código tal cual. */
+  actorOf(code: string | null | undefined): { name: string; ref: string } {
+    const c = (code ?? '').trim();
+    if (!c) return { name: '—', ref: '' };
+    const u = this.users().find((x) => x.ref === c || x.id === c || x.email.toLowerCase() === c.toLowerCase());
+    return u ? { name: u.name, ref: u.ref } : { name: c, ref: c };
   }
 
   private async reloadPolicies() {
@@ -709,6 +720,12 @@ export class GovernanceStore {
     const active = user.status === 'Activo';
     steps.push({ label: 'Usuario activo', ok: active, detail: `Estado: ${user.status}` });
     if (!active) return done(false, 'USER_INACTIVE', `El usuario está ${user.status.toLowerCase()}.`, 'Estado del usuario');
+
+    // H-016: un agente suspendido no da acceso a nadie, tampoco al Superadministrador por alcance global.
+    if (agent.status !== 'Activo') {
+      steps.push({ label: 'Agente activo', ok: false, detail: `${agent.name}: ${agent.status}` });
+      return done(false, 'AGENT_SUSPENDED', `Agente suspendido: ${agent.name} no da acceso a nadie hasta reactivarlo.`, 'Estado del agente');
+    }
 
     if (user.role === 'SUPERADMIN') {
       steps.push({ label: 'Rol global', ok: true, detail: 'Superadministrador: gobierno global' });

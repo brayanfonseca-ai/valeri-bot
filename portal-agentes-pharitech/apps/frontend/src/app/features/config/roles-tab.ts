@@ -1,7 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { GovernanceStore, MODULES, Result, Role } from './governance.store';
 
 interface RoleForm { name: string; code: string; kind: 'PORTAL' | 'BOT'; copyFrom: string; }
@@ -9,7 +10,7 @@ const EMPTY_FORM: RoleForm = { name: '', code: '', kind: 'PORTAL', copyFrom: '' 
 
 @Component({
   selector: 'ph-roles-tab',
-  imports: [RouterLink, FormsModule],
+  imports: [RouterLink, FormsModule, ConfirmDialog],
   template: `
     <div class="info">
       Un <b>rol</b> es un paquete de permisos para un puesto de trabajo. Los roles <b>PORTAL</b> definen qué se administra en este portal; los roles <b>BOT</b> definen qué habilidades de los agentes puede usar una persona y
@@ -66,6 +67,7 @@ const EMPTY_FORM: RoleForm = { name: '', code: '', kind: 'PORTAL', copyFrom: '' 
       }
     </div>
     @if (msg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+    <ph-confirm-dialog />
 
     <!-- Detalle del rol (panel lateral) -->
     @if (open(); as r) {
@@ -134,6 +136,7 @@ const EMPTY_FORM: RoleForm = { name: '', code: '', kind: 'PORTAL', copyFrom: '' 
 export class RolesTab {
   protected readonly store = inject(GovernanceStore);
   protected readonly auth = inject(AuthService);
+  protected readonly dlg = viewChild.required(ConfirmDialog);
   protected readonly canManage = computed(() => this.auth.can('roles.manage'));
   protected readonly canDelete = computed(() => this.auth.can('roles.delete'));
   protected readonly msg = signal<{ ok: boolean; text: string } | null>(null);
@@ -239,7 +242,15 @@ export class RolesTab {
   }
 
   protected async remove(r: Role) {
-    if (!confirm(`¿Eliminar definitivamente el rol «${r.name}» (${r.ref})? Esta acción no se puede deshacer.`)) return;
+    const ok = await this.dlg().ask({
+      title: 'Eliminar rol',
+      message: `Vas a eliminar el rol «${r.name}» (${r.ref}).`,
+      detail: 'Acción irreversible: es la única acción definitiva del portal (agentes y habilidades se archivan, no se borran).',
+      confirmLabel: 'Eliminar definitivamente',
+      danger: true,
+      requireText: r.name,
+    });
+    if (!ok) return;
     await this.run(r.code, this.store.removeRole(r.code), `Rol «${r.name}» eliminado.`);
     if (this.msg()?.ok) this.closeRole();
   }

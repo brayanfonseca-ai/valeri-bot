@@ -8,7 +8,7 @@ import { CreateUserDto, UpdateUserDto } from './dto/user.dto';
 import { assertStrongPassword } from '../../common/password-policy';
 
 const SAFE_SELECT = {
-  id: true, ref: true, displayName: true, email: true, status: true, createdAt: true,
+  id: true, ref: true, displayName: true, email: true, status: true, createdAt: true, lastLoginAt: true,
   portalRoleId: true, homeCompanyId: true,
   portalRole: { select: { id: true, ref: true, code: true, name: true, roleType: true } },
   homeCompany: { select: { id: true, ref: true, code: true, name: true } },
@@ -159,24 +159,35 @@ export class UsersService {
   async login(email: string, password: string) {
     const key = email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email: key }, select: { ...SAFE_SELECT, passwordHash: true } });
-    const fail = (reason: string) => {
-      void this.auditLogin(key, false, reason);
-      throw new UnauthorizedException(reason);
+    const fail = (motivo: string) => {
+      // Con usuario conocido se audita con su USR- (el visor resuelve el nombre); si no, con el correo intentado.
+      void this.auditLogin(user?.ref ?? key, false, motivo).catch(() => undefined);
+      throw new UnauthorizedException('Usuario o contraseña incorrectos.');
     };
-    if (!user || !user.passwordHash) return fail('Usuario o contraseña incorrectos.');
-    if (!this.passwords.verify(password, user.passwordHash)) return fail('Usuario o contraseña incorrectos.');
-    if (user.status === 'SUSPENDED') return fail('Usuario o contraseña incorrectos.');
-    if (user.status !== 'ACTIVE') return fail('Usuario o contraseña incorrectos.');
+    if (!user || !user.passwordHash) return fail('Usuario no registrado o sin contraseña');
+    if (!this.passwords.verify(password, user.passwordHash)) return fail('Contraseña incorrecta');
+    if (user.status === 'SUSPENDED') return fail('Usuario suspendido');
+    if (user.status !== 'ACTIVE') return fail(`Usuario no activo (${user.status})`);
 
-    await this.auditLogin(user.ref, true, 'Portal');
+    // H-004: ultimo acceso. Se guarda junto con el evento LOGIN (misma transaccion).
+    const lastLoginAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { lastLoginAt } });
+      await this.auditLogin(user.ref, true, 'Portal', tx);
+    });
     const { passwordHash: _omit, ...safe } = user;
-    return safe;
+    return { ...safe, lastLoginAt };
   }
 
-  private auditLogin(actorRef: string, ok: boolean, detail: string) {
+  /**
+   * Login correcto (actor = USR-) o fallido (actor = correo intentado, en minusculas). Nunca se
+   * guarda la contrasena. En el fallido, `after.motivo` distingue la causa SOLO para la auditoria
+   * (el cliente siempre recibe el mismo mensaje generico).
+   */
+  private auditLogin(actorRef: string, ok: boolean, detail: string, db?: Parameters<AuditService['record']>[1]) {
     return this.auditor.record({
-      actorRef, eventType: ok ? 'LOGIN' : 'LOGIN_DENIED', resourceRef: 'portal',
+      actorRef: actorRef.slice(0, 160), eventType: ok ? 'LOGIN' : 'LOGIN_DENIED', resourceRef: 'portal',
       result: ok ? 'OK' : 'DENEGADO', after: { detail },
-    });
+    }, db);
   }
 }

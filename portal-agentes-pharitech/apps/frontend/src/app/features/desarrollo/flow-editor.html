@@ -10,8 +10,9 @@
       <div class="who">
         <b>{{ a.name }}</b> <span class="idref">{{ a.ref }}</span>
         <input class="input fname" [ngModel]="nombre()" (ngModelChange)="nombre.set($event); dirty.set(true)" aria-label="Nombre del flujo" maxlength="120" />
-        <span class="tag dim">{{ fecha() }}</span>
-        @if (dirty()) { <span class="tag tone-orange">Sin guardar</span> }
+        @if (version()) { <span class="tag dim">v{{ version() }}</span> }
+        <!-- Un solo indicador: aparece si hay cambios pendientes o el flujo nunca se ha guardado -->
+        @if (dirty() || !version()) { <span class="tag tone-orange">Sin guardar</span> }
       </div>
       <button type="button" class="status" [class.bad]="errors().length" [class.ok]="!errors().length" (click)="showIssues.set(!showIssues())"
         [attr.aria-expanded]="showIssues()" aria-label="Ver validación del flujo">

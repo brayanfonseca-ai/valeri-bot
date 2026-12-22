@@ -1,7 +1,8 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../core/auth.service';
 import { AGENTS, COMPANIES, agentByCode, companyName } from '../../core/catalog';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { Hint } from '../../shared/hint';
 import { AccessPolicy, GovernanceStore, PortalUser } from '../config/governance.store';
@@ -19,7 +20,7 @@ interface PolicyForm {
 
 @Component({
   selector: 'ph-policies',
-  imports: [FormsModule, Icon, Hint],
+  imports: [FormsModule, Icon, Hint, ConfirmDialog],
   templateUrl: './policies.html',
   styleUrl: './policies.scss',
 })
@@ -73,6 +74,17 @@ export class Policies {
     return '';
   });
 
+  protected readonly dlg = viewChild.required(ConfirmDialog);
+  protected clearFilters() { this.fAgent.set(''); this.fEffect.set(''); }
+
+  /** H-018: política vigente que PERMITE un agente no habilitado en la empresa del sujeto: no tiene efecto. */
+  protected noEffect(p: AccessPolicy): boolean {
+    if (p.effect !== 'ALLOW' || !this.store.isPolicyLive(p)) return false;
+    const company = p.subjectType === 'COMPANY' ? p.subject : this.store.userById(p.subject)?.company;
+    const agent = agentByCode(p.agent);
+    return !!company && !!agent && !agent.companies.includes(company);
+  }
+
   protected readonly canDelete = computed(() => this.auth.can('policies.delete'));
   /** Resultado de la ultima accion (crear / suspender / eliminar) para mostrarlo bajo la tabla. */
   protected readonly msg = signal<{ ok: boolean; text: string } | null>(null);
@@ -101,7 +113,15 @@ export class Policies {
   }
 
   protected async remove(p: AccessPolicy) {
-    if (!confirm(`¿Eliminar definitivamente la política ${p.ref} «${p.name}»?\n\nSi solo quieres pausarla, usa «Suspender». Esta acción no se puede deshacer.`)) return;
+    const ok = await this.dlg().ask({
+      title: 'Eliminar política',
+      message: `Vas a eliminar la política ${p.ref} «${p.name}».`,
+      detail: 'Acción irreversible (queda en auditoría). Si solo quieres pausarla, usa «Suspender».',
+      confirmLabel: 'Eliminar definitivamente',
+      danger: true,
+      requireText: p.ref,
+    });
+    if (!ok) return;
     this.busy.set(p.id);
     const r = await this.store.removePolicy(p.id);
     this.busy.set(null);
@@ -129,10 +149,11 @@ export class Policies {
   });
 
   // ----- Probar -----
-  protected readonly testUser = signal('camila.d@pharitech.co');
-  protected readonly testAgent = signal('valeri');
+  protected readonly testUser = signal('');
+  protected readonly testAgent = signal('');
   protected readonly test = computed(() => {
     this.store.policies();
+    if (!this.testUser() || !this.testAgent()) return null;
     const u = this.store.findUser(this.testUser());
     return u ? { user: u, d: this.store.agentAccess(u, this.testAgent()) } : null;
   });
