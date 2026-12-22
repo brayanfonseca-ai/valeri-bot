@@ -47,6 +47,9 @@ import { DesarrolloController } from './modules/desarrollo/desarrollo.controller
 import { AgentcoreService } from './modules/desarrollo/agentcore.service';
 import { DesarrolloService } from './modules/desarrollo/desarrollo.service';
 import { DesarrolloAccess, DesarrolloGuard } from './modules/desarrollo/desarrollo.guard';
+import { ConexionesController } from './modules/conexiones/conexiones.controller';
+import { ConexionesService } from './modules/conexiones/conexiones.service';
+import { ConexionesAccess, ConexionesAdminGuard } from './modules/conexiones/conexiones.access';
 
 @Module({
   controllers: [
@@ -73,6 +76,7 @@ import { DesarrolloAccess, DesarrolloGuard } from './modules/desarrollo/desarrol
     DashboardController,
     PaulaController,
     DesarrolloController,
+    ConexionesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
@@ -101,6 +105,9 @@ import { DesarrolloAccess, DesarrolloGuard } from './modules/desarrollo/desarrol
     DesarrolloGuard,
     DesarrolloService,
     AgentcoreService,
+    ConexionesAccess,
+    ConexionesAdminGuard,
+    ConexionesService,
   ],
 })
 export class AppModule implements NestModule {

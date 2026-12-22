@@ -17,6 +17,8 @@ export interface Capacidad {
 
 const CODIGO = /^[a-z0-9_]{2,60}$/;
 const VAR_NAME = /^[A-Z][A-Z0-9_]{2,63}$/;
+/** Token que vive cifrado en una conexión del módulo Conexiones (Canal vinculado): `CONEXION:CON-0001`. */
+const VAR_CONEXION = /^CONEXION:CON-\d{4,}$/;
 
 /** Campos obligatorios por tipo de nodo (el Canal y la Entrada dependen de su tipo). */
 const REQUERIDOS: Record<string, [string, string][]> = {
@@ -77,7 +79,7 @@ export function validarParaPublicar(def: Dato): string[] {
     if (n.type === 'condicion' && !['vacio', 'no_vacio'].includes(txt(d['operador'])) && !txt(d['valor'])) errs.push(`${nom(n)}: falta el «Valor».`);
     for (const k of CAMPOS_VARIABLE) {
       const v = txt(d[k]);
-      if (v && !VAR_NAME.test(v)) errs.push(`${nom(n)}: «${v}» no es un nombre de variable válido (MAYÚSCULAS y _).`);
+      if (v && !VAR_NAME.test(v) && !(k === 'tokenVar' && VAR_CONEXION.test(v))) errs.push(`${nom(n)}: «${v}» no es un nombre de variable válido (MAYÚSCULAS y _).`);
     }
     if (n.type === 'menu') {
       const ops = Array.isArray(d['options']) ? (d['options'] as Dato[]) : [];

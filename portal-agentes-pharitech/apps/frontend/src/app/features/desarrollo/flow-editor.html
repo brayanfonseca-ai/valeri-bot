@@ -54,6 +54,15 @@
             }
           }
         }
+        <h4>Conexiones definidas</h4>
+        @for (c of conexionesNodo(); track c.id) {
+          <button type="button" class="pal pal-con" draggable="true" (dragstart)="conexionDrag($event, c)" (click)="addConexion(c)"
+            [style.--c]="c.tipo === 'META_WHATSAPP' ? specs.canal.color : specs.agente_ia.color"
+            [attr.aria-label]="'Añadir nodo de la conexión ' + c.ref + ' ' + c.nombre" [title]="c.descripcion || c.nombre">
+            <span class="ico"><ph-icon [name]="conexionIcono(c.tipo)" [size]="14" /></span>
+            <span class="pal-con-txt">{{ c.nombre }} <small class="idref">{{ c.ref }}</small></span>
+          </button>
+        } @empty { <p class="tip">No tienes conexiones compartidas.</p> }
       </aside>
 
       <!-- Lienzo -->
@@ -105,6 +114,15 @@
             <summary>¿Para qué sirve?</summary>
             <p>{{ selSpec()!.help }}</p>
           </details>
+          @if (conexionDe(n)) {
+            <div class="con-badge" role="note">
+              <b><ph-icon name="lock" [size]="12" /> Definido por la conexión {{ vinculo(n) }}</b>
+              <small>Los campos bloqueados vienen de Conexiones; solo el administrador puede cambiarlos. El resto sigue editable.</small>
+              @if (conexionesAdmin()) {
+                <button type="button" class="btn-ghost mini" (click)="desvincular(n.id)" title="Convierte el nodo en uno normal, editable">Desvincular</button>
+              }
+            </div>
+          }
           @if (n.type !== 'nota') {
             <label class="fld">
               <span>Nombre del paso (opcional)</span>
@@ -116,6 +134,11 @@
            @if (visible(n, f)) {
             <label class="fld">
               <span>{{ f.label }}@if (f.required) { <i class="req" aria-hidden="true"> *</i> }</span>
+              @if (bloqueado(n, f.key)) {
+                <input class="input mono locked" [value]="valorVisible(n, f)" readonly
+                  [attr.aria-label]="f.label + ' (definido por la conexión, solo lectura)'" />
+                <small class="help"><ph-icon name="lock" [size]="11" /> Definido por la conexión {{ val(n, 'conexionRef') }}.</small>
+              } @else {
               @switch (f.kind) {
                 @case ('textarea') {
                   <textarea class="input" rows="3" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)"></textarea>
@@ -147,6 +170,7 @@
                 @default {
                   <input class="input" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" />
                 }
+              }
               }
               @if (f.help) { <small class="help">{{ f.help }}</small> }
             </label>
@@ -291,6 +315,7 @@
         @for (c of t.canales; track c.id) {
           <div class="card-tec">
             <b>{{ c.nombre }}</b> <span class="tag dim">{{ c.label }}</span>
+            @if (c.conexion) { <span class="tag tone-green">Conexión {{ c.conexion }}</span> }
             <div class="kv">
               @for (d of c.datos; track d.k) {
                 <span>{{ d.k }}</span><span><code>{{ d.v }}</code> <button type="button" class="cp" (click)="copiar(d.v)">{{ copiado() === d.v ? '✓' : 'Copiar' }}</button></span>
@@ -303,6 +328,7 @@
         @for (g of t.agentes; track g.id) {
           <div class="card-tec">
             <b>{{ g.nombre }}</b> <span class="tag" [class.tone-green]="g.real" [class.tone-orange]="!g.real">{{ g.real ? 'ARN real' : 'Pendiente' }}</span>
+            @if (g.conexion) { <span class="tag tone-green">Conexión {{ g.conexion }}</span> }
             <div class="kv">
               <span>ARN del harness</span><span><code class="wrap">{{ g.arn || '—' }}</code>@if (g.arn) { <button type="button" class="cp" (click)="copiar(g.arn)">{{ copiado() === g.arn ? '✓' : 'Copiar' }}</button> }</span>
               <span>Endpoint</span><span><code>{{ g.qualifier }}</code></span>

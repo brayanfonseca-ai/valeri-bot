@@ -5,7 +5,7 @@ import { ApiService } from '../../core/api.service';
 import { Icon } from '../../shared/icon';
 import { msgOf } from './desarrollo';
 import {
-  CANAL_TIPOS, Capacidad, FlowConn, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
+  CAMPOS_VINCULADOS, CANAL_TIPOS, Capacidad, ConexionDisponible, FlowConn, datosDeConexion, nodoParaConexion, refrescarConexiones, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
   extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, sampleFlow, slugCodigo, uid, validate,
 } from './flow-model';
 import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
@@ -78,7 +78,15 @@ export class FlowEditor implements OnInit {
   protected readonly linkLine = signal<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   protected readonly showIssues = signal(true);
 
-  protected readonly issues = computed(() => validate(this.def()));
+  // ----- Conexiones definidas (módulo Conexiones) -----
+  /** Conexiones ACTIVE visibles para el usuario (sin secretos). */
+  protected readonly conexiones = signal<ConexionDisponible[]>([]);
+  /** Solo para la paleta: las de tipo AWS no se ofrecen como nodo (son credenciales de otras conexiones). */
+  protected readonly conexionesNodo = computed(() => this.conexiones().filter((c) => nodoParaConexion(c.tipo)));
+  protected readonly conexionesAdmin = signal(false);
+  /** Nodos vinculados cuya conexión ya no está disponible (inactiva o no compartida). */
+  protected readonly noDisponibles = signal<string[]>([]);
+  protected readonly issues = computed(() => validate(this.def(), this.noDisponibles()));
   protected readonly errors = computed(() => this.issues().filter((i) => i.level === 'error'));
   protected readonly warns = computed(() => this.issues().filter((i) => i.level === 'warn'));
   protected readonly selNode = computed(() => this.def().nodes.find((n) => n.id === this.selected()) ?? null);
@@ -130,10 +138,16 @@ export class FlowEditor implements OnInit {
     try {
       const r = await this.api.get<{ data: { agent: { id: string; ref: string; code: string; name: string }; flow: { nombre: string; definicion: FlowDef; version: number } | null } }>(`/admin/desarrollo/flujos/${id}`);
       this.agent.set(r.data.agent);
+      const disponibles = await this.loadConexiones();
       if (r.data.flow?.definicion?.nodes) {
         const d = r.data.flow.definicion;
         // Migración transparente: «Meta WhatsApp» (tipo antiguo) se carga como Canal tipo WhatsApp.
-        this.def.set(normalizeFlow({ nodes: d.nodes, connections: d.connections ?? [], view: d.view ?? { x: 30, y: 20, zoom: 0.8 } }));
+        const base = normalizeFlow({ nodes: d.nodes, connections: d.connections ?? [], view: d.view ?? { x: 30, y: 20, zoom: 0.8 } });
+        // Nodos vinculados: se actualizan con los valores actuales de su conexión (si cambió en Conexiones).
+        const ref = refrescarConexiones(base, disponibles);
+        this.def.set(ref.def);
+        this.noDisponibles.set(ref.noDisponibles);
+        if (JSON.stringify(ref.def.nodes) !== JSON.stringify(base.nodes)) this.dirty.set(true);
         this.publicacion = d.publicacion;
         this.publicada.set(d.publicacion?.version ?? 0);
         this.nombre.set(r.data.flow.nombre);
@@ -149,6 +163,53 @@ export class FlowEditor implements OnInit {
     } finally {
       this.loading.set(false);
     }
+  }
+
+  /** Conexiones disponibles y si el usuario administra Conexiones. Si falla, la paleta queda vacía. */
+  private async loadConexiones(): Promise<ConexionDisponible[]> {
+    const [c, a] = await Promise.all([
+      this.api.get<{ data: ConexionDisponible[] }>('/admin/desarrollo/conexiones-disponibles').then((r) => r.data).catch(() => [] as ConexionDisponible[]),
+      this.api.get<{ data: { admin: boolean } }>('/admin/conexiones/acceso').then((r) => r.data.admin === true).catch(() => false),
+    ]);
+    this.conexiones.set(c);
+    this.conexionesAdmin.set(a);
+    return c;
+  }
+
+  // ---------- nodos vinculados a una conexión ----------
+  protected conexionDe(n: FlowNode): string { return (n.data['conexionId'] ?? '').toString(); }
+  /** ¿El campo viene de la conexión? Entonces es de solo lectura. */
+  protected bloqueado(n: FlowNode, key: string): boolean { return !!this.conexionDe(n) && (CAMPOS_VINCULADOS[n.type] ?? []).includes(key); }
+  /** Texto de un campo bloqueado (en los select, la etiqueta de la opción). */
+  protected valorVisible(n: FlowNode, f: FieldDef): string {
+    const v = this.val(n, f.key);
+    return f.kind === 'select' ? (f.options ?? []).find((o) => o.value === v)?.label ?? v : v;
+  }
+  protected conexionIcono(t: string) { return t === 'META_WHATSAPP' ? 'phone' : t === 'AGENTCORE' ? 'spark' : 'lock'; }
+  protected addConexion(c: ConexionDisponible, at?: { x: number; y: number }) {
+    const tipo = nodoParaConexion(c.tipo);
+    if (!tipo) return;
+    this.addNode(tipo, at);
+    const id = this.selected();
+    const d = this.def();
+    this.def.set({ ...d, nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...datosDeConexion(c), etiqueta: c.nombre.slice(0, 40) } } : n)) });
+  }
+  protected conexionDrag(ev: DragEvent, c: ConexionDisponible) { ev.dataTransfer?.setData('text/plain', 'conexion:' + c.id); }
+  /** Solo el administrador: convierte el nodo en uno normal (editable). El token vinculado se vacía. */
+  protected desvincular(id: string) {
+    if (!this.conexionesAdmin()) return;
+    const d = this.def();
+    this.touch({
+      ...d,
+      nodes: d.nodes.map((n) => {
+        if (n.id !== id) return n;
+        const data = { ...n.data };
+        delete data['conexionId']; delete data['conexionRef']; delete data['conexionNombre'];
+        if (String(data['tokenVar'] ?? '').startsWith('CONEXION:')) data['tokenVar'] = '';
+        return { ...n, data };
+      }),
+    });
+    this.noDisponibles.set(this.noDisponibles().filter((x) => x !== id));
   }
 
   /** Habilidades del agente (si el usuario puede verlas). Si falla, el campo queda como texto libre. */
@@ -190,6 +251,8 @@ export class FlowEditor implements OnInit {
   private touch(next: FlowDef) { this.def.set(next); this.dirty.set(true); this.notice.set(null); }
   protected setField(id: string, key: string, v: string) {
     const d = this.def();
+    const actual = d.nodes.find((n) => n.id === id);
+    if (actual && this.bloqueado(actual, key)) return; // definido por la conexión
     this.touch({
       ...d,
       nodes: d.nodes.map((n) => {
@@ -476,9 +539,15 @@ export class FlowEditor implements OnInit {
   protected canvasDragOver(ev: DragEvent) { ev.preventDefault(); }
   protected canvasDrop(ev: DragEvent) {
     ev.preventDefault();
-    const t = ev.dataTransfer?.getData('text/plain') as NodeType;
-    if (!t || !NODE_SPECS[t]) return;
+    const raw = ev.dataTransfer?.getData('text/plain') ?? '';
     const w = this.toWorld(ev.clientX, ev.clientY);
+    if (raw.startsWith('conexion:')) {
+      const c = this.conexiones().find((x) => x.id === raw.slice('conexion:'.length));
+      if (c) this.addConexion(c, { x: w.x - NODE_W / 2, y: w.y - 20 });
+      return;
+    }
+    const t = raw as NodeType;
+    if (!t || !NODE_SPECS[t]) return;
     this.addNode(t, { x: w.x - NODE_W / 2, y: w.y - 20 });
   }
 
@@ -553,10 +622,10 @@ export class FlowEditor implements OnInit {
       if (tipo === 'telegram') { add('Bot', 'botNombre'); add('Variable del token', 'telegramTokenVar'); }
       if (tipo === 'teams') { add('App ID', 'appId'); add('Variable del secreto', 'teamsSecretVar'); }
       if (tipo === 'web') { add('Ruta', 'ruta'); add('Variable de la clave', 'claveVar'); }
-      return { id: n.id, nombre: nodeTitle(n), tipo, label, datos };
+      return { id: n.id, nombre: nodeTitle(n), tipo, label, datos, conexion: this.vinculo(n) };
     });
     const agentes = nodes.filter((n) => n.type === 'agente_ia').map((n) => ({
-      id: n.id, nombre: nodeTitle(n),
+      id: n.id, nombre: nodeTitle(n), conexion: this.vinculo(n),
       arn: String(n.data['harnessArn'] ?? ''), qualifier: String(n.data['qualifier'] ?? '') || 'DEFAULT',
       real: esArnReal(String(n.data['harnessArn'] ?? '')),
     }));
@@ -579,6 +648,11 @@ export class FlowEditor implements OnInit {
       ] : [],
     };
   });
+  /** «CON-0001 · Nombre» si el nodo está vinculado a una conexión; '' si no. */
+  protected vinculo(n: FlowNode): string {
+    if (!this.conexionDe(n)) return '';
+    return `${n.data['conexionRef'] ?? ''} · ${n.data['conexionNombre'] ?? ''}`.trim();
+  }
   protected async copiar(texto: string) {
     try { await navigator.clipboard.writeText(texto); this.copiado.set(texto); setTimeout(() => this.copiado.set(''), 1500); }
     catch { this.copiado.set(''); }
@@ -597,8 +671,11 @@ export class FlowEditor implements OnInit {
     const s = this.sim;
     this.pensando.set(true);
     try {
+      // Nodo vinculado: el servidor usa el ARN/qualifier de la conexión (y valida el acceso).
+      const nodo = this.def().nodes.find((n) => n.id === p.nodeId);
+      const conexionId = nodo ? this.conexionDe(nodo) : '';
       const r = await this.api.post<{ data: { text: string; sessionId: string; latencyMs: number } }>('/admin/desarrollo/agentcore/probar', {
-        arn: p.arn, ...(p.qualifier ? { qualifier: p.qualifier } : {}), ...(this.agentSession ? { sessionId: this.agentSession } : {}), message: p.texto.slice(0, 4000),
+        ...(conexionId ? { conexionId } : { arn: p.arn, ...(p.qualifier ? { qualifier: p.qualifier } : {}) }), ...(this.agentSession ? { sessionId: this.agentSession } : {}), message: p.texto.slice(0, 4000),
       });
       if (this.sim !== s) return; // se cerró o reinició la prueba mientras se esperaba
       this.agentSession = r.data.sessionId;

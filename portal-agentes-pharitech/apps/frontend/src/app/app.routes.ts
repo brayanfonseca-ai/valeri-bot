@@ -44,7 +44,7 @@ export const routes: Routes = [
         ],
       },
       {
-        // Mismo acceso que Desarrollo (DESARROLLO_EMAILS). Contenido pendiente de definir.
+        // Mismo acceso que Desarrollo (DESARROLLO_EMAILS). Administrar: CONEXIONES_ADMIN_EMAILS (lo decide el backend).
         path: 'conexiones', canActivate: [desarrolloGuard], title: 'Conexiones',
         loadComponent: () => import('./features/conexiones/conexiones').then((m) => m.Conexiones),
       },

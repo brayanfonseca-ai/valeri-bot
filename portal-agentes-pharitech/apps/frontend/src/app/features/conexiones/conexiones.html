@@ -1,0 +1,177 @@
+<div class="head">
+  <div>
+    <h1 class="page-title">Conexiones <span class="tag tone-orange">Solo pruebas</span></h1>
+    <p class="page-sub">
+      Conexiones reutilizables a Meta WhatsApp, Amazon Bedrock AgentCore y AWS. Se definen una vez y se usan en los flujos de
+      Desarrollo. Los tokens y claves se guardan cifrados y nunca se muestran.
+    </p>
+  </div>
+  @if (admin()) {
+    <button class="btn-grad small" type="button" (click)="nueva()"><ph-icon name="bolt" [size]="14" /> Nueva conexión</button>
+  }
+</div>
+
+@if (!admin() && !loading()) {
+  <p class="hint-box" role="note"><ph-icon name="lock" [size]="13" /> Solo el administrador puede crear o modificar conexiones. Aquí ves las que compartió contigo y puedes probarlas.</p>
+}
+@if (aviso(); as a) { <p class="msg" [class.err]="!a.ok" [class.okm]="a.ok" role="status">{{ a.text }}</p> }
+@if (error()) { <p class="msg err" role="alert">{{ error() }}</p> }
+@if (loading()) { <p class="muted">Cargando conexiones…</p> }
+
+@if (!loading() && lista().length) {
+  <input class="input buscar" [ngModel]="filtro()" (ngModelChange)="filtro.set($event)" placeholder="Buscar por nombre, ref o tipo…" aria-label="Buscar conexiones" />
+}
+@if (!loading() && !error() && !lista().length) {
+  <p class="muted">{{ admin() ? 'Aún no hay conexiones. Crea la primera con «Nueva conexión».' : 'No tienes conexiones compartidas.' }}</p>
+}
+
+<div class="grid-cards">
+  @for (c of visibles(); track c.id) {
+    <article class="card" [class.inactiva]="c.estado !== 'ACTIVE'">
+      <header>
+        <span class="ini" aria-hidden="true"><ph-icon [name]="tipos[c.tipo].icono" [size]="20" /></span>
+        <div>
+          <h3>{{ c.nombre }} <span class="idref">{{ c.ref }}</span></h3>
+          <small>{{ tipos[c.tipo].titulo }}</small>
+        </div>
+        <span class="tag" [class.tone-green]="c.estado === 'ACTIVE'" [class.dim]="c.estado !== 'ACTIVE'">{{ c.estado === 'ACTIVE' ? 'Activa' : 'Inactiva' }}</span>
+      </header>
+      @if (c.descripcion) { <p class="desc">{{ c.descripcion }}</p> }
+      <dl class="kv">
+        @for (d of datos(c); track d.k) { <dt>{{ d.k }}</dt><dd class="mono">{{ d.v }}</dd> }
+      </dl>
+      @if (secretos(c).length) {
+        <div class="secs">
+          @for (s of secretos(c); track s.k) {
+            <span class="sec" [class.ok]="s.ok" [class.falta]="!s.ok"><ph-icon name="lock" [size]="11" /> {{ s.k }}: {{ s.ok ? 'Configurado' : 'Falta' }}</span>
+          }
+        </div>
+      }
+      <p class="facts">
+        @if (admin()) { <span>Compartida con <b>{{ c.compartidos ?? 0 }}</b> {{ (c.compartidos ?? 0) === 1 ? 'persona' : 'personas' }}</span> }
+        @else { <span>Dueño: <b>{{ c.owner.nombre }}</b></span> }
+      </p>
+      @if (pruebas()[c.id]; as p) {
+        @if (p.busy) { <p class="msg" role="status">Probando…</p> }
+        @else { <p class="msg" [class.okm]="p.ok" [class.err]="!p.ok" role="status">{{ p.ok ? '✓ ' : '✕ ' }}{{ p.text }}</p> }
+      }
+      <footer>
+        <button class="btn-ghost mini" type="button" (click)="probar(c)" [disabled]="pruebas()[c.id]?.busy"><ph-icon name="play" [size]="13" /> Probar</button>
+        @if (admin()) {
+          <button class="btn-ghost mini" type="button" (click)="editar(c)">Editar</button>
+          <button class="btn-ghost mini" type="button" (click)="abrirCompartir(c)">Compartir</button>
+          <button class="btn-ghost mini" [class.danger]="c.estado === 'ACTIVE'" type="button" (click)="cambiarEstado(c)">{{ c.estado === 'ACTIVE' ? 'Desactivar' : 'Activar' }}</button>
+        }
+      </footer>
+    </article>
+  }
+</div>
+
+<!-- Asistente: tipo → formulario → guardar → probar -->
+@if (paso() > 0) {
+  <div class="modal-back" (click)="cerrar()">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Conexión" (click)="$event.stopPropagation()">
+      @if (paso() === 1) {
+        <h3>Nueva conexión · 1 de 2 · Elige el tipo</h3>
+        <div class="tipos">
+          @for (t of ordenTipos; track t) {
+            <button type="button" class="tipo" (click)="elegirTipo(t)">
+              <span class="ini" aria-hidden="true"><ph-icon [name]="tipos[t].icono" [size]="20" /></span>
+              <b>{{ tipos[t].titulo }}</b>
+              <small>{{ tipos[t].resumen }}</small>
+            </button>
+          }
+        </div>
+        <div class="actions"><button type="button" class="btn-ghost mini" (click)="cerrar()">Cancelar</button></div>
+      } @else if (form(); as f) {
+        <h3>{{ f.id ? 'Editar conexión' : 'Nueva conexión · 2 de 2' }} · {{ tipos[f.tipo].titulo }}</h3>
+        @if (recienGuardada(); as g) {
+          <p class="msg okm" role="status">Guardada como <b>{{ g.ref }}</b>. Ya puedes usarla en Desarrollo (grupo «Conexiones definidas»).</p>
+          @if (pruebas()[g.id]; as p) {
+            @if (p.busy) { <p class="msg" role="status">Probando…</p> }
+            @else { <p class="msg" [class.okm]="p.ok" [class.err]="!p.ok" role="status">{{ p.ok ? '✓ ' : '✕ ' }}{{ p.text }}</p> }
+          }
+          <div class="actions">
+            <button type="button" class="btn-ghost mini" (click)="cerrar()">Cerrar</button>
+            <button type="button" class="btn-grad small" (click)="probar(g)" [disabled]="pruebas()[g.id]?.busy"><ph-icon name="play" [size]="13" /> Probar conexión</button>
+          </div>
+        } @else {
+          <form (ngSubmit)="guardar()" class="frm" autocomplete="off">
+            <label class="fld"><span>Nombre <i class="req">*</i></span>
+              <input class="input" name="nombre" [ngModel]="f.nombre" (ngModelChange)="setF('nombre', $event)" maxlength="120" required placeholder="Ej. WhatsApp pruebas Pharitech" />
+              <small class="help">Así aparecerá en la paleta del editor.</small>
+            </label>
+            <label class="fld"><span>Descripción</span>
+              <textarea class="input" name="descripcion" rows="2" [ngModel]="f.descripcion" (ngModelChange)="setF('descripcion', $event)" maxlength="400"></textarea>
+            </label>
+            @for (c of tipos[f.tipo].campos; track c.key) {
+              @if (campoVisible(c, f)) {
+                <label class="fld">
+                  <span>{{ c.label }}@if (c.requerido) { <i class="req"> *</i> }</span>
+                  @if (c.secreto) {
+                    <input class="input mono" type="password" [name]="'s_' + c.key" [ngModel]="f.secretos[c.key] || ''" (ngModelChange)="setS(c.key, $event)"
+                      autocomplete="new-password" spellcheck="false" [disabled]="!!f.borrar[c.key]"
+                      [placeholder]="f.configurados[c.key] ? '•••••• guardado (vacío = no cambiar)' : 'No configurado'" />
+                    @if (f.id && f.configurados[c.key]) {
+                      <span class="chk"><input type="checkbox" [name]="'b_' + c.key" [ngModel]="!!f.borrar[c.key]" (ngModelChange)="setB(c.key, $event)" /> Borrar este secreto</span>
+                    }
+                  } @else if (c.opciones) {
+                    <select class="input" [name]="c.key" [ngModel]="f.config[c.key] || c.opciones[0].value" (ngModelChange)="setC(c.key, $event)">
+                      @for (o of c.opciones; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+                    </select>
+                  } @else {
+                    <input class="input" [class.mono]="c.key !== 'nombreNumero'" [name]="c.key" [ngModel]="f.config[c.key] || ''" (ngModelChange)="setC(c.key, $event)" [placeholder]="c.placeholder ?? ''" spellcheck="false" />
+                  }
+                  <small class="help">{{ c.ayuda }}</small>
+                </label>
+              }
+            }
+            @if (f.tipo === 'AGENTCORE') {
+              <label class="fld"><span>Credencial AWS (opcional)</span>
+                <select class="input" name="awsConnectionId" [ngModel]="f.config['awsConnectionId'] || ''" (ngModelChange)="setC('awsConnectionId', $event)">
+                  <option value="">La del servidor</option>
+                  @for (a of awsConexiones(); track a.id) { <option [value]="a.id">{{ a.ref }} · {{ a.nombre }}</option> }
+                </select>
+                <small class="help">Vacío = credencial AWS del servidor. Elige una conexión AWS si este agente vive en otra cuenta.</small>
+              </label>
+            }
+            <p class="hint-box"><ph-icon name="lock" [size]="12" /> Los secretos se cifran (AES-256-GCM) en el servidor. Nadie los vuelve a ver: ni en pantalla, ni en la auditoría.</p>
+            @if (formError().length) { <ul class="msg err" role="alert">@for (e of formError(); track $index) { <li>{{ e }}</li> }</ul> }
+            <div class="actions">
+              @if (!f.id) { <button type="button" class="btn-ghost mini" (click)="paso.set(1)">← Tipo</button> }
+              <button type="button" class="btn-ghost mini" (click)="cerrar()">Cancelar</button>
+              <button type="submit" class="btn-grad small" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
+            </div>
+          </form>
+        }
+      }
+    </div>
+  </div>
+}
+
+<!-- Compartir -->
+@if (compartirDe(); as c) {
+  <div class="modal-back" (click)="compartirDe.set(null)">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Compartir conexión" (click)="$event.stopPropagation()">
+      <h3>Compartir {{ c.ref }} · {{ c.nombre }}</h3>
+      <p class="hint-box">Quien la reciba puede usarla en sus flujos y probarla, pero no ve los secretos ni puede cambiarla. Solo aparecen usuarios activos con acceso a Desarrollo.</p>
+      <div class="share-add">
+        <select class="input" [ngModel]="elegido()" (ngModelChange)="elegido.set($event)" aria-label="Usuario">
+          <option value="">— elige un usuario —</option>
+          @for (u of elegiblesLibres(); track u.id) { <option [value]="u.id">{{ u.nombre }} · {{ u.email }} ({{ u.ref }})</option> }
+        </select>
+        <button type="button" class="btn-grad small" (click)="compartir()" [disabled]="!elegido() || compBusy()">Compartir</button>
+      </div>
+      @if (!elegiblesLibres().length) { <small class="muted">No hay más usuarios elegibles.</small> }
+      <h4>Con acceso ({{ compartidos().length }})</h4>
+      @for (s of compartidos(); track s.userId) {
+        <div class="row">
+          <span><b>{{ s.nombre }}</b> <small class="muted">{{ s.email }} · {{ s.ref }}</small></span>
+          <button type="button" class="btn-ghost mini danger" (click)="retirar(s)" [disabled]="compBusy()">Quitar acceso</button>
+        </div>
+      } @empty { <p class="muted">Aún no está compartida con nadie.</p> }
+      @if (compMsg(); as m) { <p class="msg" [class.err]="!m.ok" [class.okm]="m.ok" role="status">{{ m.text }}</p> }
+      <div class="actions"><button type="button" class="btn-ghost mini" (click)="compartirDe.set(null)">Cerrar</button></div>
+    </div>
+  </div>
+}

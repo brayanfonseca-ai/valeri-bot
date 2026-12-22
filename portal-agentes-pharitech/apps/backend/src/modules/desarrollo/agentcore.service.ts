@@ -18,8 +18,15 @@ export function arnAbreviado(arn: string): string {
   return `${pref}harness/${nombre.slice(0, 8)}${nombre.length > 8 ? '…' : ''}`;
 }
 
+export interface OpcionesInvocacion {
+  region?: string;
+  credentials?: { accessKeyId: string; secretAccessKey: string };
+  /** Ref de la conexión (CON-0001) cuando el ARN sale del módulo Conexiones. */
+  origenConexion?: string;
+}
+
 /** Mensaje corto y sin datos sensibles a partir de un error del SDK. */
-function mensajeSeguro(e: unknown): string {
+export function mensajeSeguro(e: unknown): string {
   const m = String((e as { message?: string })?.message ?? '').replace(/\s+/g, ' ').trim();
   return m.replace(/(AKIA|ASIA)[0-9A-Z]{16}/g, '[clave]').slice(0, 200) || 'Sin detalle.';
 }
@@ -35,16 +42,22 @@ export class AgentcoreService {
 
   constructor(private readonly audit: AuditService) {}
 
-  private client(): BedrockAgentCoreClient {
-    const region = (process.env.AGENTCORE_REGION ?? '').trim() || 'us-east-2';
+  private client(opciones?: OpcionesInvocacion): BedrockAgentCoreClient {
+    const region = (opciones?.region ?? '').trim() || (process.env.AGENTCORE_REGION ?? '').trim() || 'us-east-2';
+    // Con claves de una conexión AWS: cliente propio, nunca en caché compartida.
+    if (opciones?.credentials) return new BedrockAgentCoreClient({ region, credentials: opciones.credentials });
     if (!this.cliente || this.cliente.region !== region) this.cliente = { region, c: new BedrockAgentCoreClient({ region }) };
     return this.cliente.c;
   }
 
-  async probar(dto: ProbarAgentcoreDto, usuarioId: string, actorRef: string) {
+  /**
+   * `opciones.origenConexion`: el ARN viene de una conexión creada por un administrador (módulo Conexiones).
+   * En ese caso AGENTCORE_ARN_PERMITIDOS solo restringe si está definido; sin conexión, vacío = prueba deshabilitada.
+   */
+  async probar(dto: ProbarAgentcoreDto & { arn: string }, usuarioId: string, actorRef: string, opciones?: OpcionesInvocacion) {
     const permitidos = arnsPermitidos();
-    if (!permitidos.length) throw new BadRequestException('La prueba de AgentCore no está configurada.');
-    if (!permitidos.some((p) => dto.arn.startsWith(p))) throw new BadRequestException('Ese ARN no está permitido para la prueba.');
+    if (!opciones?.origenConexion && !permitidos.length) throw new BadRequestException('La prueba de AgentCore no está configurada.');
+    if (permitidos.length && !permitidos.some((p) => dto.arn.startsWith(p))) throw new BadRequestException('Ese ARN no está permitido para la prueba.');
 
     const actor = (actorRef || 'desconocido').slice(0, 16);
     const sessionId = dto.sessionId ?? `jan-${randomUUID()}-${randomUUID()}`;
@@ -55,12 +68,15 @@ export class AgentcoreService {
         .record({
           actorRef: actor, eventType: 'DESARROLLO_AGENTCORE_PROBAR', resourceRef: 'agentcore',
           // Nunca el texto del mensaje ni la respuesta: solo longitud, ARN abreviado, latencia y resultado.
-          after: { longitud: dto.message.length, arn: arnAbreviado(dto.arn), latenciaMs: Date.now() - inicio, resultado },
+          after: {
+            longitud: dto.message.length, arn: arnAbreviado(dto.arn), latenciaMs: Date.now() - inicio, resultado,
+            ...(opciones?.origenConexion ? { conexion: opciones.origenConexion } : {}),
+          },
         })
         .catch((e) => this.log.warn(`No se pudo auditar la prueba de AgentCore: ${mensajeSeguro(e)}`));
 
     try {
-      const salida = await this.client().send(
+      const salida = await this.client(opciones).send(
         new InvokeHarnessCommand({
           harnessArn: dto.arn,
           ...(dto.qualifier ? { qualifier: dto.qualifier } : {}),

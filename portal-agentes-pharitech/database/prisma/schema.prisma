@@ -111,6 +111,9 @@ model User {
   portalRole     Role?                @relation("UserPortalRole", fields: [portalRoleId], references: [id])
   homeCompany    Company?             @relation("UserHomeCompany", fields: [homeCompanyId], references: [id])
   accessPolicies AccessPolicySimple[]
+  // Solo lado inverso de las relaciones (módulo Conexiones; no cambia la tabla users).
+  connectionsOwned  Connection[]      @relation("ConnectionOwner")
+  connectionShares  ConnectionShare[] @relation("ConnectionShareUser")
 
   @@map("users")
 }
@@ -582,4 +585,41 @@ model AgentFlowTemplate {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("agent_flow_templates")
+}
+/// Conexión de datos reutilizable (al estilo Qlik): Meta WhatsApp, AgentCore o AWS. Módulo «Conexiones» (aditivo).
+/// `config` guarda solo datos NO secretos; `secretos` guarda un JSON cifrado con AES-256-GCM (CONEXIONES_CLAVE).
+model Connection {
+  id          String   @id @default(uuid()) @db.Uuid
+  ref         String   @unique @db.VarChar(16) // CON-0001
+  nombre      String
+  tipo        String   // META_WHATSAPP | AGENTCORE | AWS
+  descripcion String   @default("")
+  config      Json
+  secretos    String?  // v1:<iv>:<tag>:<ciphertext> en base64; nunca sale por la API
+  estado      String   @default("ACTIVE") // ACTIVE | INACTIVE
+  ownerId     String   @map("owner_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  owner  User              @relation("ConnectionOwner", fields: [ownerId], references: [id])
+  shares ConnectionShare[]
+
+  @@index([ownerId])
+  @@map("connections")
+}
+
+/// Con quién se comparte una conexión (solo uso, nunca los secretos).
+model ConnectionShare {
+  id           String   @id @default(uuid()) @db.Uuid
+  connectionId String   @map("connection_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  createdBy    String   @map("created_by") @db.VarChar(16)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  user       User       @relation("ConnectionShareUser", fields: [userId], references: [id])
+
+  @@unique([connectionId, userId])
+  @@index([userId])
+  @@map("connection_shares")
 }

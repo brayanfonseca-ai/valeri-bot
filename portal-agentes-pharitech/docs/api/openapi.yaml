@@ -91,6 +91,8 @@ tags:
     description: Catálogo de lectura para la interfaz del portal.
   - name: Desarrollo
     description: 'Estudio visual para diseñar el flujo de conversación de un agente. Solo para correos en DESARROLLO_EMAILS; entorno de pruebas.'
+  - name: Conexiones
+    description: 'Conexiones reutilizables (Meta WhatsApp, AgentCore, AWS) al estilo de las conexiones de datos de Qlik. Ver: DESARROLLO_EMAILS. Administrar: CONEXIONES_ADMIN_EMAILS. Los secretos se cifran con AES-256-GCM (CONEXIONES_CLAVE) y nunca salen en respuestas, logs ni auditoría.'
 paths:
   /auth/login:
     post:
@@ -2148,15 +2150,18 @@ paths:
         **Seguridad:** solo se aceptan ARN que empiecen por alguno de los prefijos de la variable de entorno `AGENTCORE_ARN_PERMITIDOS` (lista separada por comas). Vacía = función deshabilitada (400 «La prueba de AgentCore no está configurada.»). Región: `AGENTCORE_REGION` (por defecto `us-east-2`). Credenciales por la cadena estándar del SDK de AWS (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE` o rol de la máquina).
         Auditoría `DESARROLLO_AGENTCORE_PROBAR`: solo longitud del mensaje, ARN abreviado, latencia y resultado; nunca el texto del mensaje ni de la respuesta.
         Si `sessionId` no viene, el servidor genera uno (`jan-` + 2 UUID). AgentCore exige que tenga al menos 33 caracteres.
+        **Con `conexionId`** (nodo vinculado a una conexión AGENTCORE): el servidor valida que el usuario tenga acceso a la conexión y que esté ACTIVE (400 «Conexión no disponible» si no) y usa el ARN, el qualifier, la región y, si la hay, la conexión AWS vinculada; se ignoran `arn` y `qualifier` del cuerpo. En ese caso `AGENTCORE_ARN_PERMITIDOS` solo restringe si está definida.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [arn, message]
+              required: [message]
+              description: 'Debe venir `arn` o `conexionId`.'
               properties:
-                arn: { type: string, maxLength: 300, example: 'arn:aws:bedrock-agentcore:us-east-2:123456789012:harness/mi_agente-AbC123', description: 'ARN del harness (arn:aws:bedrock-agentcore:región:cuenta:harness/nombre).' }
+                arn: { type: string, maxLength: 300, example: 'arn:aws:bedrock-agentcore:us-east-2:123456789012:harness/mi_agente-AbC123', description: 'ARN del harness (arn:aws:bedrock-agentcore:región:cuenta:harness/nombre). Obligatorio si no viene conexionId.' }
+                conexionId: { type: string, format: uuid, description: 'Conexión AGENTCORE del módulo Conexiones. Si viene, manda sobre arn/qualifier.' }
                 qualifier: { type: string, maxLength: 48, example: DEFAULT, description: 'Endpoint del harness. Opcional; si se omite se usa el predeterminado.' }
                 sessionId: { type: string, minLength: 33, maxLength: 100, description: 'Identificador de la conversación; reutilízalo para mantener el contexto.' }
                 message: { type: string, minLength: 1, maxLength: 4000 }
@@ -2301,6 +2306,244 @@ paths:
               schema: { type: object, properties: { ok: { type: boolean } } }
         '403': { description: No disponible, plantilla del sistema o de otra persona. }
         '404': { description: Plantilla no encontrada. }
+  /admin/desarrollo/conexiones-disponibles:
+    get:
+      tags: [Desarrollo]
+      operationId: desarrolloConexionesDisponibles
+      summary: Conexiones ACTIVE que el usuario puede usar en el editor
+      description: |
+        Para la paleta «Conexiones definidas» del editor. Administrador de Conexiones: todas las ACTIVE; resto: las ACTIVE compartidas con él. Sin secretos.
+        Al guardar (`PUT /admin/desarrollo/flujos/{agentId}`), publicar o crear desde plantilla, el servidor valida cada nodo con `data.conexionId` (acceso + ACTIVE; si no, 400) y SOBRESCRIBE los campos vinculados con los de la conexión: Canal (`canalTipo`, `nombreNumero`, `phoneNumberId`, `wabaId`, `tokenVar` = `CONEXION:<ref>`) y Agente IA (`harnessArn`, `qualifier`). Las plantillas se guardan sin `conexionId`.
+      responses:
+        '200':
+          description: Lista.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/ConexionDisponible' } }
+        '403': { description: No disponible (correo fuera de DESARROLLO_EMAILS). }
+  /admin/conexiones/acceso:
+    get:
+      tags: [Conexiones]
+      operationId: conexionesAcceso
+      summary: ¿Puede ver el módulo y administrarlo?
+      description: '`allowed`: correo en DESARROLLO_EMAILS. `admin`: además en CONEXIONES_ADMIN_EMAILS. Nunca responde 403.'
+      responses:
+        '200':
+          description: Acceso.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object, properties: { allowed: { type: boolean }, admin: { type: boolean } } }
+  /admin/conexiones:
+    get:
+      tags: [Conexiones]
+      operationId: conexionesListar
+      summary: Conexiones visibles para el usuario
+      description: 'Administrador: todas, con `compartidos` (nº de personas). Resto: solo las compartidas con él (sin `compartidos`).'
+      responses:
+        '200':
+          description: Lista.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Conexion' } }
+        '403': { description: No disponible (correo fuera de DESARROLLO_EMAILS). }
+    post:
+      tags: [Conexiones]
+      operationId: conexionesCrear
+      summary: Crea una conexión (solo administrador)
+      description: 'Auditoría `CONEXION_CREAR` (sin secretos). Guardar un secreto sin CONEXIONES_CLAVE configurada responde 400 «La bóveda de conexiones no está configurada (CONEXIONES_CLAVE)».'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearConexionDto' }
+      responses:
+        '201':
+          description: Creada.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/Conexion' } } }
+        '400': { description: Datos inválidos, ARN fuera de AGENTCORE_ARN_PERMITIDOS o bóveda no configurada. }
+        '403': { description: Solo el administrador de Conexiones. }
+  /admin/conexiones/usuarios-elegibles:
+    get:
+      tags: [Conexiones]
+      operationId: conexionesUsuariosElegibles
+      summary: Usuarios con quienes se puede compartir (solo administrador)
+      description: Usuarios ACTIVOS del portal cuyo correo está en DESARROLLO_EMAILS, sin el propio administrador.
+      responses:
+        '200':
+          description: Lista.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { type: object, properties: { id: { type: string, format: uuid }, ref: { type: string }, nombre: { type: string }, email: { type: string } } }
+        '403': { description: Solo el administrador de Conexiones. }
+  /admin/conexiones/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Conexiones]
+      operationId: conexionesObtener
+      summary: Detalle de una conexión visible para el usuario
+      responses:
+        '200':
+          description: Conexión.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/Conexion' } } }
+        '403': { description: No disponible. }
+        '404': { description: No existe o no está compartida con el usuario. }
+    patch:
+      tags: [Conexiones]
+      operationId: conexionesEditar
+      summary: Edita una conexión (solo administrador)
+      description: 'El tipo no cambia. En `secretos`, un valor vacío significa «no cambiar»; para borrar uno, nómbralo en `borrarSecretos`. AWS en modo `servidor` borra las claves guardadas. Auditoría `CONEXION_EDITAR` (solo nombres de secretos cambiados).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditarConexionDto' }
+      responses:
+        '200':
+          description: Editada.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/Conexion' } } }
+        '400': { description: Datos inválidos o bóveda no configurada. }
+        '403': { description: Solo el administrador de Conexiones. }
+        '404': { description: Conexión no encontrada. }
+  /admin/conexiones/{id}/estado:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Conexiones]
+      operationId: conexionesEstado
+      summary: Activa o desactiva (solo administrador; no se borra)
+      description: 'Auditoría `CONEXION_ESTADO`. Una conexión INACTIVE no se puede usar en flujos (400 al guardar/publicar).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [estado], properties: { estado: { type: string, enum: [ACTIVE, INACTIVE] } } }
+      responses:
+        '200':
+          description: Estado actualizado.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: '#/components/schemas/Conexion' } } }
+        '403': { description: Solo el administrador de Conexiones. }
+        '404': { description: Conexión no encontrada. }
+  /admin/conexiones/{id}/compartidos:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Conexiones]
+      operationId: conexionesCompartidos
+      summary: Con quién está compartida (solo administrador)
+      responses:
+        '200':
+          description: Lista.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId: { type: string, format: uuid }
+                        ref: { type: string }
+                        nombre: { type: string }
+                        email: { type: string }
+                        estado: { type: string }
+                        createdBy: { type: string }
+                        createdAt: { type: string, format: date-time }
+        '403': { description: Solo el administrador de Conexiones. }
+    post:
+      tags: [Conexiones]
+      operationId: conexionesCompartir
+      summary: Comparte la conexión con un usuario (solo administrador)
+      description: 'Solo usuarios ACTIVOS con correo en DESARROLLO_EMAILS (si no, 400). Idempotente. Auditoría `CONEXION_COMPARTIR`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [userId], properties: { userId: { type: string, format: uuid } } }
+      responses:
+        '201':
+          description: Compartida.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { ok: { type: boolean }, yaCompartida: { type: boolean } } } } }
+        '400': { description: Usuario inexistente, inactivo o sin acceso a Desarrollo. }
+        '403': { description: Solo el administrador de Conexiones. }
+  /admin/conexiones/{id}/compartidos/{userId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [Conexiones]
+      operationId: conexionesRetirar
+      summary: Retira el acceso de un usuario (solo administrador)
+      description: Auditoría `CONEXION_RETIRAR`.
+      responses:
+        '200':
+          description: Retirado.
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { ok: { type: boolean }, retirado: { type: boolean } } } } }
+        '403': { description: Solo el administrador de Conexiones. }
+  /admin/conexiones/{id}/probar:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Conexiones]
+      operationId: conexionesProbar
+      summary: Prueba real de la conexión (administrador o usuario con quien está compartida)
+      description: |
+        - META_WHATSAPP: `GET https://graph.facebook.com/{version}/{phoneNumberId}?fields=display_phone_number,verified_name,quality_rating` con el token descifrado (15 s). Devuelve `numero`, `nombreVerificado`, `calidad`.
+        - AGENTCORE: `InvokeHarnessCommand` con «Responde solo: OK». Devuelve `texto` y `latencyMs`.
+        - AWS: STS `GetCallerIdentity` con la credencial del servidor o las claves descifradas. Devuelve `account` y `arn`.
+        Errores legibles sin secretos. Auditoría `CONEXION_PROBAR` (tipo, resultado, latencia).
+      responses:
+        '200':
+          description: Prueba correcta.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      ok: { type: boolean }
+                      tipo: { type: string }
+                      latencyMs: { type: integer }
+                      numero: { type: string, nullable: true }
+                      nombreVerificado: { type: string, nullable: true }
+                      calidad: { type: string, nullable: true }
+                      texto: { type: string }
+                      account: { type: string }
+                      arn: { type: string }
+        '400': { description: Falta el token/claves o bóveda no configurada. }
+        '403': { description: No disponible. }
+        '404': { description: No existe o no está compartida con el usuario. }
+        '502': { description: 'Error del proveedor (Meta, AgentCore o AWS) o tiempo agotado; `message` sin secretos.' }
 components:
   securitySchemes:
     bearerAuth:
@@ -2440,6 +2683,65 @@ components:
             message: 'Falta VALERI_DATABASE_URL: la base de Valeri no está configurada.'
             error: Service Unavailable
   schemas:
+    TipoConexion:
+      type: string
+      enum: [META_WHATSAPP, AGENTCORE, AWS]
+    ConfigConexion:
+      type: object
+      description: |
+        Solo datos NO secretos; depende del tipo.
+        - META_WHATSAPP: `nombreNumero`, `phoneNumberId` (dígitos), `wabaId` (dígitos), `appId` (opcional), `version` (por defecto v26.0).
+        - AGENTCORE: `harnessArn` (debe cumplir AGENTCORE_ARN_PERMITIDOS si está definida), `qualifier` (vacío = DEFAULT), `region` (por defecto la del ARN o us-east-2), `awsConnectionId` (opcional).
+        - AWS: `region` (por defecto us-east-2), `modo` (`servidor` | `claves`).
+      additionalProperties: { type: string }
+      example: { nombreNumero: Pruebas, phoneNumberId: '123456789012345', wabaId: '987654321098765', version: v26.0 }
+    SecretosConexion:
+      type: object
+      description: 'META_WHATSAPP: `token`, `verifyToken`, `appSecret`. AWS (modo claves): `accessKeyId`, `secretAccessKey`. AGENTCORE: ninguno. Se cifran; nunca se devuelven.'
+      additionalProperties: { type: string }
+    Conexion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, example: CON-0001 }
+        nombre: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoConexion' }
+        descripcion: { type: string }
+        estado: { type: string, enum: [ACTIVE, INACTIVE] }
+        config: { $ref: '#/components/schemas/ConfigConexion' }
+        secretosConfigurados: { type: object, additionalProperties: { type: boolean }, example: { token: true, verifyToken: false, appSecret: false } }
+        owner: { type: object, properties: { id: { type: string, format: uuid }, nombre: { type: string } } }
+        compartidos: { type: integer, description: Solo para el administrador. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ConexionDisponible:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string }
+        nombre: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoConexion' }
+        descripcion: { type: string }
+        config: { $ref: '#/components/schemas/ConfigConexion' }
+        secretosConfigurados: { type: object, additionalProperties: { type: boolean } }
+        owner: { type: object, properties: { id: { type: string, format: uuid }, nombre: { type: string } } }
+    CrearConexionDto:
+      type: object
+      required: [nombre, tipo, config]
+      properties:
+        nombre: { type: string, maxLength: 120 }
+        tipo: { $ref: '#/components/schemas/TipoConexion' }
+        descripcion: { type: string, maxLength: 400 }
+        config: { $ref: '#/components/schemas/ConfigConexion' }
+        secretos: { $ref: '#/components/schemas/SecretosConexion' }
+    EditarConexionDto:
+      type: object
+      properties:
+        nombre: { type: string, maxLength: 120 }
+        descripcion: { type: string, maxLength: 400 }
+        config: { $ref: '#/components/schemas/ConfigConexion' }
+        secretos: { $ref: '#/components/schemas/SecretosConexion' }
+        borrarSecretos: { type: array, maxItems: 10, items: { type: string }, example: [verifyToken] }
     DesarrolloPublicacionItem:
       type: object
       properties:

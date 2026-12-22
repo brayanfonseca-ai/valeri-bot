@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 // IsNotEmpty cubre el mínimo de 1 carácter del mensaje; MinLength se usa para sessionId.
 
 /** ARN de un harness de Bedrock AgentCore: arn:aws:bedrock-agentcore:<región>:<cuenta de 12 dígitos>:harness/<nombre>. */
@@ -6,8 +6,14 @@ export const ARN_HARNESS = /^arn:aws:bedrock-agentcore:[a-z0-9-]{4,30}:\d{12}:ha
 
 /** Body de POST /admin/desarrollo/agentcore/probar. */
 export class ProbarAgentcoreDto {
+  /** Obligatorio salvo que venga `conexionId` (entonces se usan el ARN y el qualifier de la conexión). */
+  @ValidateIf((o: ProbarAgentcoreDto) => !o.conexionId || o.arn !== undefined)
   @IsString() @MaxLength(300) @Matches(ARN_HARNESS, { message: 'El ARN no tiene la forma de un harness de AgentCore (arn:aws:bedrock-agentcore:región:cuenta:harness/nombre).' })
-  arn!: string;
+  arn?: string;
+
+  /** Conexión AGENTCORE del módulo Conexiones: el servidor valida el acceso y usa SUS valores (ignora arn/qualifier). */
+  @IsOptional() @IsUUID('4', { message: 'conexionId debe ser un UUID.' })
+  conexionId?: string;
 
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,48}$/, { message: 'El qualifier solo admite letras, números, _ y -.' })
   qualifier?: string;

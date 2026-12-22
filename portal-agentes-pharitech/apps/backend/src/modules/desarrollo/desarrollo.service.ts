@@ -6,6 +6,7 @@ import { SkillsService } from '../skills/skills.service';
 import { SaveFlowDto } from './dto/save-flow.dto';
 import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 import { extraerCapacidades, validarParaPublicar } from './flow-rules';
+import { ConexionesService } from '../conexiones/conexiones.service';
 
 export const MAX_BYTES = 512 * 1024;
 export const MAX_NODOS = 200;
@@ -23,7 +24,12 @@ const MENSAJE_SECRETOS =
 
 @Injectable()
 export class DesarrolloService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly skills: SkillsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly skills: SkillsService,
+    private readonly conexiones: ConexionesService,
+  ) {}
 
   /** Agentes vigentes con el estado de su flujo. */
   async list() {
@@ -57,8 +63,10 @@ export class DesarrolloService {
     };
   }
 
-  async save(agentId: string, dto: SaveFlowDto, actorRef: string) {
+  async save(agentId: string, dto: SaveFlowDto, actorRef: string, userId: string) {
     this.validarDefinicion(dto.definicion);
+    // Nodos vinculados a una conexión: acceso + ACTIVE (400 si no) y campos sobrescritos con los de la conexión.
+    const { definicion: vinculada } = await this.conexiones.aplicarAFlujo(dto.definicion, userId);
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true } });
     if (!agent) throw new NotFoundException('Agente no encontrado.');
     const estado = dto.estado ?? 'BORRADOR';
@@ -68,7 +76,7 @@ export class DesarrolloService {
     return this.prisma.$transaction(async (tx) => {
       const previo = await tx.agentFlow.findUnique({ where: { agentId }, select: { version: true, definicion: true } });
       // `publicacion` solo la escribe «Publicar»: se conserva la del servidor y se ignora la que envíe el cliente.
-      const sinPub: Record<string, unknown> = { ...dto.definicion };
+      const sinPub: Record<string, unknown> = { ...vinculada };
       delete sinPub['publicacion'];
       const pubPrevia = (previo?.definicion as Record<string, unknown> | null)?.['publicacion'];
       if (pubPrevia) sinPub['publicacion'] = pubPrevia;
@@ -112,13 +120,14 @@ export class DesarrolloService {
    * Publica el flujo: valida, extrae las capacidades y crea/actualiza habilidades con el SERVICIO de habilidades.
    * Nunca elimina ni archiva: las que ya no están en el flujo se devuelven como `huerfanas`. Idempotente.
    */
-  async publicar(agentId: string, actorRef: string) {
+  async publicar(agentId: string, actorRef: string, userId: string) {
     const actor = (actorRef || 'desconocido').slice(0, 16);
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true } });
     if (!agent) throw new NotFoundException('Agente no encontrado.');
     const flow = await this.prisma.agentFlow.findUnique({ where: { agentId } });
     if (!flow) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: ['El agente aún no tiene un flujo guardado. Guárdalo antes de publicar.'] });
-    const def = flow.definicion as Record<string, unknown>;
+    // Se vuelven a aplicar las conexiones vigentes (acceso, estado y valores actuales) antes de validar.
+    const { definicion: def } = await this.conexiones.aplicarAFlujo(flow.definicion as Record<string, unknown>, userId);
     const errores = validarParaPublicar(def);
     if (errores.length) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: errores, errores });
 
@@ -203,7 +212,8 @@ export class DesarrolloService {
 
   /** Definición lista para plantilla: sin `publicacion` y validada (tamaño, secretos). */
   private definicionParaPlantilla(def: Record<string, unknown>) {
-    const limpia: Record<string, unknown> = { ...def };
+    // Sin vínculos a conexiones: una plantilla no comparte conexiones por accidente (los campos quedan como estaban).
+    const limpia: Record<string, unknown> = ConexionesService.desvincularParaPlantilla({ ...def });
     delete limpia['publicacion'];
     this.validarDefinicion(limpia);
     return limpia;
@@ -265,13 +275,14 @@ export class DesarrolloService {
   }
 
   /** Copia la plantilla al flujo del agente (crea o reemplaza el borrador). Conserva la `publicacion` ya registrada del agente. */
-  async desdePlantilla(agentId: string, plantillaId: string, actorRef: string) {
+  async desdePlantilla(agentId: string, plantillaId: string, actorRef: string, userId: string) {
     const actor = (actorRef || 'desconocido').slice(0, 16);
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true, name: true } });
     if (!agent) throw new NotFoundException('Agente no encontrado.');
     const t = await this.prisma.agentFlowTemplate.findUnique({ where: { id: plantillaId } });
     if (!t) throw new NotFoundException('Plantilla no encontrada.');
-    const base = this.definicionParaPlantilla(t.definicion as Record<string, unknown>);
+    // definicionParaPlantilla ya quita los vínculos; aplicarAFlujo se mantiene como control por si llegara alguno.
+    const { definicion: base } = await this.conexiones.aplicarAFlujo(this.definicionParaPlantilla(t.definicion as Record<string, unknown>), userId);
     return this.prisma.$transaction(async (tx) => {
       const previo = await tx.agentFlow.findUnique({ where: { agentId }, select: { version: true, definicion: true } });
       const pub = (previo?.definicion as Record<string, unknown> | null)?.['publicacion'];

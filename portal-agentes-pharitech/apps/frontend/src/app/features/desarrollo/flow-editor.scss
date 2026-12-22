@@ -121,3 +121,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .modal .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; align-items: center; }
 .modal .hint-box { background: #eff6ff; color: #1e3a8a; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin: 0 0 8px; }
 .modal .fld { display: block; margin-top: 8px; }
+
+/* Conexiones definidas (módulo Conexiones) */
+.pal-con { cursor: grab; .pal-con-txt { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; overflow: hidden; text-overflow: ellipsis; } }
+.config .con-badge { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--jan-border); border-left: 4px solid #15803d; border-radius: var(--jan-radius-sm); background: var(--jan-surface-alt); font-size: 12.5px;
+  small { color: var(--jan-muted); } button { align-self: flex-start; } }
+.config .fld .input.locked { background: var(--jan-surface-alt); color: var(--jan-muted); cursor: not-allowed; }

@@ -400,8 +400,54 @@ export function sampleFlow(agentCode: string, agentName: string): FlowDef {
 export interface Issue { level: 'error' | 'warn'; text: string; nodeId?: string; }
 
 const VAR_NAME = /^[A-Z][A-Z0-9_]{2,63}$/;
+/** Token guardado cifrado en una conexión del módulo Conexiones (Canal vinculado). */
+const VAR_CONEXION = /^CONEXION:CON-\d{4,}$/;
 
-export function validate(entrada: FlowDef): Issue[] {
+// ---------------- Conexiones definidas (módulo Conexiones) ----------------
+export type TipoConexion = 'META_WHATSAPP' | 'AGENTCORE' | 'AWS';
+/** Conexión disponible para el usuario (GET /admin/desarrollo/conexiones-disponibles). Nunca trae secretos. */
+export interface ConexionDisponible {
+  id: string; ref: string; nombre: string; tipo: TipoConexion; descripcion: string;
+  config: Record<string, string>;
+  secretosConfigurados: Record<string, boolean>;
+  owner?: { id: string; nombre: string };
+}
+/** Campos del nodo que vienen de la conexión: se muestran bloqueados y el servidor los sobrescribe. */
+export const CAMPOS_VINCULADOS: Partial<Record<NodeType, string[]>> = {
+  canal: ['canalTipo', 'nombreNumero', 'phoneNumberId', 'wabaId', 'tokenVar'],
+  agente_ia: ['harnessArn', 'qualifier'],
+};
+/** Tipo de nodo que crea cada tipo de conexión (AWS no se ofrece como nodo: es credencial de otras conexiones). */
+export function nodoParaConexion(t: TipoConexion): NodeType | null {
+  return t === 'META_WHATSAPP' ? 'canal' : t === 'AGENTCORE' ? 'agente_ia' : null;
+}
+/** Valores vinculados del nodo a partir de la conexión (mismas reglas que el servidor). */
+export function datosDeConexion(c: ConexionDisponible): Record<string, string> {
+  const base = { conexionId: c.id, conexionRef: c.ref, conexionNombre: c.nombre };
+  if (c.tipo === 'META_WHATSAPP') {
+    return { ...base, canalTipo: 'whatsapp', nombreNumero: c.config['nombreNumero'] ?? '', phoneNumberId: c.config['phoneNumberId'] ?? '', wabaId: c.config['wabaId'] ?? '', tokenVar: `CONEXION:${c.ref}` };
+  }
+  if (c.tipo === 'AGENTCORE') return { ...base, harnessArn: c.config['harnessArn'] ?? '', qualifier: c.config['qualifier'] ?? '' };
+  return base;
+}
+/**
+ * Al cargar un flujo: refresca los nodos vinculados con los valores actuales de sus conexiones.
+ * Devuelve el flujo y los ids de nodos cuya conexión ya no está disponible (o no corresponde al tipo de nodo).
+ */
+export function refrescarConexiones(def: FlowDef, disponibles: ConexionDisponible[]): { def: FlowDef; noDisponibles: string[] } {
+  const porId = new Map(disponibles.map((c) => [c.id, c]));
+  const noDisponibles: string[] = [];
+  const nodes = def.nodes.map((n) => {
+    const id = (n.data['conexionId'] ?? '').toString();
+    if (!id) return n;
+    const c = porId.get(id);
+    if (!c || nodoParaConexion(c.tipo) !== n.type) { noDisponibles.push(n.id); return n; }
+    return { ...n, data: { ...n.data, ...datosDeConexion(c) } };
+  });
+  return { def: { ...def, nodes }, noDisponibles };
+}
+
+export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[] {
   const def = normalizeFlow(entrada);
   const out: Issue[] = [];
   const byId = new Map(def.nodes.map((n) => [n.id, n]));
@@ -412,6 +458,10 @@ export function validate(entrada: FlowDef): Issue[] {
   if (webhooks.length === 0) out.push({ level: 'error', text: 'Falta la Entrada (disparador): arrástrala desde la paleta (grupo Conexión).' });
   if (webhooks.length > 1) for (const w of webhooks.slice(1)) out.push({ level: 'error', nodeId: w.id, text: 'Solo puede haber una Entrada (disparador); elimina las demás.' });
   if (!def.nodes.some((n) => n.type === 'canal')) out.push({ level: 'warn', text: 'No hay nodo Canal: el flujo no sabe por dónde conversar.' });
+  for (const id of noDisponibles) {
+    const n = byId.get(id);
+    if (n) out.push({ level: 'error', nodeId: id, text: `${name(n)}: Conexión no disponible (${n.data['conexionRef'] || 'sin ref'}): está inactiva o ya no está compartida contigo.` });
+  }
 
   // Campos obligatorios y nombres de variables secretas
   for (const n of def.nodes) {
@@ -421,7 +471,7 @@ export function validate(entrada: FlowDef): Issue[] {
       const v = (n.data[f.key] ?? '').toString().trim();
       if (f.key === 'valor' && n.type === 'condicion' && SIN_VALOR.has(n.data['operador'])) continue;
       if (f.required && !v) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: falta «${f.label}».` });
-      if (f.kind === 'secretVar' && v && !VAR_NAME.test(v)) {
+      if (f.kind === 'secretVar' && v && !VAR_NAME.test(v) && !(f.key === 'tokenVar' && VAR_CONEXION.test(v))) {
         out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: «${v}» no parece un nombre de variable (usa MAYÚSCULAS y _ , p. ej. META_TOKEN_JEFE_IA). Nunca pegues el secreto aquí.` });
       }
     }
