@@ -20,6 +20,10 @@
         @if (warns().length) { · {{ warns().length }} aviso(s) }
       </button>
       <button class="btn-ghost mini" type="button" (click)="startTest()"><ph-icon name="play" [size]="14" /> Probar flujo</button>
+      <button class="btn-ghost mini" type="button" (click)="openTemplate()" title="Guarda este flujo como plantilla reutilizable">Guardar como plantilla</button>
+      <button class="btn-ghost mini" type="button" (click)="openPublish()" [disabled]="errors().length > 0" title="Crea en el portal las habilidades que declara el flujo">
+        <ph-icon name="bolt" [size]="14" /> Publicar@if (publicada()) { <span class="tag dim">v{{ publicada() }}</span> }
+      </button>
       <button class="btn-grad small" type="button" (click)="save()" [disabled]="saving()"><ph-icon name="save" [size]="14" /> {{ saving() ? 'Guardando…' : 'Guardar' }}</button>
     </header>
     @if (notice(); as n) { <p class="msg" [class.err]="!n.ok" [class.okm]="n.ok" role="status">{{ n.text }}</p> }
@@ -41,7 +45,7 @@
         @for (g of groups; track g) {
           <h4>{{ g }}</h4>
           @for (t of types; track t) {
-            @if (specs[t].group === g) {
+            @if (specs[t].group === g && !specs[t].hidden) {
               <button type="button" class="pal" draggable="true" (dragstart)="paletteDrag($event, t)" (click)="addNode(t)"
                 [style.--c]="specs[t].color" [attr.aria-label]="'Añadir nodo ' + specs[t].label">
                 <span class="ico"><ph-icon [name]="specs[t].icon" [size]="14" /></span>{{ specs[t].label }}
@@ -108,6 +112,7 @@
             </label>
           }
           @for (f of selSpec()!.fields; track f.key) {
+           @if (visible(n, f)) {
             <label class="fld">
               <span>{{ f.label }}@if (f.required) { <i class="req" aria-hidden="true"> *</i> }</span>
               @switch (f.kind) {
@@ -120,14 +125,19 @@
                   </select>
                 }
                 @case ('skill') {
-                  @if (skills().length) {
-                    <select class="input" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)">
-                      <option value="">— elige una habilidad del agente —</option>
-                      @for (s of skills(); track s) { <option [value]="s">{{ s }}</option> }
+                  @if (skillList().length) {
+                    <select class="input" [ngModel]="skills().includes(val(n, f.key)) ? val(n, f.key) : ''" (ngModelChange)="$event && setField(n.id, f.key, $event)">
+                      <option value="">— elige una habilidad real del agente —</option>
+                      @for (s of skillList(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }} · {{ s.codigo }} ({{ s.ref }}, {{ s.estado }})</option> }
                     </select>
-                    <small class="help">O escribe un código distinto:</small>
+                    <small class="help">O escribe un código nuevo (se crea al Publicar):</small>
                   }
-                  <input class="input mono" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" />
+                  <input class="input mono" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event.toLowerCase())" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" />
+                  @if (val(n, f.key)) {
+                    <small [class.badge-new]="skillState(val(n, f.key)) === 'nueva'" [class.badge-ok]="skillState(val(n, f.key)) === 'existe'">
+                      {{ skillState(val(n, f.key)) === 'existe' ? 'Ya existe' : 'Nueva: se creará al publicar' }}
+                    </small>
+                  }
                 }
                 @case ('secretVar') {
                   <input class="input mono" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" autocomplete="off" spellcheck="false" />
@@ -139,6 +149,7 @@
               }
               @if (f.help) { <small class="help">{{ f.help }}</small> }
             </label>
+           }
           }
           @if (n.type === 'menu') {
             <div class="opts">
@@ -151,6 +162,17 @@
                 <div class="opt-extra">
                   <input class="input" [ngModel]="o.desc ?? ''" (ngModelChange)="setOptionExtra(n.id, o.id, { desc: $event })" [attr.aria-label]="'Descripción de la opción ' + o.title" maxlength="72" placeholder="Descripción (opcional, máx. 72)" />
                   <label class="chk"><input type="checkbox" [ngModel]="!!o.restringida" (ngModelChange)="setOptionExtra(n.id, o.id, { restringida: $event })" /> Solo números autorizados</label>
+                  @if (vinculaHabilidades(n)) {
+                    <label class="skill-link">
+                      <span>Habilidad vinculada</span>
+                      <input class="input mono" [ngModel]="o.skillCode ?? ''" (ngModelChange)="setOptionSkill(n.id, o.id, $event)" [attr.aria-label]="'Código de la habilidad vinculada a ' + o.title" placeholder="codigo_habilidad" maxlength="60" />
+                      @switch (skillState(o.skillCode)) {
+                        @case ('existe') { <span class="badge-ok">Ya existe</span> }
+                        @case ('nueva') { <span class="badge-new">Nueva</span> }
+                        @default { <span class="badge-none">Sin habilidad</span> }
+                      }
+                    </label>
+                  }
                 </div>
               }
               <button class="btn-ghost mini" type="button" (click)="addOption(n.id)" [disabled]="options(n).length >= maxOpciones">+ Añadir opción</button>
@@ -165,7 +187,7 @@
           <h3>Configuración</h3>
           <p class="muted">Haz clic en un nodo para editarlo. Cada nodo explica para qué sirve.</p>
           <ol class="mini-steps">
-            <li>Todo flujo empieza en un <b>Webhook</b>.</li>
+            <li>Todo flujo empieza en una <b>Entrada</b>.</li>
             <li>Une la salida (círculo derecho) con la entrada (círculo izquierdo) del siguiente paso.</li>
             <li>Corrige los errores de la barra superior y guarda.</li>
           </ol>
@@ -174,16 +196,79 @@
     </div>
   </div>
 
+  <!-- Publicar: resumen y confirmación -->
+  @if (pubOpen()) {
+    <div class="modal-back" (click)="closePublish()">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Publicar flujo" (click)="$event.stopPropagation()">
+        <h3>Publicar «{{ a.name }}»</h3>
+        <p class="hint-box">Publicar crea estas habilidades en el portal; luego se pueden activar o suspender como las demás. No se elimina ni se archiva nada.</p>
+        @if (!pubResult()) {
+          <section>
+            <h4>Se crearán ({{ capsView().nuevas.length }})</h4>
+            @for (c of capsView().nuevas; track c.codigo) { <p class="row"><b>{{ c.nombre }}</b> <code>{{ c.codigo }}</code> <span class="badge-new">Nueva</span></p> }
+            @if (!capsView().nuevas.length) { <p class="muted">Ninguna: todas ya existen.</p> }
+            <h4>Ya existen ({{ capsView().existentes.length }})</h4>
+            @for (c of capsView().existentes; track c.codigo) { <p class="row"><b>{{ c.nombre }}</b> <code>{{ c.codigo }}</code> <span class="badge-ok">{{ c.ref }} · {{ c.estado }}</span></p> }
+            @if (capsView().huerfanas.length) {
+              <h4>Advertencia: ya no están en el flujo ({{ capsView().huerfanas.length }})</h4>
+              <p class="muted">Siguen en el portal; no se eliminan. Si ya no sirven, archívalas desde Habilidades.</p>
+              @for (h of capsView().huerfanas; track h) { <p class="row"><code>{{ h }}</code></p> }
+            }
+          </section>
+          @if (pubError().length) { <ul class="msg err" role="alert">@for (e of pubError(); track $index) { <li>{{ e }}</li> }</ul> }
+          <div class="actions">
+            <button type="button" class="btn-ghost mini" (click)="closePublish()">Cancelar</button>
+            <button type="button" class="btn-grad small" (click)="confirmPublish()" [disabled]="pubBusy()">{{ pubBusy() ? 'Publicando…' : 'Confirmar y publicar' }}</button>
+          </div>
+        } @else {
+          @let r = pubResult()!;
+          <p class="msg okm" role="status">Publicado (versión {{ r.version }}): {{ r.creadas.length }} creada(s), {{ r.actualizadas.length }} actualizada(s), {{ r.sinCambios.length }} sin cambios, {{ r.huerfanas.length }} huérfana(s).</p>
+          @for (c of r.creadas; track c.codigo) { <p class="row"><b>{{ c.nombre }}</b> <code>{{ c.codigo }}</code> <span class="badge-ok">{{ c.ref }} · {{ c.estado }}</span></p> }
+          @if (r.huerfanas.length) { <p class="muted">Huérfanas (siguen en el portal): @for (h of r.huerfanas; track h.codigo) { <code>{{ h.codigo }}</code> }</p> }
+          <div class="actions">
+            <a class="btn-grad small" [routerLink]="['/agentes', a.code, 'ficha']">Ver la ficha del agente</a>
+            <button type="button" class="btn-ghost mini" (click)="closePublish()">Cerrar</button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <!-- Guardar como plantilla -->
+  @if (tplOpen()) {
+    <div class="modal-back" (click)="tplOpen.set(false)">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Guardar como plantilla" (click)="$event.stopPropagation()">
+        <h3>Guardar como plantilla</h3>
+        <p class="hint-box">Se guarda una copia del flujo (sin secretos) para reutilizarla en otros agentes.</p>
+        <label class="fld"><span>Nombre</span><input class="input" [ngModel]="tpl().nombre" (ngModelChange)="setTpl('nombre', $event)" maxlength="120" /></label>
+        <label class="fld"><span>Descripción</span><textarea class="input" rows="2" [ngModel]="tpl().descripcion" (ngModelChange)="setTpl('descripcion', $event)" maxlength="400"></textarea></label>
+        <label class="fld"><span>Categoría</span><input class="input" [ngModel]="tpl().categoria" (ngModelChange)="setTpl('categoria', $event)" maxlength="60" /></label>
+        @if (tplMsg(); as m) { <p class="msg" [class.err]="!m.ok" [class.okm]="m.ok" role="status">{{ m.text }}</p> }
+        <div class="actions">
+          <button type="button" class="btn-ghost mini" (click)="tplOpen.set(false)">Cerrar</button>
+          <button type="button" class="btn-grad small" (click)="saveTemplate()" [disabled]="tplBusy()">{{ tplBusy() ? 'Guardando…' : 'Guardar plantilla' }}</button>
+        </div>
+      </div>
+    </div>
+  }
+
   <!-- Probar flujo -->
   @if (testing()) {
     <div class="chat" role="dialog" aria-label="Probar flujo (simulado)">
       <header>
-        <b>Probar flujo</b> <span class="tag tone-orange">Simulado</span>
+        <b>Probar flujo</b> <span class="tag" [class.tone-orange]="!agenteReal()" [class.tone-green]="agenteReal()">{{ agenteReal() ? 'AgentCore real' : 'Simulado' }}</span>
         <button type="button" class="x" (click)="startTest()" aria-label="Reiniciar prueba" title="Reiniciar"><ph-icon name="actualizar" [size]="15" /></button>
         <button type="button" class="x" (click)="closeTest()" aria-label="Cerrar prueba"><ph-icon name="close" [size]="15" /></button>
       </header>
+      @if (hayAgenteReal()) {
+        <div class="realbar">
+          <label class="chk"><input type="checkbox" [ngModel]="agenteReal()" (ngModelChange)="setAgenteReal($event)" name="agente-real" /> Respuesta real del agente (AgentCore)</label>
+          @if (agenteReal()) { <small>Esta prueba consulta el agente real en AWS; no se envía nada a WhatsApp.</small> }
+        </div>
+      }
       <div class="msgs" aria-live="polite">
         @for (m of chat(); track $index) { <div class="bub" [class.bot]="m.from === 'bot'" [class.user]="m.from === 'user'" [class.sys]="m.from === 'sys'">{{ m.text }}</div> }
+        @if (pensando()) { <div class="bub bot thinking" role="status">El agente está pensando…</div> }
       </div>
       @if (waiting(); as w) {
         <div class="reply">
@@ -203,7 +288,7 @@
             }
             <form (ngSubmit)="sendAnswer()" class="ask">
               <input class="input" name="a" [ngModel]="answer()" (ngModelChange)="answer.set($event)" [placeholder]="w.kind === 'otp' ? 'Escribe el código…' : w.kind === 'agente' ? 'Escribe tu mensaje (menú para salir)…' : 'Escribe la respuesta del cliente…'" aria-label="Respuesta del cliente" />
-              <button class="btn-grad small" type="submit">Enviar</button>
+              <button class="btn-grad small" type="submit" [disabled]="pensando()">{{ pensando() ? 'Esperando…' : 'Enviar' }}</button>
             </form>
           } @else if (w.kind === 'fecha') {
             <div class="choices"><button type="button" (click)="elegirFecha()">📅 Elegir fecha (simulada)</button></div>

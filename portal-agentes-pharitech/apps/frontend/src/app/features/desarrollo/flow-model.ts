@@ -5,12 +5,18 @@
  */
 
 export type NodeType =
-  | 'webhook' | 'meta' | 'mensaje' | 'menu' | 'pregunta' | 'condicion' | 'habilidad' | 'agente_ia' | 'escalar' | 'fin'
+  | 'webhook' | 'meta' | 'canal' | 'mensaje' | 'menu' | 'pregunta' | 'condicion' | 'habilidad' | 'agente_ia' | 'escalar' | 'fin'
   | 'otp' | 'servicio' | 'documento' | 'fecha' | 'temporizador' | 'nota';
 
 /** Fila del menú. desc es la descripción que ve el cliente; 
 estringida = solo se muestra a números autorizados. */
-export interface MenuOption { id: string; title: string; desc?: string; restringida?: boolean; }
+export interface MenuOption {
+  id: string; title: string; desc?: string; restringida?: boolean;
+  /** Código de la habilidad vinculada (se crea al Publicar si no existe). */
+  skillCode?: string;
+  /** true si la persona editó el código a mano: deja de seguirse del título. */
+  skillManual?: boolean;
+}
 
 export interface FlowNode {
   id: string;
@@ -24,7 +30,8 @@ export interface FlowNode {
 export type NodeData = { [key: string]: any; options?: MenuOption[] };
 export interface FlowConn { id: string; from: string; out: string; to: string; }
 export interface FlowView { x: number; y: number; zoom: number; }
-export interface FlowDef { nodes: FlowNode[]; connections: FlowConn[]; view: FlowView; }
+export interface Publicacion { version: number; at: string; by: string; habilidades: { codigo: string; origen: 'creada' | 'existente' }[]; }
+export interface FlowDef { nodes: FlowNode[]; connections: FlowConn[]; view: FlowView; /** Solo la escribe el servidor al Publicar. */ publicacion?: Publicacion; }
 
 export interface FieldDef {
   key: string;
@@ -34,6 +41,8 @@ export interface FieldDef {
   placeholder?: string;
   help?: string;
   options?: { value: string; label: string }[];
+  /** Solo se muestra (y se exige) si data[key] (o `dflt` si está vacío) está en `in`. */
+  showWhen?: { key: string; in: string[]; dflt?: string };
 }
 
 export interface NodeSpec {
@@ -45,6 +54,8 @@ export interface NodeSpec {
   color: string;
   help: string;
   hasInput: boolean;
+  /** Tipo antiguo que no se ofrece en la paleta. */
+  hidden?: boolean;
   fields: FieldDef[];
   defaults: () => FlowNode['data'];
 }
@@ -77,27 +88,84 @@ export const FORMATOS_PREGUNTA = [
   { value: 'codigo6', label: 'Código de 6 dígitos' },
 ];
 
+export const CANAL_TIPOS = [
+  { value: 'whatsapp', label: 'WhatsApp (Meta Cloud API)' },
+  { value: 'telegram', label: 'Telegram' },
+  { value: 'teams', label: 'Microsoft Teams' },
+  { value: 'web', label: 'Web / API REST' },
+  { value: 'agentcore', label: 'Solo agente (AgentCore, sin canal)' },
+];
+
+/** Slug para el código de una habilidad: sin tildes, minúsculas y `_` (igual que el servidor). */
+export function slugCodigo(s: string): string {
+  const base = (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+  return base.length >= 2 ? base : '';
+}
+export const CODIGO_HABILIDAD = /^[a-z0-9_]{2,60}$/;
+
+/** ¿El campo se muestra para los datos actuales del nodo? */
+export function fieldVisible(f: FieldDef, data: NodeData): boolean {
+  if (!f.showWhen) return true;
+  const cur = ((data[f.showWhen.key] ?? '').toString().trim()) || f.showWhen.dflt || '';
+  return f.showWhen.in.includes(cur);
+}
+
+/**
+ * Migración transparente al cargar: `meta` / `meta_whatsapp` pasan a Canal tipo WhatsApp (conservando id y datos)
+ * y toda Entrada sin tipo queda como «Webhook entrante». No toca nada más.
+ */
+export function normalizeFlow(def: FlowDef): FlowDef {
+  return {
+    ...def,
+    nodes: def.nodes.map((n) => {
+      const t = n.type as string;
+      if (t === 'meta' || t === 'meta_whatsapp') return { ...n, type: 'canal' as NodeType, data: { ...n.data, canalTipo: n.data['canalTipo'] || 'whatsapp' } };
+      if (t === 'webhook' && !n.data['entradaTipo']) return { ...n, data: { ...n.data, entradaTipo: 'webhook' } };
+      return n;
+    }),
+  };
+}
+
 export const NODE_SPECS: Record<NodeType, NodeSpec> = {
   webhook: {
-    type: 'webhook', label: 'Webhook (disparador)', group: 'Conexión', icon: 'webhook', color: '#7c3aed', hasInput: false,
-    help: 'Es la puerta de entrada: Meta avisa por aquí cada vez que un cliente escribe. Todo flujo empieza en un único Webhook.',
+    type: 'webhook', label: 'Entrada (disparador)', group: 'Conexión', icon: 'webhook', color: '#7c3aed', hasInput: false,
+    help: 'Es la puerta de entrada: por aquí empieza todo flujo, y solo puede haber una. Elige si arranca con un webhook entrante (otro sistema avisa) o con un mensaje que llega por el canal.',
     fields: [
-      { key: 'path', label: 'Ruta o identificador', kind: 'text', required: true, placeholder: '/webhook/mi_agente', help: 'Dirección que se registra en Meta para recibir los mensajes.' },
-      { key: 'verifyTokenVar', label: 'Token de verificación (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'META_VERIFY_JEFE_IA' },
-      { key: 'evento', label: 'Evento que lo dispara', kind: 'text', placeholder: 'Mensaje entrante de WhatsApp' },
+      {
+        key: 'entradaTipo', label: 'Tipo de entrada', kind: 'select',
+        options: [{ value: 'webhook', label: 'Webhook entrante' }, { value: 'mensaje', label: 'Mensaje de canal' }],
+        help: 'Webhook entrante: otro sistema llama a una ruta. Mensaje de canal: arranca cuando la persona escribe en el canal elegido.',
+      },
+      { key: 'path', label: 'Ruta o identificador', kind: 'text', required: true, placeholder: '/webhook/mi_agente', help: 'Dirección que se registra en el sistema que envía los mensajes.', showWhen: { key: 'entradaTipo', in: ['webhook'], dflt: 'webhook' } },
+      { key: 'verifyTokenVar', label: 'Token de verificación (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'META_VERIFY_JEFE_IA', showWhen: { key: 'entradaTipo', in: ['webhook'], dflt: 'webhook' } },
+      { key: 'evento', label: 'Evento que lo dispara', kind: 'text', placeholder: 'Mensaje entrante' },
     ],
-    defaults: () => ({ path: '/webhook/agente', verifyTokenVar: '', evento: 'Mensaje entrante de WhatsApp' }),
+    defaults: () => ({ entradaTipo: 'webhook', path: '/webhook/agente', verifyTokenVar: '', evento: 'Mensaje entrante' }),
   },
+  // Tipo antiguo (solo lectura de flujos guardados): al cargar se migra a «canal» tipo WhatsApp. No aparece en la paleta.
   meta: {
-    type: 'meta', label: 'Meta WhatsApp', group: 'Conexión', icon: 'phone', color: '#16a34a', hasInput: true,
-    help: 'Indica desde qué número de WhatsApp Business responde el agente. Los datos están en Meta Business > WhatsApp > Configuración de la API.',
+    type: 'meta', label: 'Canal · WhatsApp', group: 'Conexión', icon: 'phone', color: '#16a34a', hasInput: true, hidden: true,
+    help: 'Tipo antiguo «Meta WhatsApp»: se muestra como Canal de tipo WhatsApp.',
+    fields: [],
+    defaults: () => ({ canalTipo: 'whatsapp', nombreNumero: '', phoneNumberId: '', wabaId: '', tokenVar: '' }),
+  },
+  canal: {
+    type: 'canal', label: 'Canal', group: 'Conexión', icon: 'phone', color: '#16a34a', hasInput: true,
+    help: 'Indica por dónde conversa el agente: WhatsApp, Telegram, Teams, Web/API o solo el agente (AgentCore, sin canal). Cada tipo pide solo sus datos. Aquí van nombres de variables, nunca secretos.',
     fields: [
-      { key: 'nombreNumero', label: 'Nombre del número', kind: 'text', required: true, placeholder: 'Pruebas Pharitech' },
-      { key: 'phoneNumberId', label: 'Phone Number ID', kind: 'text', required: true, placeholder: '123456789012345' },
-      { key: 'wabaId', label: 'WABA ID', kind: 'text', required: true, placeholder: '987654321098765' },
-      { key: 'tokenVar', label: 'Token de acceso (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'META_TOKEN_JEFE_IA' },
+      { key: 'canalTipo', label: 'Tipo de canal', kind: 'select', options: CANAL_TIPOS, help: 'Cambia los campos que se piden abajo.' },
+      { key: 'nombreNumero', label: 'Nombre del número', kind: 'text', required: true, placeholder: 'Pruebas Pharitech', help: 'WhatsApp (Meta Cloud API): Meta Business > WhatsApp > Configuración de la API.', showWhen: { key: 'canalTipo', in: ['whatsapp'], dflt: 'whatsapp' } },
+      { key: 'phoneNumberId', label: 'Phone Number ID', kind: 'text', required: true, placeholder: '123456789012345', showWhen: { key: 'canalTipo', in: ['whatsapp'], dflt: 'whatsapp' } },
+      { key: 'wabaId', label: 'WABA ID', kind: 'text', required: true, placeholder: '987654321098765', showWhen: { key: 'canalTipo', in: ['whatsapp'], dflt: 'whatsapp' } },
+      { key: 'tokenVar', label: 'Token de acceso (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'META_TOKEN_JEFE_IA', showWhen: { key: 'canalTipo', in: ['whatsapp'], dflt: 'whatsapp' } },
+      { key: 'botNombre', label: 'Nombre del bot de Telegram', kind: 'text', required: true, placeholder: 'mi_agente_bot', help: 'Telegram: se crea con @BotFather.', showWhen: { key: 'canalTipo', in: ['telegram'] } },
+      { key: 'telegramTokenVar', label: 'Token del bot (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'TELEGRAM_TOKEN_MI_AGENTE', showWhen: { key: 'canalTipo', in: ['telegram'] } },
+      { key: 'appId', label: 'App ID (Microsoft Teams)', kind: 'text', required: true, placeholder: '00000000-0000-0000-0000-000000000000', help: 'Teams: ID de la aplicación registrada en Azure (Bot Framework).', showWhen: { key: 'canalTipo', in: ['teams'] } },
+      { key: 'teamsSecretVar', label: 'Secreto de la app (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'TEAMS_SECRET_MI_AGENTE', showWhen: { key: 'canalTipo', in: ['teams'] } },
+      { key: 'ruta', label: 'Ruta del endpoint', kind: 'text', required: true, placeholder: '/api/v1/chat/mi_agente', help: 'Web / API REST: ruta que llamará la página o el sistema cliente.', showWhen: { key: 'canalTipo', in: ['web'] } },
+      { key: 'claveVar', label: 'Clave de la API (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'API_KEY_MI_AGENTE', showWhen: { key: 'canalTipo', in: ['web'] } },
     ],
-    defaults: () => ({ nombreNumero: '', phoneNumberId: '', wabaId: '', tokenVar: '' }),
+    defaults: () => ({ canalTipo: 'whatsapp', nombreNumero: '', phoneNumberId: '', wabaId: '', tokenVar: '' }),
   },
   mensaje: {
     type: 'mensaje', label: 'Mensaje', group: 'Conversación', icon: 'chat', color: '#0b5cad', hasInput: true,
@@ -112,8 +180,13 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
       { key: 'titulo', label: 'Título', kind: 'textarea', required: true, placeholder: '¿Qué necesitas?' },
       { key: 'boton', label: 'Texto del botón (lista)', kind: 'text', placeholder: 'Ver opciones' },
       { key: 'variable', label: 'Guardar la opción elegida en la variable (opcional)', kind: 'text', placeholder: 'anio' },
+      {
+        key: 'habilidades', label: '¿Cada opción es una habilidad del agente?', kind: 'select',
+        options: [{ value: 'si', label: 'Sí: cada opción se vincula a una habilidad' }, { value: '', label: 'No: es un submenú o una pregunta' }],
+        help: 'Úsalo en el menú principal. Al Publicar, las habilidades que no existan se crean en el portal.',
+      },
     ],
-    defaults: () => ({ titulo: '¿Qué necesitas?', boton: 'Ver opciones', options: [{ id: 'op1', title: 'Opción 1' }] }),
+    defaults: () => ({ titulo: '¿Qué necesitas?', boton: 'Ver opciones', habilidades: 'si', options: [{ id: 'op1', title: 'Opción 1', skillCode: 'opcion_1' }] }),
   },
   pregunta: {
     type: 'pregunta', label: 'Pregunta', group: 'Conversación', icon: 'help', color: '#0e7490', hasInput: true,
@@ -154,8 +227,9 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
         options: [{ value: '', label: 'No' }, { value: 'si', label: 'Sí: agrega la salida «Necesito un asesor»' }],
         help: 'Si el cliente escribe «asesor» (o toca «Necesito un asesor»), el flujo sigue por la salida «Necesito un asesor».',
       },
+      { key: 'skillCode', label: 'Habilidad vinculada (opcional)', kind: 'skill', placeholder: 'agente_ia', help: 'Si la indicas, Publicar crea esa habilidad cuando no exista.' },
     ],
-    defaults: () => ({ harnessArn: '', qualifier: '', saludo: '', salida: '', salidaAsesor: '' }),
+    defaults: () => ({ harnessArn: '', qualifier: '', saludo: '', salida: '', salidaAsesor: '', skillCode: '' }),
   },
   escalar: {
     type: 'escalar', label: 'Escalar a asesor', group: 'Cierre', icon: 'headset', color: '#dc2626', hasInput: true,
@@ -193,6 +267,7 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
       { key: 'variableSalida', label: 'Guardar el resultado en la variable', kind: 'text', required: true, placeholder: 'dias_vacaciones' },
       { key: 'ejemplo', label: 'Valor de ejemplo (solo para Probar flujo)', kind: 'text', placeholder: '12' },
       { key: 'apiKeyVar', label: 'Credencial (nombre de la variable secreta)', kind: 'secretVar', placeholder: 'ETL_TOKEN' },
+      { key: 'skillCode', label: 'Habilidad vinculada (opcional)', kind: 'skill', placeholder: 'consultar_vacaciones', help: 'Si la indicas, Publicar crea esa habilidad cuando no exista.' },
     ],
     defaults: () => ({ servicio: '', ruta: '', variableSalida: 'resultado', ejemplo: 'ejemplo', apiKeyVar: '' }),
   },
@@ -299,12 +374,12 @@ export function newNode(type: NodeType, x: number, y: number): FlowNode {
 export function sampleFlow(agentCode: string, agentName: string): FlowDef {
   const n = (id: string, type: NodeType, x: number, y: number, data: FlowNode['data']): FlowNode => ({ id, type, x, y, data });
   const nodes: FlowNode[] = [
-    n('webhook', 'webhook', 40, 200, { path: `/webhook/${agentCode}`, verifyTokenVar: `META_VERIFY_${agentCode.toUpperCase()}`, evento: 'Mensaje entrante de WhatsApp' }),
-    n('meta', 'meta', 320, 200, { nombreNumero: 'Número de pruebas', phoneNumberId: '000000000000000', wabaId: '000000000000000', tokenVar: `META_TOKEN_${agentCode.toUpperCase()}` }),
+    n('webhook', 'webhook', 40, 200, { entradaTipo: 'webhook', path: `/webhook/${agentCode}`, verifyTokenVar: `META_VERIFY_${agentCode.toUpperCase()}`, evento: 'Mensaje entrante' }),
+    n('meta', 'canal', 320, 200, { canalTipo: 'whatsapp', nombreNumero: 'Número de pruebas', phoneNumberId: '000000000000000', wabaId: '000000000000000', tokenVar: `META_TOKEN_${agentCode.toUpperCase()}` }),
     n('bienvenida', 'mensaje', 600, 200, { texto: `Hola {{nombre}} 👋, soy ${agentName}. Estoy aquí para ayudarte.` }),
     n('menu', 'menu', 880, 180, {
-      titulo: '¿En qué te puedo ayudar?', boton: 'Ver opciones',
-      options: [{ id: 'info', title: 'Información' }, { id: 'asesor', title: 'Hablar con asesor' }],
+      titulo: '¿En qué te puedo ayudar?', boton: 'Ver opciones', habilidades: 'si',
+      options: [{ id: 'info', title: 'Información', skillCode: 'informacion' }, { id: 'asesor', title: 'Hablar con asesor', skillCode: 'hablar_con_asesor' }],
     }),
     n('info', 'mensaje', 1180, 80, { texto: 'Atendemos de lunes a viernes de 8:00 a. m. a 6:00 p. m.' }),
     n('asesor', 'escalar', 1180, 300, { texto: 'Te comunico con un asesor, en un momento te atiende.' }),
@@ -326,21 +401,23 @@ export interface Issue { level: 'error' | 'warn'; text: string; nodeId?: string;
 
 const VAR_NAME = /^[A-Z][A-Z0-9_]{2,63}$/;
 
-export function validate(def: FlowDef): Issue[] {
+export function validate(entrada: FlowDef): Issue[] {
+  const def = normalizeFlow(entrada);
   const out: Issue[] = [];
   const byId = new Map(def.nodes.map((n) => [n.id, n]));
   const name = (n: FlowNode) => `«${nodeTitle(n)}»`;
 
   if (def.nodes.length > MAX_NODOS) out.push({ level: 'error', text: `El flujo tiene ${def.nodes.length} nodos; el máximo es ${MAX_NODOS}.` });
   const webhooks = def.nodes.filter((n) => n.type === 'webhook');
-  if (webhooks.length === 0) out.push({ level: 'error', text: 'Falta el Webhook disparador: arrástralo desde la paleta (grupo Conexión).' });
-  if (webhooks.length > 1) for (const w of webhooks.slice(1)) out.push({ level: 'error', nodeId: w.id, text: 'Solo puede haber un Webhook disparador; elimina los demás.' });
-  if (!def.nodes.some((n) => n.type === 'meta')) out.push({ level: 'warn', text: 'No hay nodo Meta WhatsApp: el flujo no sabe desde qué número responder.' });
+  if (webhooks.length === 0) out.push({ level: 'error', text: 'Falta la Entrada (disparador): arrástrala desde la paleta (grupo Conexión).' });
+  if (webhooks.length > 1) for (const w of webhooks.slice(1)) out.push({ level: 'error', nodeId: w.id, text: 'Solo puede haber una Entrada (disparador); elimina las demás.' });
+  if (!def.nodes.some((n) => n.type === 'canal')) out.push({ level: 'warn', text: 'No hay nodo Canal: el flujo no sabe por dónde conversar.' });
 
   // Campos obligatorios y nombres de variables secretas
   for (const n of def.nodes) {
     const spec = NODE_SPECS[n.type];
     for (const f of spec.fields) {
+      if (!fieldVisible(f, n.data)) continue;
       const v = (n.data[f.key] ?? '').toString().trim();
       if (f.key === 'valor' && n.type === 'condicion' && SIN_VALOR.has(n.data['operador'])) continue;
       if (f.required && !v) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: falta «${f.label}».` });
@@ -362,6 +439,15 @@ export function validate(def: FlowDef): Issue[] {
       if (!ops.length) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: agrega al menos una opción.` });
       if (ops.length > MAX_OPCIONES_MENU) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: máximo ${MAX_OPCIONES_MENU} opciones.` });
       const ids = new Set<string>();
+      const codigos = new Set<string>();
+      if (n.data['habilidades'] === 'si') {
+        ops.forEach((o) => {
+          const code = (o.skillCode ?? '').trim();
+          if (!CODIGO_HABILIDAD.test(code)) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: la opción «${o.title}» necesita un código de habilidad válido (minúsculas, números y _).` });
+          else if (codigos.has(code)) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: el código de habilidad «${code}» está repetido.` });
+          codigos.add(code);
+        });
+      }
       ops.forEach((o, i) => {
         if (!o.id.trim() || !o.title.trim()) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: la opción ${i + 1} está vacía (necesita id y título).` });
         if (o.title.length > 24) out.push({ level: 'warn', nodeId: n.id, text: `${name(n)}: «${o.title}» supera 24 caracteres; WhatsApp lo recorta.` });
@@ -427,6 +513,33 @@ function cycles(def: FlowDef): string[][] {
   };
   for (const n of def.nodes) if (!index.has(n.id)) strong(n.id);
   return res;
+}
+
+// ---------------- Capacidades (habilidades que declara el flujo) ----------------
+export interface Capacidad { codigo: string; nombre: string; descripcion: string; fuente: 'menu' | 'habilidad' | 'agente_ia' | 'servicio'; }
+
+/** Mismas reglas que el servidor (flow-rules.ts): sirve para el resumen previo a Publicar. */
+export function extraerCapacidades(def: FlowDef): Capacidad[] {
+  const res = new Map<string, Capacidad>();
+  const add = (c: Capacidad) => { if (CODIGO_HABILIDAD.test(c.codigo) && !res.has(c.codigo)) res.set(c.codigo, c); };
+  const t = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim();
+  for (const n of normalizeFlow(def).nodes) {
+    const d = n.data;
+    if (n.type === 'menu') {
+      const todas = t(d['habilidades']) === 'si';
+      for (const o of d.options ?? []) {
+        const codigo = t(o.skillCode) || (todas ? slugCodigo(t(o.title)) : '');
+        if (codigo) add({ codigo, nombre: t(o.title) || codigo, descripcion: t(o.desc), fuente: 'menu' });
+      }
+    } else if (n.type === 'habilidad') {
+      const codigo = t(d['codigo']);
+      add({ codigo, nombre: t(d['etiqueta']) || codigo.replace(/_/g, ' '), descripcion: '', fuente: 'habilidad' });
+    } else if (n.type === 'agente_ia' || n.type === 'servicio') {
+      const codigo = t(d['skillCode']);
+      if (codigo) add({ codigo, nombre: t(d['etiqueta']) || t(d['servicio']) || codigo.replace(/_/g, ' '), descripcion: t(d['ruta']), fuente: n.type });
+    }
+  }
+  return [...res.values()];
 }
 
 // ---------------- Simulación (solo navegador) ----------------

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Genera el flujo completo de Paula para el editor "Desarrollo" de JAN (solo entorno local de pruebas).
  *
  *   npx tsx database/prisma/build-flujo-paula.ts
@@ -40,7 +40,12 @@ function link(from: string, out: string, to: string) {
   if (conns.some((c) => c.id === id)) throw new Error(`Conexión repetida ${id}`);
   conns.push({ id, from, out, to });
 }
-const opt = (id: string, title: string, desc?: string) => ({ id, title, ...(desc ? { desc } : {}) });
+/** id de opción -> código de habilidad REAL en JAN (copia de HABILIDAD_DE_OPCION de paula-bot/src/gobernanza.ts). */
+const HABILIDAD_DE_OPCION: Record<string, string> = {
+  menu_1: 'extracto', rete_ica: 'certificado_ica', rete_fuente: 'certificado_retefuente', menu_3: 'pqr', menu_4: 'agente_ia', agente: 'agente_ia',
+  menu_5: 'radicar_factura', menu_6: 'portal_aliados', agente_humano: 'escalar_asesor',
+};
+const opt = (id: string, title: string, desc?: string) => ({ id, title, ...(desc ? { desc } : {}), ...(HABILIDAD_DE_OPCION[id] ? { skillCode: HABILIDAD_DE_OPCION[id] } : {}) });
 
 // ───────────────────────── Textos (tal cual en app.ts del bot) ─────────────────────────
 const T = {

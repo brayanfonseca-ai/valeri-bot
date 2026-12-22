@@ -33,6 +33,11 @@ export interface SimOpciones {
   memoria?: SimMemoria;
 }
 
+/** Mensaje que espera respuesta del agente real de AgentCore. */
+export interface AgentePendiente { nodeId: string; arn: string; qualifier: string; texto: string; }
+/** ¿Es un ARN de verdad? Los marcadores «<PENDIENTE: …>» o textos vacíos no lo son. */
+export const esArnReal = (arn: string) => /^arn:aws:bedrock-agentcore:/.test((arn ?? '').trim());
+
 export const CODIGO_OTP_SIMULADO = '123456';
 export const FECHA_SIMULADA = 'lunes 3 de agosto de 2026';
 const MAX_PASOS = 200;
@@ -46,6 +51,8 @@ export class FlowSim {
   readonly visited = new Set<string>();
   readonly memoria: SimMemoria;
   private readonly preset: Record<string, string>;
+  private agenteReal = false;
+  private pendiente: AgentePendiente | null = null;
 
   constructor(private readonly def: FlowDef, private readonly opts: SimOpciones = {}) {
     this.memoria = opts.memoria ?? nuevaMemoria();
@@ -91,7 +98,7 @@ export class FlowSim {
   answer(text: string) {
     const w = this.waiting;
     const t = (text ?? '').trim();
-    if (!w || !t) return this;
+    if (!w || !t || this.pendiente) return this;
     const n = this.node(w.nodeId);
     if (!n) return this;
     if (w.kind === 'pregunta') {
@@ -136,8 +143,36 @@ export class FlowSim {
         this.waiting = null;
         return this.go(n, 'asesor', 'La salida «Necesito un asesor» no está conectada.');
       }
+      // Modo real: el mensaje lo contesta el agente de AWS (lo consulta quien usa el simulador).
+      const arn = this.str(n, 'harnessArn').trim();
+      if (this.agenteReal && esArnReal(arn)) {
+        this.pendiente = { nodeId: n.id, arn, qualifier: this.str(n, 'qualifier').trim(), texto: t };
+        return this;
+      }
       this.say('bot', `[simulado] aquí respondería el agente de IA. Escribe «menú» para volver${conAsesor ? ' o «asesor» para hablar con una persona' : ''}.`);
     }
+    return this;
+  }
+
+  /** Activa o apaga «Respuesta real del agente (AgentCore)». */
+  setAgenteReal(v: boolean) { this.agenteReal = v; }
+
+  /** Mensaje del cliente que espera la respuesta real del agente (o null). */
+  get pendienteAgente(): AgentePendiente | null { return this.pendiente; }
+
+  /** Llegó la respuesta real del agente. */
+  agenteResponde(texto: string) {
+    if (!this.pendiente) return this;
+    this.pendiente = null;
+    this.say('bot', texto.trim() || '(El agente respondió sin texto.)');
+    return this;
+  }
+
+  /** La consulta al agente real falló: se informa en el chat y se puede reintentar. */
+  agenteFalla(motivo: string) {
+    if (!this.pendiente) return this;
+    this.pendiente = null;
+    this.say('sys', `No se pudo consultar al agente real: ${motivo}`);
     return this;
   }
 
@@ -221,7 +256,7 @@ export class FlowSim {
       this.visited.add(n.id);
       const t = (k: string) => interpolate(this.str(n, k), this.vars);
       switch (n.type) {
-        case 'webhook': case 'meta': id = this.next(n.id, 'out'); break;
+        case 'webhook': case 'meta': case 'canal': id = this.next(n.id, 'out'); break;
         case 'mensaje': this.say('bot', t('texto')); id = this.next(n.id, 'out'); break;
         case 'menu': this.say('bot', t('titulo')); this.waiting = { kind: 'menu', nodeId: n.id }; return;
         case 'pregunta': this.say('bot', t('texto')); this.waiting = { kind: 'pregunta', nodeId: n.id }; return;

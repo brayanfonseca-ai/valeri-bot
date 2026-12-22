@@ -44,6 +44,7 @@ import { PaulaController } from './modules/paula/paula.controller';
 import { PaulaService } from './modules/paula/paula.service';
 import { PaulaSource } from './modules/paula/paula-source';
 import { DesarrolloController } from './modules/desarrollo/desarrollo.controller';
+import { AgentcoreService } from './modules/desarrollo/agentcore.service';
 import { DesarrolloService } from './modules/desarrollo/desarrollo.service';
 import { DesarrolloAccess, DesarrolloGuard } from './modules/desarrollo/desarrollo.guard';
 
@@ -99,6 +100,7 @@ import { DesarrolloAccess, DesarrolloGuard } from './modules/desarrollo/desarrol
     DesarrolloAccess,
     DesarrolloGuard,
     DesarrolloService,
+    AgentcoreService,
   ],
 })
 export class AppModule implements NestModule {

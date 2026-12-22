@@ -1,8 +1,39 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { Icon } from '../../shared/icon';
+import { CANAL_TIPOS, FlowDef, NODE_SPECS, NodeType, inPortPos, nodeHeight, nodeWidth, normalizeFlow, outPortPos } from './flow-model';
+
+/** Icono del canal de una plantilla. */
+const CANAL_ICON: Record<string, string | undefined> = { whatsapp: 'phone', telegram: 'chat', teams: 'users', web: 'webhook', agentcore: 'spark' };
+
+interface VistaPrevia { vb: string; rects: { x: number; y: number; w: number; h: number; color: string; nota: boolean }[]; paths: string[]; }
+interface BloqueResumen { tipo: string; label: string; color: string; n: number; }
+interface PlantillaDetalle extends PlantillaResumen { definicion: FlowDef; }
+
+/** Dibuja el lienzo en miniatura: un rectángulo por nodo y una curva por conexión. */
+function vistaPrevia(def: FlowDef): VistaPrevia {
+  const d = normalizeFlow(def);
+  const ns = d.nodes.filter((n) => NODE_SPECS[n.type]);
+  if (!ns.length) return { vb: '0 0 100 60', rects: [], paths: [] };
+  const minX = Math.min(...ns.map((n) => n.x)) - 20, minY = Math.min(...ns.map((n) => n.y)) - 20;
+  const maxX = Math.max(...ns.map((n) => n.x + nodeWidth(n))) + 20, maxY = Math.max(...ns.map((n) => n.y + nodeHeight(n))) + 20;
+  const byId = new Map(ns.map((n) => [n.id, n]));
+  const paths: string[] = [];
+  for (const c of d.connections) {
+    const a = byId.get(c.from), b = byId.get(c.to);
+    if (!a || !b) continue;
+    const p = outPortPos(a, c.out), q = inPortPos(b);
+    const dx = q.x >= p.x ? Math.max(40, (q.x - p.x) / 2) : 80;
+    paths.push(`M ${p.x} ${p.y} C ${p.x + dx} ${p.y}, ${q.x - dx} ${q.y}, ${q.x} ${q.y}`);
+  }
+  return {
+    vb: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
+    rects: ns.map((n) => ({ x: n.x, y: n.y, w: nodeWidth(n), h: nodeHeight(n), color: NODE_SPECS[n.type].color, nota: n.type === 'nota' })),
+    paths,
+  };
+}
 
 export interface FlowSummary {
   agent: { id: string; ref: string; code: string; name: string; description: string | null; type: string; status: string };
@@ -13,6 +44,11 @@ export interface FlowSummary {
   updatedAt: string | null;
 }
 
+export interface PlantillaResumen {
+  id: string; nombre: string; descripcion: string; categoria: string; canalTipo: string; sistema: boolean;
+  nodos: number; propia: boolean; createdAt: string;
+}
+
 const TIPOS = [
   { value: 'AI_AGENT', label: 'Agente IA' },
   { value: 'BOT', label: 'Bot' },
@@ -20,8 +56,9 @@ const TIPOS = [
   { value: 'MULTI_AGENT', label: 'Multiagente' },
 ];
 const TIPO_LABEL: Record<string, string> = Object.fromEntries(TIPOS.map((t) => [t.value, t.label]));
+const CANAL_LABEL: Record<string, string | undefined> = Object.fromEntries(CANAL_TIPOS.map((c) => [c.value, c.label]));
 
-/** Pantalla 1 del estudio: agentes con el estado de su flujo y alta de agentes (reutiliza POST /admin/agents). */
+/** Pantalla 1 del estudio: pestañas Agentes y Plantillas; alta de agentes (en blanco o desde plantilla). */
 @Component({
   selector: 'ph-desarrollo',
   imports: [FormsModule, Icon],
@@ -34,14 +71,41 @@ export class Desarrollo implements OnInit {
 
   protected readonly tipos = TIPOS;
   protected readonly tipoLabel = TIPO_LABEL;
+  protected readonly canalLabel = CANAL_LABEL;
+  protected readonly tab = signal<'agentes' | 'plantillas'>('agentes');
   protected readonly items = signal<FlowSummary[]>([]);
+  protected readonly plantillas = signal<PlantillaResumen[]>([]);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly showForm = signal(false);
   protected readonly busy = signal(false);
   protected readonly formMsg = signal('');
   protected readonly f = signal({ name: '', code: '', description: '', type: 'AI_AGENT' });
+  /** «En blanco» o «Desde plantilla» al crear un agente. */
+  protected readonly origen = signal<'blanco' | 'plantilla'>('blanco');
+  protected readonly plantillaId = signal('');
+  /** «Usar para un agente» desde la pestaña Plantillas. */
+  protected readonly usar = signal<PlantillaResumen | null>(null);
+  protected readonly usarAgente = signal('');
+  protected readonly tplMsg = signal<{ ok: boolean; text: string } | null>(null);
   private codeTouched = false;
+
+  // ---- Plantillas preestablecidas (sección principal) ----
+  protected readonly canalIcon = CANAL_ICON;
+  /** Plantilla abierta en el panel de detalle (con su definición, para la miniatura y los bloques). */
+  protected readonly detalle = signal<PlantillaDetalle | null>(null);
+  protected readonly detalleCarga = signal(false);
+  protected readonly detalleMsg = signal<{ ok: boolean; text: string } | null>(null);
+  protected readonly vista = signal<VistaPrevia | null>(null);
+  protected readonly bloques = signal<BloqueResumen[]>([]);
+  /** Paso del panel: detalle → elegir agente → confirmar reemplazo. */
+  protected readonly paso = signal<'detalle' | 'agentes' | 'confirmar'>('detalle');
+  protected readonly busca = signal('');
+  protected readonly elegido = signal<FlowSummary | null>(null);
+  protected readonly agentesFiltrados = computed(() => {
+    const q = this.busca().trim().toLowerCase();
+    return this.items().filter((i) => !q || `${i.agent.name} ${i.agent.code} ${i.agent.ref}`.toLowerCase().includes(q));
+  });
 
   ngOnInit() { void this.load(); }
 
@@ -49,8 +113,12 @@ export class Desarrollo implements OnInit {
     this.loading.set(true);
     this.error.set('');
     try {
-      const r = await this.api.get<{ data: FlowSummary[] }>('/admin/desarrollo/flujos');
+      const [r, p] = await Promise.all([
+        this.api.get<{ data: FlowSummary[] }>('/admin/desarrollo/flujos'),
+        this.api.get<{ data: PlantillaResumen[] }>('/admin/desarrollo/plantillas'),
+      ]);
       this.items.set(r.data);
+      this.plantillas.set(p.data);
     } catch (e) {
       this.error.set(msgOf(e, 'No se pudo cargar la lista de agentes.'));
     } finally {
@@ -58,12 +126,16 @@ export class Desarrollo implements OnInit {
     }
   }
 
+  protected setTab(t: 'agentes' | 'plantillas') { this.tab.set(t); this.tplMsg.set(null); }
+
   protected set(k: 'name' | 'code' | 'description' | 'type', v: string) {
     const next = { ...this.f(), [k]: v };
     if (k === 'code') this.codeTouched = true;
     if (k === 'name' && !this.codeTouched) next.code = slugCode(v);
     this.f.set(next);
   }
+
+  protected plantillaSel() { return this.plantillas().find((p) => p.id === this.plantillaId()) ?? null; }
 
   protected toggleForm() {
     this.showForm.set(!this.showForm());
@@ -76,6 +148,10 @@ export class Desarrollo implements OnInit {
       this.formMsg.set('Escribe un nombre y un código de 2 a 40 caracteres (minúsculas, números o _).');
       return;
     }
+    if (this.origen() === 'plantilla' && !this.plantillaId()) {
+      this.formMsg.set('Elige una plantilla o cambia a «En blanco».');
+      return;
+    }
     this.busy.set(true);
     this.formMsg.set('');
     try {
@@ -83,9 +159,14 @@ export class Desarrollo implements OnInit {
       const r = await this.api.post<{ data: { id: string } }>('/admin/agents', {
         name: v.name.trim(), code: v.code, description: v.description.trim() || undefined, type: v.type, mode: 'ASSISTED',
       });
+      if (this.origen() === 'plantilla') {
+        await this.api.post(`/admin/desarrollo/flujos/${r.data.id}/desde-plantilla/${this.plantillaId()}`, {});
+      }
       this.f.set({ name: '', code: '', description: '', type: 'AI_AGENT' });
       this.codeTouched = false;
       this.showForm.set(false);
+      this.origen.set('blanco');
+      this.plantillaId.set('');
       void this.router.navigate(['/desarrollo', r.data.id]);
     } catch (e) {
       this.formMsg.set(msgOf(e, 'No se pudo crear el agente.'));
@@ -96,6 +177,102 @@ export class Desarrollo implements OnInit {
 
   protected open(it: FlowSummary) {
     void this.router.navigate(['/desarrollo', it.agent.id]);
+  }
+
+  async abrirDetalle(p: PlantillaResumen) {
+    this.detalle.set({ ...p, definicion: { nodes: [], connections: [], view: { x: 0, y: 0, zoom: 1 } } });
+    this.detalleCarga.set(true);
+    this.detalleMsg.set(null);
+    this.paso.set('detalle');
+    this.busca.set('');
+    this.elegido.set(null);
+    this.vista.set(null);
+    this.bloques.set([]);
+    try {
+      const r = await this.api.get<{ data: PlantillaDetalle }>(`/admin/desarrollo/plantillas/${p.id}`);
+      const def = normalizeFlow(r.data.definicion);
+      this.detalle.set({ ...r.data, propia: p.propia, definicion: def });
+      this.vista.set(vistaPrevia(def));
+      const cuenta = new Map<NodeType, number>();
+      for (const n of def.nodes) if (NODE_SPECS[n.type] && n.type !== 'nota') cuenta.set(n.type, (cuenta.get(n.type) ?? 0) + 1);
+      this.bloques.set([...cuenta].map(([t, n]) => ({ tipo: t, label: NODE_SPECS[t].label, color: NODE_SPECS[t].color, n })).sort((a, b) => b.n - a.n));
+    } catch (e) {
+      this.detalleMsg.set({ ok: false, text: msgOf(e, 'No se pudo cargar el detalle de la plantilla.') });
+    } finally {
+      this.detalleCarga.set(false);
+    }
+  }
+
+  protected cerrarDetalle() { this.detalle.set(null); this.detalleMsg.set(null); this.elegido.set(null); }
+
+  protected irAAgentes() { this.paso.set('agentes'); this.busca.set(''); this.detalleMsg.set(null); }
+
+  /** Elige un agente: si ya tiene flujo pide confirmar el reemplazo; si no, aplica de una vez. */
+  protected elegirAgente(it: FlowSummary) {
+    this.elegido.set(it);
+    this.detalleMsg.set(null);
+    if (it.hasFlow) this.paso.set('confirmar');
+    else void this.aplicarDetalle();
+  }
+
+  async aplicarDetalle() {
+    const p = this.detalle(), a = this.elegido();
+    if (!p || !a) return;
+    this.busy.set(true);
+    this.detalleMsg.set(null);
+    try {
+      await this.api.post(`/admin/desarrollo/flujos/${a.agent.id}/desde-plantilla/${p.id}`, {});
+      this.cerrarDetalle();
+      void this.router.navigate(['/desarrollo', a.agent.id]);
+    } catch (e) {
+      this.detalleMsg.set({ ok: false, text: msgOf(e, `No se pudo aplicar la plantilla a «${a.agent.name}».`) });
+      this.paso.set('agentes');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** «Crear agente nuevo con esta plantilla»: abre el formulario de Nuevo agente con la plantilla ya elegida. */
+  protected crearConPlantilla() {
+    const p = this.detalle();
+    if (!p) return;
+    this.cerrarDetalle();
+    this.tab.set('agentes');
+    this.origen.set('plantilla');
+    this.plantillaId.set(p.id);
+    this.showForm.set(true);
+    this.formMsg.set('');
+    setTimeout(() => document.getElementById('form-nuevo-agente')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
+  protected abrirUsar(p: PlantillaResumen) { this.usar.set(p); this.usarAgente.set(''); this.tplMsg.set(null); }
+
+  async confirmarUsar() {
+    const p = this.usar();
+    const agente = this.items().find((i) => i.agent.id === this.usarAgente());
+    if (!p || !agente) { this.tplMsg.set({ ok: false, text: 'Elige un agente.' }); return; }
+    if (agente.hasFlow && !confirm(`Esto reemplaza el flujo actual (versión ${agente.version}) del agente ${agente.agent.name}. Las habilidades ya publicadas no se tocan. ¿Continuar?`)) return;
+    this.busy.set(true);
+    try {
+      await this.api.post(`/admin/desarrollo/flujos/${agente.agent.id}/desde-plantilla/${p.id}`, {});
+      this.usar.set(null);
+      void this.router.navigate(['/desarrollo', agente.agent.id]);
+    } catch (e) {
+      this.tplMsg.set({ ok: false, text: msgOf(e, 'No se pudo aplicar la plantilla.') });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async eliminar(p: PlantillaResumen) {
+    if (!confirm(`¿Eliminar la plantilla «${p.nombre}»? Los agentes que ya la usaron no se afectan.`)) return;
+    try {
+      await this.api.delete(`/admin/desarrollo/plantillas/${p.id}`);
+      this.plantillas.set(this.plantillas().filter((x) => x.id !== p.id));
+      this.tplMsg.set({ ok: true, text: 'Plantilla eliminada.' });
+    } catch (e) {
+      this.tplMsg.set({ ok: false, text: msgOf(e, 'No se pudo eliminar la plantilla.') });
+    }
   }
 
   protected fecha(d: string | null) {

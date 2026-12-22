@@ -30,7 +30,7 @@ export class SkillsService {
   }
 
   /** Crea en PENDING (borrador), sin empresas ni roles: nunca se habilita automaticamente. */
-  async create(dto: CreateSkillDto, actorRef: string) {
+  async create(dto: CreateSkillDto, actorRef: string, status: 'PENDING' | 'ACTIVE' = 'PENDING') {
     const agent = await this.prisma.agent.findUnique({ where: { id: dto.agentId } });
     if (!agent) throw new BadRequestException('Agente no encontrado.');
     const code = dto.code.trim().toLowerCase();
@@ -41,9 +41,19 @@ export class SkillsService {
     return this.prisma.$transaction(async (tx) => {
       const ref = await this.refs.next('HAB', tx);
       const skill = await tx.skill.create({
-        data: { ref, agentId: dto.agentId, code, name: dto.name.trim(), type: dto.type, riskLevel: dto.riskLevel, toolRef: dto.toolRef?.trim(), status: 'PENDING' },
+        data: { ref, agentId: dto.agentId, code, name: dto.name.trim(), type: dto.type, riskLevel: dto.riskLevel, toolRef: dto.toolRef?.trim(), status },
       });
       await this.audit.record({ actorRef, eventType: 'CREATE_SKILL', agentId: agent.id, resourceRef: skill.ref, after: skill }, tx);
+      return skill;
+    });
+  }
+
+  /** Cambia nombre y/o referencia técnica (no el código ni el estado). */
+  async updateBasics(id: string, patch: { name?: string; toolRef?: string }, actorRef: string) {
+    const before = await this.get(id);
+    return this.prisma.$transaction(async (tx) => {
+      const skill = await tx.skill.update({ where: { id }, data: { name: patch.name?.trim() || undefined, toolRef: patch.toolRef } });
+      await this.audit.record({ actorRef, eventType: 'UPDATE_SKILL', agentId: skill.agentId, resourceRef: skill.ref, before: { name: before.name, toolRef: before.toolRef }, after: { name: skill.name, toolRef: skill.toolRef } }, tx);
       return skill;
     });
   }

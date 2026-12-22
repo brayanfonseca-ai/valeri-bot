@@ -1,12 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../../infrastructure/audit.service';
 import { PrismaService } from '../../infrastructure/prisma.service';
+import { SkillsService } from '../skills/skills.service';
 import { SaveFlowDto } from './dto/save-flow.dto';
+import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
+import { extraerCapacidades, validarParaPublicar } from './flow-rules';
 
 export const MAX_BYTES = 512 * 1024;
 export const MAX_NODOS = 200;
 const MAX_CONEXIONES = 1000;
+/** Marca de origen en `skills.tool_ref` para las habilidades creadas al publicar un flujo. */
+export const MARCA_ORIGEN = 'desarrollo:';
 
 /** Nombres de campo que indican un secreto (coincidencia exacta, sin distinguir mayúsculas). */
 const CLAVE_SECRETA = /^(token|secret|password|passwd|apikey|api_key|accesstoken|access_token|clientsecret|client_secret|authorization)$/i;
@@ -18,7 +23,7 @@ const MENSAJE_SECRETOS =
 
 @Injectable()
 export class DesarrolloService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly skills: SkillsService) {}
 
   /** Agentes vigentes con el estado de su flujo. */
   async list() {
@@ -57,11 +62,17 @@ export class DesarrolloService {
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true } });
     if (!agent) throw new NotFoundException('Agente no encontrado.');
     const estado = dto.estado ?? 'BORRADOR';
-    const definicion = dto.definicion as Prisma.InputJsonValue;
+
     const actor = (actorRef || 'desconocido').slice(0, 16);
 
     return this.prisma.$transaction(async (tx) => {
-      const previo = await tx.agentFlow.findUnique({ where: { agentId }, select: { version: true } });
+      const previo = await tx.agentFlow.findUnique({ where: { agentId }, select: { version: true, definicion: true } });
+      // `publicacion` solo la escribe «Publicar»: se conserva la del servidor y se ignora la que envíe el cliente.
+      const sinPub: Record<string, unknown> = { ...dto.definicion };
+      delete sinPub['publicacion'];
+      const pubPrevia = (previo?.definicion as Record<string, unknown> | null)?.['publicacion'];
+      if (pubPrevia) sinPub['publicacion'] = pubPrevia;
+      const definicion = sinPub as Prisma.InputJsonValue;
       const flow = previo
         ? await tx.agentFlow.update({
             where: { agentId },
@@ -83,6 +94,193 @@ export class DesarrolloService {
         },
         tx,
       );
+      return { id: flow.id, nombre: flow.nombre, version: flow.version, estado: flow.estado, updatedAt: flow.updatedAt };
+    });
+  }
+
+  // ---------------------------------------------------------------- Publicar → habilidades reales
+
+  /** Habilidades vigentes del agente (para el selector del editor). */
+  async habilidades(agentId: string) {
+    const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true } });
+    if (!agent) throw new NotFoundException('Agente no encontrado.');
+    const hs = await this.prisma.skill.findMany({ where: { agentId, archivedAt: null }, orderBy: { ref: 'asc' } });
+    return hs.map((s) => ({ codigo: s.code, nombre: s.name, estado: s.status, ref: s.ref, origen: (s.toolRef ?? '').startsWith(MARCA_ORIGEN) ? 'desarrollo' : 'portal' }));
+  }
+
+  /**
+   * Publica el flujo: valida, extrae las capacidades y crea/actualiza habilidades con el SERVICIO de habilidades.
+   * Nunca elimina ni archiva: las que ya no están en el flujo se devuelven como `huerfanas`. Idempotente.
+   */
+  async publicar(agentId: string, actorRef: string) {
+    const actor = (actorRef || 'desconocido').slice(0, 16);
+    const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true } });
+    if (!agent) throw new NotFoundException('Agente no encontrado.');
+    const flow = await this.prisma.agentFlow.findUnique({ where: { agentId } });
+    if (!flow) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: ['El agente aún no tiene un flujo guardado. Guárdalo antes de publicar.'] });
+    const def = flow.definicion as Record<string, unknown>;
+    const errores = validarParaPublicar(def);
+    if (errores.length) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: errores, errores });
+
+    const capacidades = extraerCapacidades(def);
+    const existentes = new Map((await this.prisma.skill.findMany({ where: { agentId } })).map((s) => [s.code, s]));
+    type Item = { codigo: string; nombre: string; ref: string; estado?: string };
+    const creadas: Item[] = [], actualizadas: Item[] = [], sinCambios: Item[] = [];
+    const publicadas: { codigo: string; origen: 'creada' | 'existente' }[] = [];
+
+    for (const c of capacidades) {
+      const ex = existentes.get(c.codigo);
+      const toolRef = `${MARCA_ORIGEN} ${c.descripcion || 'creada desde el flujo'}`.slice(0, 200);
+      if (!ex) {
+        const s = await this.skills.create({ agentId, name: c.nombre, code: c.codigo, type: c.tipo, riskLevel: 'LOW', toolRef }, actor, 'ACTIVE');
+        creadas.push({ codigo: s.code, nombre: s.name, ref: s.ref, estado: s.status });
+        publicadas.push({ codigo: c.codigo, origen: 'creada' });
+      } else if ((ex.toolRef ?? '').startsWith(MARCA_ORIGEN)) {
+        publicadas.push({ codigo: c.codigo, origen: 'creada' });
+        if (ex.archivedAt || (ex.name === c.nombre && ex.toolRef === toolRef)) {
+          sinCambios.push({ codigo: ex.code, nombre: ex.name, ref: ex.ref, estado: ex.status });
+        } else {
+          const s = await this.skills.updateBasics(ex.id, { name: c.nombre, toolRef }, actor);
+          actualizadas.push({ codigo: s.code, nombre: s.name, ref: s.ref, estado: s.status });
+        }
+      } else {
+        // Creada por el portal o por un bot: no se toca.
+        publicadas.push({ codigo: c.codigo, origen: 'existente' });
+        sinCambios.push({ codigo: ex.code, nombre: ex.name, ref: ex.ref, estado: ex.status });
+      }
+    }
+
+    const previa = def['publicacion'] as { version?: number; habilidades?: { codigo: string }[] } | undefined;
+    const vigentes = new Set(capacidades.map((c) => c.codigo));
+    const huerfanas: Item[] = (previa?.habilidades ?? [])
+      .filter((h) => !vigentes.has(h.codigo))
+      .map((h) => {
+        const ex = existentes.get(h.codigo);
+        return { codigo: h.codigo, nombre: ex?.name ?? h.codigo, ref: ex?.ref ?? '', estado: ex?.status };
+      });
+
+    const version = (previa?.version ?? 0) + 1;
+    const nueva = { ...def, publicacion: { version, at: new Date().toISOString(), by: actor, habilidades: publicadas } };
+    await this.prisma.$transaction(async (tx) => {
+      const f = await tx.agentFlow.update({
+        where: { agentId },
+        data: { definicion: nueva as Prisma.InputJsonValue, estado: 'LISTO', updatedBy: actor, version: { increment: 1 } },
+      });
+      await this.audit.record(
+        {
+          actorRef: actor, eventType: 'DESARROLLO_PUBLICAR', agentId, resourceRef: agent.ref,
+          before: { version: flow.version },
+          after: { version: f.version, publicacion: version, creadas: creadas.length, actualizadas: actualizadas.length, sinCambios: sinCambios.length, huerfanas: huerfanas.length },
+        },
+        tx,
+      );
+    });
+    return { creadas, actualizadas, sinCambios, huerfanas, version };
+  }
+
+  // ---------------------------------------------------------------- Plantillas
+
+  private resumenPlantilla(t: { id: string; nombre: string; descripcion: string; categoria: string; canalTipo: string; sistema: boolean; definicion: Prisma.JsonValue; createdBy: string; createdAt: Date; updatedAt: Date }) {
+    const nodos = ((t.definicion as Record<string, unknown> | null)?.['nodes'] as unknown[] | undefined) ?? [];
+    return {
+      id: t.id, nombre: t.nombre, descripcion: t.descripcion, categoria: t.categoria, canalTipo: t.canalTipo, sistema: t.sistema,
+      nodos: nodos.length, createdBy: t.createdBy, createdAt: t.createdAt, updatedAt: t.updatedAt,
+    };
+  }
+
+  async listarPlantillas(actorRef: string) {
+    const actor = (actorRef || 'desconocido').slice(0, 16);
+    const ts = await this.prisma.agentFlowTemplate.findMany({ orderBy: [{ sistema: 'desc' }, { nombre: 'asc' }] });
+    // `propia`: la puede eliminar quien la creó (las del sistema nunca).
+    return ts.map((t) => ({ ...this.resumenPlantilla(t), propia: !t.sistema && t.createdBy === actor }));
+  }
+
+  async obtenerPlantilla(id: string) {
+    const t = await this.prisma.agentFlowTemplate.findUnique({ where: { id } });
+    if (!t) throw new NotFoundException('Plantilla no encontrada.');
+    return { ...this.resumenPlantilla(t), definicion: t.definicion };
+  }
+
+  /** Definición lista para plantilla: sin `publicacion` y validada (tamaño, secretos). */
+  private definicionParaPlantilla(def: Record<string, unknown>) {
+    const limpia: Record<string, unknown> = { ...def };
+    delete limpia['publicacion'];
+    this.validarDefinicion(limpia);
+    return limpia;
+  }
+
+  private canalDe(def: Record<string, unknown>): string {
+    const c = ((def['nodes'] as { type?: string; data?: Record<string, unknown> }[] | undefined) ?? []).find((n) => n.type === 'canal' || n.type === 'meta' || n.type === 'meta_whatsapp');
+    if (!c) return 'whatsapp';
+    return c.type === 'canal' ? String(c.data?.['canalTipo'] || 'whatsapp') : 'whatsapp';
+  }
+
+  async crearPlantilla(dto: CreateTemplateDto, actorRef: string) {
+    const actor = (actorRef || 'desconocido').slice(0, 16);
+    const flow = await this.prisma.agentFlow.findUnique({ where: { agentId: dto.agentId }, include: { agent: { select: { ref: true } } } });
+    if (!flow) throw new NotFoundException('El agente no tiene un flujo guardado.');
+    const definicion = this.definicionParaPlantilla(flow.definicion as Record<string, unknown>);
+    return this.prisma.$transaction(async (tx) => {
+      const t = await tx.agentFlowTemplate.create({
+        data: {
+          nombre: dto.nombre.trim(), descripcion: dto.descripcion?.trim() ?? '', categoria: dto.categoria?.trim() || 'General',
+          canalTipo: this.canalDe(definicion), sistema: false, definicion: definicion as Prisma.InputJsonValue, createdBy: actor,
+        },
+      });
+      await this.audit.record({ actorRef: actor, eventType: 'DESARROLLO_PLANTILLA_CREADA', agentId: dto.agentId, resourceRef: flow.agent.ref, after: { plantilla: t.id, nombre: t.nombre, nodos: this.resumenPlantilla(t).nodos } }, tx);
+      return this.resumenPlantilla(t);
+    });
+  }
+
+  /** Crea o actualiza (por nombre) una plantilla del sistema. Lo usa solo el script de siembra. */
+  async upsertPlantillaSistema(dto: UpsertSystemTemplateDto, actorRef: string) {
+    const actor = (actorRef || 'desconocido').slice(0, 16);
+    const definicion = this.definicionParaPlantilla(dto.definicion);
+    const data = {
+      descripcion: dto.descripcion?.trim() ?? '', categoria: dto.categoria?.trim() || 'General',
+      canalTipo: dto.canalTipo?.trim() || this.canalDe(definicion), definicion: definicion as Prisma.InputJsonValue,
+    };
+    return this.prisma.$transaction(async (tx) => {
+      const previa = await tx.agentFlowTemplate.findFirst({ where: { sistema: true, nombre: dto.nombre.trim() } });
+      const t = previa
+        ? await tx.agentFlowTemplate.update({ where: { id: previa.id }, data })
+        : await tx.agentFlowTemplate.create({ data: { ...data, nombre: dto.nombre.trim(), sistema: true, createdBy: actor } });
+      await this.audit.record({ actorRef: actor, eventType: previa ? 'DESARROLLO_PLANTILLA_ACTUALIZADA' : 'DESARROLLO_PLANTILLA_CREADA', resourceRef: t.id, after: { nombre: t.nombre, sistema: true } }, tx);
+      return { ...this.resumenPlantilla(t), creada: !previa };
+    });
+  }
+
+  /** Solo plantillas propias y no del sistema. */
+  async eliminarPlantilla(id: string, actorRef: string) {
+    const actor = (actorRef || 'desconocido').slice(0, 16);
+    const t = await this.prisma.agentFlowTemplate.findUnique({ where: { id } });
+    if (!t) throw new NotFoundException('Plantilla no encontrada.');
+    if (t.sistema) throw new ForbiddenException('Las plantillas del sistema no se eliminan.');
+    if (t.createdBy !== actor) throw new ForbiddenException('Solo quien creó la plantilla puede eliminarla.');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.agentFlowTemplate.delete({ where: { id } });
+      await this.audit.record({ actorRef: actor, eventType: 'DESARROLLO_PLANTILLA_ELIMINADA', resourceRef: t.id, before: { nombre: t.nombre } }, tx);
+    });
+    return { ok: true as const };
+  }
+
+  /** Copia la plantilla al flujo del agente (crea o reemplaza el borrador). Conserva la `publicacion` ya registrada del agente. */
+  async desdePlantilla(agentId: string, plantillaId: string, actorRef: string) {
+    const actor = (actorRef || 'desconocido').slice(0, 16);
+    const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true, name: true } });
+    if (!agent) throw new NotFoundException('Agente no encontrado.');
+    const t = await this.prisma.agentFlowTemplate.findUnique({ where: { id: plantillaId } });
+    if (!t) throw new NotFoundException('Plantilla no encontrada.');
+    const base = this.definicionParaPlantilla(t.definicion as Record<string, unknown>);
+    return this.prisma.$transaction(async (tx) => {
+      const previo = await tx.agentFlow.findUnique({ where: { agentId }, select: { version: true, definicion: true } });
+      const pub = (previo?.definicion as Record<string, unknown> | null)?.['publicacion'];
+      const definicion = (pub ? { ...base, publicacion: pub } : base) as Prisma.InputJsonValue;
+      const nombre = `Flujo de ${agent.name}`.slice(0, 120);
+      const flow = previo
+        ? await tx.agentFlow.update({ where: { agentId }, data: { nombre, definicion, estado: 'BORRADOR', updatedBy: actor, version: { increment: 1 } } })
+        : await tx.agentFlow.create({ data: { agentId, nombre, definicion, estado: 'BORRADOR', createdBy: actor, updatedBy: actor, version: 1 } });
+      await this.audit.record({ actorRef: actor, eventType: 'DESARROLLO_FLUJO_DESDE_PLANTILLA', agentId, resourceRef: agent.ref, after: { plantilla: t.id, nombre: t.nombre, version: flow.version } }, tx);
       return { id: flow.id, nombre: flow.nombre, version: flow.version, estado: flow.estado, updatedAt: flow.updatedAt };
     });
   }

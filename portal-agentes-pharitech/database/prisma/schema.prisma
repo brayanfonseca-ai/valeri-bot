@@ -568,3 +568,18 @@ model AgentTraceEvent {
   @@index([conversationId, at])
   @@map("agent_trace_events")
 }
+/// Plantillas de flujo del estudio "Desarrollo" (aditivo). Sin secretos: solo nombres de variable.
+model AgentFlowTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  nombre      String
+  descripcion String   @default("")
+  categoria   String   @default("General")
+  canalTipo   String   @default("whatsapp") @map("canal_tipo")
+  sistema     Boolean  @default(false)
+  definicion  Json
+  createdBy   String   @map("created_by") @db.VarChar(16)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("agent_flow_templates")
+}

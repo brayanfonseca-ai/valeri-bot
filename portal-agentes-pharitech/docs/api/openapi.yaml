@@ -2006,7 +2006,7 @@ paths:
                         required: [id, type]
                         properties:
                           id: { type: string }
-                          type: { type: string, enum: [webhook, meta, mensaje, menu, pregunta, condicion, habilidad, agente_ia, escalar, fin] }
+                          type: { type: string, enum: [webhook, canal, meta, mensaje, menu, pregunta, condicion, habilidad, agente_ia, escalar, fin, otp, servicio, documento, fecha, temporizador, nota], description: "`webhook` = nodo Entrada; `canal` = Canal (WhatsApp, Telegram, Teams, Web/API o solo AgentCore); `meta` es el tipo antiguo de WhatsApp y se lee como `canal`." }
                           x: { type: number }
                           y: { type: number }
                           data: { type: object, additionalProperties: true }
@@ -2055,6 +2055,252 @@ paths:
         '403': { description: No disponible. }
         '404': { description: Agente no encontrado. }
         '413': { description: El flujo supera 512 KB. }
+  /admin/desarrollo/flujos/{agentId}/publicar:
+    parameters:
+      - { name: agentId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Desarrollo]
+      operationId: desarrolloPublicarFlujo
+      summary: Publica el flujo y crea en el portal las habilidades que declara
+      description: |
+        Valida el flujo guardado con las reglas esenciales del editor (una sola Entrada, nodos alcanzables, campos obligatorios, códigos válidos); si falla responde 400 con la lista de errores en `message`.
+        Extrae las capacidades: cada opción de un Menú con `skillCode` (o, si el Menú tiene `habilidades: si`, el código generado desde el título), cada nodo Habilidad y cada nodo Agente IA / Consulta a servicio con `skillCode`.
+        Por cada código: si el agente ya tiene esa habilidad y **no** la creó Desarrollo, no se toca (`sinCambios`, origen `existente`); si la creó Desarrollo (marca `desarrollo:` en `toolRef`), se actualiza el nombre; si no existe, se crea en estado ACTIVE con el servicio de habilidades (ref HAB-xxxx y auditoría `CREATE_SKILL`).
+        **Nunca** elimina ni archiva: las publicadas antes que ya no están en el flujo se devuelven en `huerfanas`. Guarda `definicion.publicacion` y deja el flujo en LISTO. Idempotente. Auditoría `DESARROLLO_PUBLICAR` (solo contadores).
+      responses:
+        '200':
+          description: Resultado de la publicación.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/DesarrolloPublicacion' }
+        '400':
+          description: El flujo no es válido o el agente no tiene flujo guardado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { statusCode: 400, error: Bad Request, message: ['«menu» (menu): no se alcanza desde la Entrada; conéctalo o elimínalo.'] }
+        '403': { description: No disponible (correo fuera de DESARROLLO_EMAILS). }
+        '404': { description: Agente no encontrado. }
+  /admin/desarrollo/flujos/{agentId}/habilidades:
+    parameters:
+      - { name: agentId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Desarrollo]
+      operationId: desarrolloHabilidadesAgente
+      summary: Habilidades vigentes del agente (para el selector del editor)
+      responses:
+        '200':
+          description: Lista de habilidades no archivadas.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        codigo: { type: string, example: comprobante_pago }
+                        nombre: { type: string }
+                        estado: { type: string, enum: [PENDING, ACTIVE, SUSPENDED, INACTIVE] }
+                        ref: { type: string, example: HAB-0001 }
+                        origen: { type: string, enum: [desarrollo, portal] }
+        '403': { description: No disponible. }
+        '404': { description: Agente no encontrado. }
+  /admin/desarrollo/flujos/{agentId}/desde-plantilla/{plantillaId}:
+    parameters:
+      - { name: agentId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: plantillaId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Desarrollo]
+      operationId: desarrolloFlujoDesdePlantilla
+      summary: Copia la definición de una plantilla al flujo del agente
+      description: Crea o reemplaza el flujo del agente con la definición de la plantilla (sin `publicacion`), en estado BORRADOR. Si el agente ya había publicado, conserva su `publicacion` para que los avisos de huérfanas sigan funcionando. Auditoría `DESARROLLO_FLUJO_DESDE_PLANTILLA`.
+      responses:
+        '200':
+          description: Flujo creado o reemplazado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: { type: string, format: uuid }
+                      nombre: { type: string }
+                      version: { type: integer }
+                      estado: { type: string, enum: [BORRADOR, LISTO] }
+                      updatedAt: { type: string, format: date-time }
+        '403': { description: No disponible. }
+        '404': { description: Agente o plantilla no encontrados. }
+  /admin/desarrollo/agentcore/probar:
+    post:
+      tags: [Desarrollo]
+      operationId: desarrolloAgentcoreProbar
+      summary: Prueba real contra un harness de Amazon Bedrock AgentCore
+      description: |
+        Envía un mensaje a un harness de AgentCore con `InvokeHarnessCommand` (igual que Valeri: `harnessArn`, `qualifier` solo si viene, `runtimeSessionId`, `runtimeUserId` seudónimo y `messages`) y devuelve el texto completo de la respuesta. Tiempo máximo 90 s.
+        **Seguridad:** solo se aceptan ARN que empiecen por alguno de los prefijos de la variable de entorno `AGENTCORE_ARN_PERMITIDOS` (lista separada por comas). Vacía = función deshabilitada (400 «La prueba de AgentCore no está configurada.»). Región: `AGENTCORE_REGION` (por defecto `us-east-2`). Credenciales por la cadena estándar del SDK de AWS (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE` o rol de la máquina).
+        Auditoría `DESARROLLO_AGENTCORE_PROBAR`: solo longitud del mensaje, ARN abreviado, latencia y resultado; nunca el texto del mensaje ni de la respuesta.
+        Si `sessionId` no viene, el servidor genera uno (`jan-` + 2 UUID). AgentCore exige que tenga al menos 33 caracteres.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [arn, message]
+              properties:
+                arn: { type: string, maxLength: 300, example: 'arn:aws:bedrock-agentcore:us-east-2:123456789012:harness/mi_agente-AbC123', description: 'ARN del harness (arn:aws:bedrock-agentcore:región:cuenta:harness/nombre).' }
+                qualifier: { type: string, maxLength: 48, example: DEFAULT, description: 'Endpoint del harness. Opcional; si se omite se usa el predeterminado.' }
+                sessionId: { type: string, minLength: 33, maxLength: 100, description: 'Identificador de la conversación; reutilízalo para mantener el contexto.' }
+                message: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        '200':
+          description: Respuesta del agente.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      text: { type: string, description: Texto completo de la respuesta del agente. }
+                      sessionId: { type: string, description: Sesión usada (la enviada o la generada). }
+                      latencyMs: { type: integer }
+        '400': { description: 'Cuerpo inválido, ARN no permitido o prueba no configurada (AGENTCORE_ARN_PERMITIDOS vacía).' }
+        '403': { description: No disponible (correo fuera de DESARROLLO_EMAILS). }
+        '502':
+          description: Error de AWS o tiempo agotado. `error` trae el nombre (AccessDeniedException, ResourceNotFoundException, ThrottlingException, Timeout…) y `message` un detalle corto sin credenciales.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statusCode: { type: integer, example: 502 }
+                  error: { type: string, example: AccessDeniedException }
+                  message: { type: string }
+  /admin/desarrollo/plantillas:
+    get:
+      tags: [Desarrollo]
+      operationId: desarrolloListarPlantillas
+      summary: Lista las plantillas de flujo (sistema primero)
+      responses:
+        '200':
+          description: Plantillas sin la definición (solo resumen).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/DesarrolloPlantilla' }
+        '403': { description: No disponible. }
+    post:
+      tags: [Desarrollo]
+      operationId: desarrolloCrearPlantilla
+      summary: Guarda el flujo de un agente como plantilla
+      description: Copia la definición guardada del agente (sin `publicacion`). Rechaza secretos (400) y definiciones de más de 512 KB (413). Auditoría `DESARROLLO_PLANTILLA_CREADA`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agentId, nombre]
+              properties:
+                agentId: { type: string, format: uuid }
+                nombre: { type: string, minLength: 3, maxLength: 120 }
+                descripcion: { type: string, maxLength: 400 }
+                categoria: { type: string, maxLength: 60 }
+            example: { agentId: 3f0c2a51-8d0e-4c7b-9a51-2f3e6b8d1c00, nombre: Mi menú de atención, descripcion: Menú con asesor, categoria: Básicas }
+      responses:
+        '201':
+          description: Plantilla creada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/DesarrolloPlantilla' }
+        '400': { description: Datos inválidos o la definición contiene secretos. }
+        '403': { description: No disponible. }
+        '404': { description: El agente no tiene flujo guardado. }
+        '413': { description: La definición supera 512 KB. }
+  /admin/desarrollo/plantillas/sistema:
+    put:
+      tags: [Desarrollo]
+      operationId: desarrolloUpsertPlantillaSistema
+      summary: Crea o actualiza (por nombre) una plantilla del sistema
+      description: Uso interno del script `database/prisma/seed-plantillas-flujo.ts` (idempotente). Mismo control de acceso. Las plantillas del sistema no se pueden eliminar.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre, definicion]
+              properties:
+                nombre: { type: string, minLength: 3, maxLength: 120 }
+                descripcion: { type: string, maxLength: 400 }
+                categoria: { type: string, maxLength: 60 }
+                canalTipo: { type: string, enum: [whatsapp, telegram, teams, web, agentcore] }
+                definicion: { type: object, additionalProperties: true }
+      responses:
+        '200':
+          description: Plantilla creada o actualizada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: '#/components/schemas/DesarrolloPlantilla' }
+                      - { type: object, properties: { creada: { type: boolean } } }
+        '400': { description: Datos inválidos o la definición contiene secretos. }
+        '403': { description: No disponible. }
+  /admin/desarrollo/plantillas/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Desarrollo]
+      operationId: desarrolloObtenerPlantilla
+      summary: Obtiene una plantilla con su definición
+      responses:
+        '200':
+          description: Plantilla.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - { $ref: '#/components/schemas/DesarrolloPlantilla' }
+                      - { type: object, properties: { definicion: { type: object, additionalProperties: true } } }
+        '403': { description: No disponible. }
+        '404': { description: Plantilla no encontrada. }
+    delete:
+      tags: [Desarrollo]
+      operationId: desarrolloEliminarPlantilla
+      summary: Elimina una plantilla propia (no del sistema)
+      description: Solo quien la creó puede eliminarla; las del sistema responden 403. Los agentes que ya la usaron no se afectan. Auditoría `DESARROLLO_PLANTILLA_ELIMINADA`.
+      responses:
+        '200':
+          description: Eliminada.
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+        '403': { description: No disponible, plantilla del sistema o de otra persona. }
+        '404': { description: Plantilla no encontrada. }
 components:
   securitySchemes:
     bearerAuth:
@@ -2194,6 +2440,38 @@ components:
             message: 'Falta VALERI_DATABASE_URL: la base de Valeri no está configurada.'
             error: Service Unavailable
   schemas:
+    DesarrolloPublicacionItem:
+      type: object
+      properties:
+        codigo: { type: string, example: consultar_saldo }
+        nombre: { type: string }
+        ref: { type: string, example: HAB-0021 }
+        estado: { type: string, enum: [PENDING, ACTIVE, SUSPENDED, INACTIVE] }
+    DesarrolloPublicacion:
+      type: object
+      properties:
+        creadas: { type: array, items: { $ref: '#/components/schemas/DesarrolloPublicacionItem' } }
+        actualizadas: { type: array, items: { $ref: '#/components/schemas/DesarrolloPublicacionItem' } }
+        sinCambios: { type: array, items: { $ref: '#/components/schemas/DesarrolloPublicacionItem' } }
+        huerfanas:
+          type: array
+          description: Publicadas antes y ya ausentes del flujo. Siguen en el portal; no se eliminan.
+          items: { $ref: '#/components/schemas/DesarrolloPublicacionItem' }
+        version: { type: integer, description: Número de publicación del flujo. }
+    DesarrolloPlantilla:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string }
+        descripcion: { type: string }
+        categoria: { type: string }
+        canalTipo: { type: string, enum: [whatsapp, telegram, teams, web, agentcore] }
+        sistema: { type: boolean }
+        nodos: { type: integer }
+        propia: { type: boolean, description: Solo en el listado. true si la puede eliminar quien consulta. }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     DesarrolloFlujo:
       type: object
       properties:

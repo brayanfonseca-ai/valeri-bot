@@ -1,8 +1,11 @@
-import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { DesarrolloAccess, DesarrolloGuard } from './desarrollo.guard';
 import { DesarrolloService } from './desarrollo.service';
+import { AgentcoreService } from './agentcore.service';
+import { ProbarAgentcoreDto } from './dto/agentcore.dto';
 import { SaveFlowDto } from './dto/save-flow.dto';
+import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 
 /**
  * Estudio "Desarrollo" (solo pruebas). Todo exige sesión (guard global) y que el correo del usuario esté en
@@ -10,7 +13,7 @@ import { SaveFlowDto } from './dto/save-flow.dto';
  */
 @Controller('admin/desarrollo')
 export class DesarrolloController {
-  constructor(private readonly service: DesarrolloService, private readonly access: DesarrolloAccess) {}
+  constructor(private readonly service: DesarrolloService, private readonly access: DesarrolloAccess, private readonly agentcore: AgentcoreService) {}
 
   @Get('acceso')
   async acceso(@Req() req: Request & { sessionUser?: { id: string } }) {
@@ -33,5 +36,72 @@ export class DesarrolloController {
   @UseGuards(DesarrolloGuard)
   save(@Param('agentId', ParseUUIDPipe) agentId: string, @Body() dto: SaveFlowDto, @Headers('x-actor-ref') actorRef = 'desconocido') {
     return this.service.save(agentId, dto, actorRef).then((data) => ({ data }));
+  }
+
+  @Post('flujos/:agentId/publicar')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard)
+  publicar(@Param('agentId', ParseUUIDPipe) agentId: string, @Headers('x-actor-ref') actorRef = 'desconocido') {
+    return this.service.publicar(agentId, actorRef).then((data) => ({ data }));
+  }
+
+  @Get('flujos/:agentId/habilidades')
+  @UseGuards(DesarrolloGuard)
+  habilidades(@Param('agentId', ParseUUIDPipe) agentId: string) {
+    return this.service.habilidades(agentId).then((data) => ({ data }));
+  }
+
+  @Post('flujos/:agentId/desde-plantilla/:plantillaId')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard)
+  desdePlantilla(
+    @Param('agentId', ParseUUIDPipe) agentId: string,
+    @Param('plantillaId', ParseUUIDPipe) plantillaId: string,
+    @Headers('x-actor-ref') actorRef = 'desconocido',
+  ) {
+    return this.service.desdePlantilla(agentId, plantillaId, actorRef).then((data) => ({ data }));
+  }
+
+  /** Prueba real contra un harness de AgentCore (solo ARN de AGENTCORE_ARN_PERMITIDOS). No guarda el texto. */
+  @Post('agentcore/probar')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard)
+  probarAgentcore(
+    @Body() dto: ProbarAgentcoreDto,
+    @Req() req: Request & { sessionUser?: { id: string } },
+    @Headers('x-actor-ref') actorRef = 'desconocido',
+  ) {
+    return this.agentcore.probar(dto, req.sessionUser?.id ?? actorRef, actorRef).then((data) => ({ data }));
+  }
+
+  @Get('plantillas')
+  @UseGuards(DesarrolloGuard)
+  plantillas(@Headers('x-actor-ref') actorRef = 'desconocido') {
+    return this.service.listarPlantillas(actorRef).then((data) => ({ data }));
+  }
+
+  // Ruta fija antes de ':id'.
+  @Put('plantillas/sistema')
+  @UseGuards(DesarrolloGuard)
+  plantillaSistema(@Body() dto: UpsertSystemTemplateDto, @Headers('x-actor-ref') actorRef = 'desconocido') {
+    return this.service.upsertPlantillaSistema(dto, actorRef).then((data) => ({ data }));
+  }
+
+  @Get('plantillas/:id')
+  @UseGuards(DesarrolloGuard)
+  plantilla(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.obtenerPlantilla(id).then((data) => ({ data }));
+  }
+
+  @Post('plantillas')
+  @UseGuards(DesarrolloGuard)
+  crearPlantilla(@Body() dto: CreateTemplateDto, @Headers('x-actor-ref') actorRef = 'desconocido') {
+    return this.service.crearPlantilla(dto, actorRef).then((data) => ({ data }));
+  }
+
+  @Delete('plantillas/:id')
+  @UseGuards(DesarrolloGuard)
+  eliminarPlantilla(@Param('id', ParseUUIDPipe) id: string, @Headers('x-actor-ref') actorRef = 'desconocido') {
+    return this.service.eliminarPlantilla(id, actorRef);
   }
 }

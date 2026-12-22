@@ -29,7 +29,12 @@ function link(from: string, out: string, to: string) {
   if (!byId.has(from) || !byId.has(to)) throw new Error(`Conexión inválida ${from} -> ${to}`);
   conns.push({ id: `c_${from}_${out.replace(':', '_')}`, from, out, to });
 }
-const opt = (id: string, title: string, desc?: string, restringida?: boolean) => ({ id, title, ...(desc ? { desc } : {}), ...(restringida ? { restringida } : {}) });
+/** id de opción -> código de habilidad REAL en JAN (copia de HABILIDAD_DE_OPCION de valeri-bot/src/gobernanza.ts). 'menu_agente_prueba' (agente_prueba) no existe en el portal: queda sin vincular. */
+const HABILIDAD_DE_OPCION: Record<string, string> = {
+  comprobante: 'comprobante_pago', dias_vacaciones: 'saldo_vacaciones', solicitar_vacaciones: 'solicitar_vacaciones', certificado: 'certificado_laboral',
+  agente: 'hablar_agente_rrhh', novedades_viales: 'novedades_viales', cierre_jornada: 'cierre_jornada', agente_humano: 'escalar_asesor',
+};
+const opt = (id: string, title: string, desc?: string, restringida?: boolean) => ({ id, title, ...(desc ? { desc } : {}), ...(restringida ? { restringida } : {}), ...(HABILIDAD_DE_OPCION[id] ? { skillCode: HABILIDAD_DE_OPCION[id] } : {}) });
 
 // ───────────────────────── Textos (tal cual en mensajes.ts del bot) ─────────────────────────
 const T = {

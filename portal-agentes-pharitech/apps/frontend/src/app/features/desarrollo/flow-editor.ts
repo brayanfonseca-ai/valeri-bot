@@ -1,16 +1,19 @@
 import { Component, ElementRef, HostListener, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { Icon } from '../../shared/icon';
 import { msgOf } from './desarrollo';
 import {
-  FlowConn, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
-  inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, outPortPos, outputsOf, sampleFlow, uid, validate,
+  CANAL_TIPOS, Capacidad, FlowConn, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
+  extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, sampleFlow, slugCodigo, uid, validate,
 } from './flow-model';
-import { CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, nuevaMemoria } from './flow-sim';
+import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
 
 interface ChatMsg { from: 'bot' | 'user' | 'sys'; text: string; }
+interface SkillInfo { codigo: string; nombre: string; estado: string; ref: string; origen: string; }
+interface PubItem { codigo: string; nombre: string; ref: string; estado?: string; }
+interface PubResult { creadas: PubItem[]; actualizadas: PubItem[]; sinCambios: PubItem[]; huerfanas: PubItem[]; version: number; }
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
   | { kind: 'node'; id: string; ox: number; oy: number; moved: boolean }
@@ -19,7 +22,7 @@ type Drag =
 /** Pantalla 2 del estudio: lienzo de nodos + paleta + configuracion + prueba simulada (solo en el navegador). */
 @Component({
   selector: 'ph-flow-editor',
-  imports: [FormsModule, Icon],
+  imports: [FormsModule, Icon, RouterLink],
   templateUrl: './flow-editor.html',
   styleUrl: './flow-editor.scss',
 })
@@ -47,7 +50,31 @@ export class FlowEditor implements OnInit {
   protected readonly dirty = signal(false);
   protected readonly selected = signal<string | null>(null);
   protected readonly selConn = signal<string | null>(null);
-  protected readonly skills = signal<string[]>([]);
+  /** Habilidades reales del agente (GET /admin/desarrollo/flujos/:id/habilidades). */
+  protected readonly skillList = signal<SkillInfo[]>([]);
+  protected readonly skills = computed(() => this.skillList().map((s) => s.codigo));
+  private publicacion: FlowDef['publicacion'];
+  protected readonly publicada = signal<number>(0);
+  /** Diálogos: publicar y guardar como plantilla. */
+  protected readonly pubOpen = signal(false);
+  protected readonly pubBusy = signal(false);
+  protected readonly pubError = signal<string[]>([]);
+  protected readonly pubResult = signal<PubResult | null>(null);
+  protected readonly tplOpen = signal(false);
+  protected readonly tplBusy = signal(false);
+  protected readonly tplMsg = signal<{ ok: boolean; text: string } | null>(null);
+  protected readonly tpl = signal({ nombre: '', descripcion: '', categoria: 'General' });
+  protected readonly caps = computed<Capacidad[]>(() => extraerCapacidades(this.def()));
+  protected readonly capsView = computed(() => {
+    const ex = new Map(this.skillList().map((s) => [s.codigo, s]));
+    const pub = new Set((this.publicacion?.habilidades ?? []).map((h) => h.codigo));
+    const vigentes = new Set(this.caps().map((c) => c.codigo));
+    return {
+      nuevas: this.caps().filter((c) => !ex.has(c.codigo)),
+      existentes: this.caps().filter((c) => ex.has(c.codigo)).map((c) => ({ ...c, estado: ex.get(c.codigo)!.estado, ref: ex.get(c.codigo)!.ref })),
+      huerfanas: [...pub].filter((c) => !vigentes.has(c)),
+    };
+  });
   protected readonly linkLine = signal<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
   protected readonly showIssues = signal(true);
 
@@ -86,6 +113,13 @@ export class FlowEditor implements OnInit {
   protected readonly simVars = signal('');
   protected readonly canIdle = signal(false);
   protected readonly otpHint = CODIGO_OTP_SIMULADO;
+  /** «Respuesta real del agente (AgentCore)»: consulta el agente en AWS en vez de simularlo. */
+  protected readonly agenteReal = signal(false);
+  protected readonly pensando = signal(false);
+  /** ¿El flujo tiene algún Agente IA con un ARN real (no el marcador PENDIENTE)? */
+  protected readonly hayAgenteReal = computed(() => this.def().nodes.some((n) => n.type === 'agente_ia' && esArnReal(String(n.data['harnessArn'] ?? ''))));
+  /** sessionId de AgentCore: lo asigna el servidor en la primera respuesta y se conserva durante la conversación. */
+  private agentSession: string | null = null;
   private sim: FlowSim | null = null;
   private memoria: SimMemoria = nuevaMemoria();
 
@@ -98,7 +132,10 @@ export class FlowEditor implements OnInit {
       this.agent.set(r.data.agent);
       if (r.data.flow?.definicion?.nodes) {
         const d = r.data.flow.definicion;
-        this.def.set({ nodes: d.nodes, connections: d.connections ?? [], view: d.view ?? { x: 30, y: 20, zoom: 0.8 } });
+        // Migración transparente: «Meta WhatsApp» (tipo antiguo) se carga como Canal tipo WhatsApp.
+        this.def.set(normalizeFlow({ nodes: d.nodes, connections: d.connections ?? [], view: d.view ?? { x: 30, y: 20, zoom: 0.8 } }));
+        this.publicacion = d.publicacion;
+        this.publicada.set(d.publicacion?.version ?? 0);
         this.nombre.set(r.data.flow.nombre);
         this.version.set(r.data.flow.version);
       } else {
@@ -117,10 +154,9 @@ export class FlowEditor implements OnInit {
   /** Habilidades del agente (si el usuario puede verlas). Si falla, el campo queda como texto libre. */
   private async loadSkills(id: string) {
     try {
-      const r = await this.api.get<{ data: { skills?: Array<{ code?: string; skill?: { code?: string } }> } }>(`/admin/agents/${id}`);
-      const codes = (r.data.skills ?? []).map((s) => s.code ?? s.skill?.code ?? '').filter(Boolean);
-      this.skills.set([...new Set(codes)]);
-    } catch { this.skills.set([]); }
+      const r = await this.api.get<{ data: SkillInfo[] }>(`/admin/desarrollo/flujos/${id}/habilidades`);
+      this.skillList.set(r.data);
+    } catch { this.skillList.set([]); }
   }
 
   // ---------- helpers de plantilla ----------
@@ -135,6 +171,9 @@ export class FlowEditor implements OnInit {
   protected summary(n: FlowNode): string {
     const spec = NODE_SPECS[n.type];
     if (n.type === 'menu') return `${this.options(n).length} opción(es)`;
+    if (n.type === 'canal') return CANAL_TIPOS.find((c) => c.value === (this.val(n, 'canalTipo') || 'whatsapp'))?.label ?? 'Canal';
+    if (n.type === 'webhook') return this.val(n, 'entradaTipo') === 'mensaje' ? 'Mensaje de canal' : `Webhook · ${this.val(n, 'path')}`;
+    if (n.type === 'habilidad') return this.val(n, 'codigo') || 'Sin configurar';
     if (n.type === 'condicion') return `${this.val(n, 'campo')} ${this.val(n, 'operador')} ${this.val(n, 'valor')}`.trim();
     if (n.type === 'otp') return `${this.val(n, 'digitos') || 6} dígitos · vence ${this.val(n, 'vencimientoMin')} min · ${this.val(n, 'maxIntentos')} intentos`;
     if (n.type === 'servicio') return this.val(n, 'servicio') ? `${this.val(n, 'servicio')} → ${this.val(n, 'variableSalida')}` : 'Sin configurar';
@@ -151,17 +190,53 @@ export class FlowEditor implements OnInit {
   private touch(next: FlowDef) { this.def.set(next); this.dirty.set(true); this.notice.set(null); }
   protected setField(id: string, key: string, v: string) {
     const d = this.def();
-    this.touch({ ...d, nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, [key]: v } as FlowNode['data'] } : n)) });
+    this.touch({
+      ...d,
+      nodes: d.nodes.map((n) => {
+        if (n.id !== id) return n;
+        const data = { ...n.data, [key]: v } as FlowNode['data'];
+        // Al activar «cada opción es una habilidad», se rellenan los códigos que falten a partir del título.
+        if (n.type === 'menu' && key === 'habilidades' && v === 'si') {
+          data.options = (data.options ?? []).map((o) => (o.skillCode ? o : { ...o, skillCode: slugCodigo(o.title) }));
+        }
+        return { ...n, data };
+      }),
+    });
+  }
+  protected visible(n: FlowNode, f: FieldDef) { return fieldVisible(f, n.data); }
+  /** Muestra el campo «Habilidad vinculada» si el menú las gobierna o alguna opción ya trae código. */
+  protected vinculaHabilidades(n: FlowNode) { return this.val(n, 'habilidades') === 'si' || this.options(n).some((o) => !!o.skillCode); }
+  /** «Nueva» si el código no existe aún en el portal; «Ya existe» si sí. */
+  protected skillState(code: string | undefined): 'vacio' | 'nueva' | 'existe' {
+    const c = (code ?? '').trim();
+    if (!c) return 'vacio';
+    return this.skills().includes(c) ? 'existe' : 'nueva';
   }
   protected setOption(id: string, optId: string, title: string) {
     const d = this.def();
     this.touch({
       ...d,
-      nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, options: this.options(n).map((o) => (o.id === optId ? { ...o, title } : o)) } as FlowNode['data'] } : n)),
+      nodes: d.nodes.map((n) => {
+        if (n.id !== id) return n;
+        const sigue = n.data['habilidades'] === 'si';
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            // El código sigue al título mientras la persona no lo haya editado a mano.
+            options: this.options(n).map((o) => (o.id === optId ? { ...o, title, ...(sigue && !o.skillManual ? { skillCode: slugCodigo(title) } : {}) } : o)),
+          } as FlowNode['data'],
+        };
+      }),
     });
   }
+  /** Edita a mano el código de la habilidad vinculada de una opción. */
+  protected setOptionSkill(id: string, optId: string, code: string) {
+    const v = code.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 60);
+    this.setOptionExtra(id, optId, { skillCode: v, skillManual: true });
+  }
   /** Cambia la descripción o la marca «solo números autorizados» de una opción. */
-  protected setOptionExtra(id: string, optId: string, patch: { desc?: string; restringida?: boolean }) {
+  protected setOptionExtra(id: string, optId: string, patch: { desc?: string; restringida?: boolean; skillCode?: string; skillManual?: boolean }) {
     const d = this.def();
     this.touch({
       ...d,
@@ -175,7 +250,75 @@ export class FlowEditor implements OnInit {
     const ops = this.options(n);
     let k = ops.length + 1;
     while (ops.some((o) => o.id === 'op' + k)) k++;
-    this.touch({ ...d, nodes: d.nodes.map((x) => (x.id === id ? { ...x, data: { ...x.data, options: [...ops, { id: 'op' + k, title: `Opción ${ops.length + 1}` }] } as FlowNode['data'] } : x)) });
+    const title = `Opción ${ops.length + 1}`;
+    const skill = n.data['habilidades'] === 'si' ? { skillCode: slugCodigo(title) } : {};
+    this.touch({ ...d, nodes: d.nodes.map((x) => (x.id === id ? { ...x, data: { ...x.data, options: [...ops, { id: 'op' + k, title, ...skill }] } as FlowNode['data'] } : x)) });
+  }
+
+  // ---------- Publicar → habilidades reales ----------
+  protected openPublish() {
+    if (this.errors().length) { this.notice.set({ ok: false, text: 'Corrige los errores del flujo antes de publicar.' }); return; }
+    this.pubError.set([]);
+    this.pubResult.set(null);
+    this.pubOpen.set(true);
+    void this.loadSkills(this.agent()!.id);
+  }
+  protected closePublish() { this.pubOpen.set(false); }
+  protected async confirmPublish() {
+    const a = this.agent();
+    if (!a) return;
+    this.pubBusy.set(true);
+    this.pubError.set([]);
+    try {
+      if (this.dirty() || !this.version()) {
+        await this.save();
+        if (this.dirty()) { this.pubError.set(['No se pudo guardar el flujo antes de publicar.']); return; }
+      }
+      const r = await this.api.post<{ data: PubResult }>(`/admin/desarrollo/flujos/${a.id}/publicar`, {});
+      this.pubResult.set(r.data);
+      this.publicada.set(r.data.version);
+      this.publicacion = { version: r.data.version, at: new Date().toISOString(), by: '', habilidades: [...r.data.creadas, ...r.data.actualizadas].map((h) => ({ codigo: h.codigo, origen: 'creada' as const })).concat(r.data.sinCambios.map((h) => ({ codigo: h.codigo, origen: 'creada' as const }))) };
+      await this.loadSkills(a.id);
+      await this.refreshVersion(a.id);
+    } catch (e) {
+      const m = (e as { error?: { message?: string | string[] } })?.error?.message;
+      this.pubError.set(Array.isArray(m) ? m : [m || 'No se pudo publicar.']);
+    } finally {
+      this.pubBusy.set(false);
+    }
+  }
+  private async refreshVersion(id: string) {
+    try {
+      const r = await this.api.get<{ data: { flow: { version: number; definicion: FlowDef } | null } }>(`/admin/desarrollo/flujos/${id}`);
+      if (r.data.flow) { this.version.set(r.data.flow.version); this.publicacion = r.data.flow.definicion.publicacion; }
+    } catch { /* la versión se actualiza en el próximo guardado */ }
+  }
+
+  // ---------- Guardar como plantilla ----------
+  protected openTemplate() {
+    this.tplMsg.set(null);
+    this.tpl.set({ nombre: this.nombre(), descripcion: '', categoria: 'General' });
+    this.tplOpen.set(true);
+  }
+  protected setTpl(k: 'nombre' | 'descripcion' | 'categoria', v: string) { this.tpl.set({ ...this.tpl(), [k]: v }); }
+  protected async saveTemplate() {
+    const a = this.agent();
+    const t = this.tpl();
+    if (!a || t.nombre.trim().length < 3) { this.tplMsg.set({ ok: false, text: 'Escribe un nombre de al menos 3 caracteres.' }); return; }
+    this.tplBusy.set(true);
+    this.tplMsg.set(null);
+    try {
+      if (this.dirty() || !this.version()) {
+        await this.save();
+        if (this.dirty()) { this.tplMsg.set({ ok: false, text: 'No se pudo guardar el flujo antes de crear la plantilla.' }); return; }
+      }
+      await this.api.post(`/admin/desarrollo/plantillas`, { agentId: a.id, nombre: t.nombre.trim(), descripcion: t.descripcion.trim() || undefined, categoria: t.categoria.trim() || undefined });
+      this.tplMsg.set({ ok: true, text: 'Plantilla guardada. La encuentras en Desarrollo > Plantillas.' });
+    } catch (e) {
+      this.tplMsg.set({ ok: false, text: msgOf(e, 'No se pudo guardar la plantilla.') });
+    } finally {
+      this.tplBusy.set(false);
+    }
   }
   protected removeOption(id: string, optId: string) {
     const d = this.def();
@@ -381,11 +524,34 @@ export class FlowEditor implements OnInit {
     }
     this.testing.set(true);
     this.answer.set('');
+    this.agentSession = null;
+    this.pensando.set(false);
     this.sim = new FlowSim(this.def(), { vars, servicio: this.simServicio(), autorizado: this.simAutorizado(), memoria: this.memoria });
+    this.sim.setAgenteReal(this.agenteReal());
     this.sim.start();
     this.sync();
   }
-  protected closeTest() { this.testing.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; }
+  protected closeTest() { this.testing.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; this.pensando.set(false); this.agentSession = null; }
+  protected setAgenteReal(v: boolean) { this.agenteReal.set(v); this.sim?.setAgenteReal(v); }
+
+  /** Envía el mensaje al agente real y muestra su respuesta (o un error legible). */
+  private async consultarAgente(p: AgentePendiente) {
+    const s = this.sim;
+    this.pensando.set(true);
+    try {
+      const r = await this.api.post<{ data: { text: string; sessionId: string; latencyMs: number } }>('/admin/desarrollo/agentcore/probar', {
+        arn: p.arn, ...(p.qualifier ? { qualifier: p.qualifier } : {}), ...(this.agentSession ? { sessionId: this.agentSession } : {}), message: p.texto.slice(0, 4000),
+      });
+      if (this.sim !== s) return; // se cerró o reinició la prueba mientras se esperaba
+      this.agentSession = r.data.sessionId;
+      s?.agenteResponde(r.data.text);
+    } catch (e) {
+      if (this.sim !== s) return;
+      s?.agenteFalla(msgOf(e, 'No hubo respuesta del servidor.'));
+    } finally {
+      if (this.sim === s) { this.pensando.set(false); this.sync(); }
+    }
+  }
   /** Olvida la verificación y los intentos de código (como un número nuevo). */
   protected olvidarMemoria() { this.memoria = nuevaMemoria(); this.startTest(); }
   protected memoriaTxt() {
@@ -397,6 +563,7 @@ export class FlowEditor implements OnInit {
     if (!s) return;
     this.chat.set(s.msgs.map((m) => ({ ...m })));
     this.waiting.set(s.waiting ? { ...s.waiting } : null);
+    if (s.waiting?.kind !== 'agente') this.agentSession = null; // al salir del agente, la próxima vez es una conversación nueva
     this.activeId.set(s.activeId);
     this.canIdle.set(s.puedeInactividad());
   }
@@ -405,10 +572,12 @@ export class FlowEditor implements OnInit {
   protected pickOption(optId: string) { this.sim?.pickOption(optId); this.sync(); }
   protected sendAnswer() {
     const text = this.answer().trim();
-    if (!text) return;
+    if (!text || this.pensando()) return;
     this.answer.set('');
     this.sim?.answer(text);
+    const p = this.sim?.pendienteAgente ?? null;
     this.sync();
+    if (p) void this.consultarAgente(p);
   }
   protected quickAnswer(text: string) { this.answer.set(text); this.sendAnswer(); }
   protected expirarOtp() { this.sim?.expirarOtp(); this.sync(); }
