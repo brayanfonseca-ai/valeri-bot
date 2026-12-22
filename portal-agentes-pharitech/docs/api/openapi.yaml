@@ -65,15 +65,22 @@ tags:
     description: Políticas ALLOW/DENY por empresa o usuario sobre un agente. Permisos `policies.manage`, `policies.delete`.
   - name: Autorización (runtime)
     description: Evaluación de habilidades con regla simple (agente y habilidad ACTIVE, sin DENY aplicable). Requiere JWT.
+  # Las acciones operativas de las consolas de Paula y Valeri (/admin/paula/*, /admin/valeri/*: tomar, enviar,
+  # notas, devolver, cerrar, asignar, auditoría, directorio) siguen en el backend y las usa el portal, pero no
+  # forman parte de este contrato público. Las conversaciones de cualquier agente se leen con /admin/conversations/*.
   - name: Conversaciones
-    description: Conversaciones de todos los agentes (solo lectura, teléfonos enmascarados). Se filtra por `agentId`; vacío = todos los agentes.
-  - name: Conversaciones de agentes nuevos
     description: |
-      Agentes sin base propia (p. ej. `agente_prueba_2`, AGT-0004, en AgentCore). Su interfaz envía cada turno y su traza
-      con `POST /runtime/conversations/events` usando el **mismo token de login del portal** (8 h: renovar con
-      `POST /auth/login` antes de que venza o al recibir 401). Permiso: SUPERADMIN o `conversations.operate`.
-      Se leen con `/admin/conversations/search` y `/admin/conversations/messages` (`includeTrace`) y con
-      `GET /admin/agent-conversations/{id}/trace`.
+      Un solo conjunto de endpoints para las conversaciones de todos los agentes (Valeri, Paula y agentes nuevos).
+      - `POST /admin/conversations/search`: conversaciones de un agente. `agentId` es obligatorio (UUID, código
+        como `valeri` o referencia como `AGT-0004`).
+      - `POST /admin/conversations/messages`: mensajes de una conversación; con `includeTrace: true` intercala la
+        traza (agentes nuevos).
+      - `POST /runtime/conversations/events`: ingesta de conversaciones, mensajes y traza de los agentes nuevos, con
+        el mismo token de login del portal.
+      - `GET /admin/agent-conversations/{id}/trace`: traza completa de una conversación de un agente nuevo.
+
+      Las acciones operativas de las consolas de Paula y Valeri se usan desde el portal y no forman parte del
+      contrato público.
   - name: Gobierno de habilidades (bots)
     description: Lo que consulta cada bot para saber qué opciones ofrecer. Suspender una habilidad = ventana de mantenimiento.
   - name: Archivo
@@ -82,26 +89,8 @@ tags:
     description: Habilidad "crear_plantilla" de cada agente. Permiso templates.manage; máx. 3 por usuario; 1 edición por día; envío masivo solo tras una prueba exitosa.
   - name: Portal
     description: Catálogo de lectura para la interfaz del portal.
-  - name: Paula
-    description: |
-      Consola de Paula sobre su propia base (`paula`). Las lecturas no exigen actor. Las escrituras exigen `X-Actor-Id`
-      de un usuario ACTIVO del portal con el permiso indicado (`conversations.operate` o `conversations.assign`) o rol
-      SUPERADMIN; si no, 403. Cada escritura queda en la auditoría del portal (`PAULA_*`) y en `audit_events` de Paula.
-      Teléfonos y NIT salen enmascarados (salvo `phoneE164` del directorio, que el operador edita).
-  - name: Valeri
-    description: |
-      Consola de asesor de Valeri sobre su base (`valeri_bot`, `VALERI_DATABASE_URL`). Mismas reglas que Paula: lecturas
-      sin actor; escrituras con `X-Actor-Id` de un usuario ACTIVO con `conversations.operate` / `conversations.assign`
-      (o SUPERADMIN). Cada escritura va en transacción con `SELECT ... FOR UPDATE` y `version + 1`, y queda en la
-      auditoría del portal (`VALERI_*`) y en `audit_events` de Valeri (`source = 'WEB'`). Valeri no tiene directorio
-      ni usuarios espejo: `assignedTo` guarda `jan-<uuid del usuario del portal>`. No se eliminan mensajes.
-      El envío a WhatsApp lo hace el bot leyendo `outbound_messages`.
-
-      Agente de prueba (`agente_prueba`): conversaciones con el agente AgentCore jefe_ia; solo lo ven los números
-      autorizados (variable PRUEBA_AGENTE_NUMEROS del bot). Se consultan con
-      `GET /admin/valeri/conversations?agentKind=prueba` y sus mensajes con `/admin/valeri/conversations/{id}/messages`.
-  - name: 'Desarrollo (solo pruebas)'
-    description: 'Estudio visual para diseÃ±ar el flujo de conversaciÃ³n de un agente. Solo para correos en DESARROLLO_EMAILS; entorno de pruebas.'
+  - name: Desarrollo
+    description: 'Estudio visual para diseñar el flujo de conversación de un agente. Solo para correos en DESARROLLO_EMAILS; entorno de pruebas.'
 paths:
   /auth/login:
     post:
@@ -1327,23 +1316,15 @@ paths:
     post:
       tags: [Conversaciones]
       operationId: consultarConversaciones
-      summary: Consulta conversaciones de un agente o de todos
+      summary: Conversaciones de un agente (Valeri, Paula o agente nuevo)
       description: |
-        Endpoint **transversal**: sirve igual para Valeri, Paula o cualquier agente registrado en el portal.
-
-        - `agentId` con el id del agente (UUID, código como `valeri` o referencia como `AGT-0002`) → solo ese agente.
-        - `agentId` vacío (`""`) o sin enviar → **todos** los agentes.
-
-        Cada conversación trae el objeto `agent` para saber de qué agente es. Las conversaciones se ordenan de la
-        más reciente a la más antigua y los teléfonos salen enmascarados (`••• ••• 4567`).
-
-        Los agentes sin base propia (p. ej. `agente_prueba_2`, AgentCore) se leen de las tablas que llena
-        `POST /runtime/conversations/events`; su identificador de usuario sale enmascarado dejando los últimos 4.
-
-        `sources` indica, por agente, de dónde salieron los datos: `OK` (consultado), `SIN_FUENTE` (el agente aún no
-        tiene una fuente de conversaciones conectada; la tienen Valeri, Paula y los agentes `AI_AGENT` o con
-        conversaciones ingestadas) o `ERROR` (la fuente falló; el resto
-        de agentes se devuelve igual). Responde 404 si `agentId` no corresponde a ningún agente.
+        Único endpoint de conversaciones para todos los agentes. `agentId` es **obligatorio**: UUID, código
+        (`valeri`, `paula`) o referencia (`AGT-0004`). Trae todas las conversaciones de ese agente (hasta `limit`),
+        de la más reciente a la más antigua; cada una incluye el objeto `agent`. Teléfonos e identificadores de
+        usuario salen enmascarados (`••• ••• 4567`).
+        `sources` indica el estado de la fuente del agente: `OK`, `SIN_FUENTE` (aún no tiene fuente conectada) o
+        `ERROR` (la fuente falló). Responde 400 si falta `agentId` («agentId es obligatorio») y 404 si no
+        corresponde a ningún agente.
       requestBody:
         required: true
         content:
@@ -1351,18 +1332,18 @@ paths:
             schema:
               $ref: '#/components/schemas/ConsultarConversacionesDto'
             examples:
+              agenteNuevo:
+                summary: Agente nuevo por referencia (AGT-0004)
+                value: { agentId: AGT-0004 }
               valeri:
-                summary: Solo Valeri
+                summary: Valeri por código
                 value: { agentId: valeri }
               paula:
-                summary: Solo Paula
-                value: { agentId: paula }
+                summary: Paula por código
+                value: { agentId: paula, limit: 50 }
               porUuid:
                 summary: Por UUID del agente
                 value: { agentId: e55398f8-e049-48cb-b1f4-0bb7bf91af31 }
-              todos:
-                summary: Todos los agentes (campo vacío)
-                value: { agentId: '' }
       responses:
         '200':
           description: Conversaciones encontradas.
@@ -1389,7 +1370,6 @@ paths:
                     last: Gracias, quedó registrada la novedad.
                     lastFrom: bot
                 sources:
-                  - { agentId: 51a29229-52eb-4e9d-acc4-59d325b6706c, code: paula, name: Paula, status: SIN_FUENTE, count: 0 }
                   - { agentId: e55398f8-e049-48cb-b1f4-0bb7bf91af31, code: valeri, name: Valeri, status: OK, count: 1 }
                 fetchedAt: '2025-02-03T15:00:00.000Z'
         '400':
@@ -1438,7 +1418,7 @@ paths:
           $ref: '#/components/responses/NoEncontrado'
   /runtime/conversations/events:
     post:
-      tags: [Conversaciones de agentes nuevos]
+      tags: [Conversaciones]
       operationId: ingestarEventosConversacion
       summary: Ingesta de conversaciones, mensajes y traza de un agente sin fuente propia
       description: |
@@ -1539,7 +1519,7 @@ paths:
           $ref: '#/components/responses/NoEncontrado'
   /admin/agent-conversations/{id}/trace:
     get:
-      tags: [Conversaciones de agentes nuevos]
+      tags: [Conversaciones]
       operationId: trazaConversacionAgente
       summary: Traza de una conversación de agente ingestada
       description: |
@@ -1910,491 +1890,9 @@ paths:
                     type: AI_AGENT
                     mode: HYBRID
                     status: ACTIVE
-  /admin/paula/status:
-    get:
-      tags: [Paula]
-      operationId: paulaEstado
-      summary: Estado de la conexión con Paula y de su cola de salida
-      responses:
-        '200':
-          description: Estado.
-          content:
-            application/json:
-              example:
-                data: { configured: true, queue: { pending: 0, sending: 0, sent: 42, failed: 1, oldestPendingAgeMs: 0 }, agent: { code: paula } }
-  /admin/paula/conversations:
-    get:
-      tags: [Paula]
-      operationId: paulaConversaciones
-      summary: Bandejas de conversaciones de Paula
-      description: |
-        `view`: `all` (todas), `mine` (asignadas al usuario de `X-Actor-Id`, cualquier estado), `unassigned` (sin asesor
-        asignado y no cerradas, igual que el portal de Paula), `closed` (cerradas) y `attention` (no cerradas en modo
-        Agente IA o en modo Asesor sin asignar; alimenta la campana). Orden: última actividad, de la más reciente a la más
-        antigua. Filtros opcionales `status`, `mode` y `q` (nombre, teléfono, NIT o id de sesión). Paginación "cargar más"
-        con `limit` + `offset`: la respuesta trae `hasMore` y `nextOffset`.
-        Si la base de Paula no está configurada responde `data: []` y `configured: false`.
-      parameters:
-        - { name: view, in: query, required: false, schema: { type: string, enum: [all, mine, unassigned, closed, attention], default: all } }
-        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
-        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
-        - { name: status, in: query, required: false, schema: { type: string, enum: [CREATED, ACTIVE, PENDING_TIMEOUT, CLOSED, ERROR] } }
-        - { name: mode, in: query, required: false, schema: { type: string, enum: [AUTOMATIC, AGENT, MANUAL] } }
-        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
-        - { name: X-Actor-Id, in: header, required: false, description: Necesario para `view=mine`., schema: { type: string, format: uuid } }
-      responses:
-        '200':
-          description: Conversaciones.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data: { type: array, items: { $ref: '#/components/schemas/PaulaConversation' } }
-                  fetchedAt: { type: string, format: date-time }
-                  configured: { type: boolean }
-                  hasMore: { type: boolean, description: Hay más conversaciones después de esta página. }
-                  nextOffset: { type: integer, nullable: true }
-  /admin/paula/conversations/{id}/messages:
-    get:
-      tags: [Paula]
-      operationId: paulaMensajes
-      summary: Mensajes de una conversación (orden cronológico, últimos 1000)
-      description: |
-        Sin `before` devuelve los últimos `limit` mensajes (1000 por defecto). Con `before` (fecha ISO) devuelve los
-        `limit` anteriores a esa fecha (paginación hacia atrás). `hasMore` indica que quedan mensajes más antiguos.
-        Los mensajes eliminados llegan con `deleted: true` y el texto "Mensaje eliminado" (el contenido no se expone).
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - { name: before, in: query, required: false, schema: { type: string, format: date-time } }
-        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
-      responses:
-        '200':
-          description: Mensajes.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data: { type: array, items: { $ref: '#/components/schemas/PaulaMessage' } }
-                  hasMore: { type: boolean }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-  /admin/paula/conversations/{id}/messages/{messageId}:
-    delete:
-      tags: [Paula]
-      operationId: paulaEliminarMensaje
-      summary: Elimina (lógicamente) un mensaje del asesor
-      description: |
-        Permiso `conversations.operate`. Solo mensajes con rol asesor (incluye notas internas). Los elimina su autor o
-        quien tenga `conversations.assign` (supervisor/administrador). Es una eliminación lógica: el contenido se
-        conserva en la base de Paula para auditoría y deja de exponerse. Idempotente. Si el mensaje ya salió por
-        WhatsApp, la persona puede seguir viéndolo en su teléfono. Auditoría: `MESSAGE_DELETED` (Paula) y
-        `PAULA_DELETE_MESSAGE` (portal).
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - { name: messageId, in: path, required: true, schema: { type: string } }
-        - { name: reason, in: query, required: false, description: Motivo opcional (máx. 300)., schema: { type: string, maxLength: 300 } }
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { description: Mensaje (ya marcado como eliminado)., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaulaMessage' } } } } } }
-        '403': { description: Sin permiso, el mensaje no es de un asesor o pertenece a otro usuario. }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-  /admin/paula/conversations/{id}/audit:
-    get:
-      tags: [Paula]
-      operationId: paulaAuditoriaConversacion
-      summary: Línea de tiempo de auditoría de una conversación
-      description: |
-        Eventos de la tabla `audit_events` de Paula para esa sesión, en orden cronológico (máx. 500). Solo supervisor o
-        administrador: exige `X-Actor-Id` con permiso `conversations.assign` (o SUPERADMIN).
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200':
-          description: Eventos.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id: { type: string }
-                        action: { type: string, example: CONVERSATION_TAKEN }
-                        actorType: { type: string, example: USER }
-                        actorName: { type: string, nullable: true }
-                        at: { type: string, format: date-time }
-        '403': { description: Sin actor válido o sin permiso de supervisor/administrador. }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-    post:
-      tags: [Paula]
-      operationId: paulaEnviarMensaje
-      summary: Responde como asesor (se encola para WhatsApp)
-      description: |
-        Permiso `conversations.operate`; debe ser el asesor asignado salvo que tenga `conversations.assign`.
-        Exige modo Asesor (MANUAL). En una transacción guarda el mensaje (`advisor`, OUTBOUND, PENDING), lo encola en
-        `outbound_messages` y actualiza el resumen de la sesión. Idempotente por `clientMessageId`: si ya existe en la
-        sesión, devuelve el mensaje existente sin volver a encolar.
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string, minLength: 1, maxLength: 4096 }
-                clientMessageId: { type: string, maxLength: 100 }
-            example: { text: 'Hola, ya reviso tu caso.', clientMessageId: 7f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f }
-      responses:
-        '201': { description: Mensaje encolado., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaulaMessage' } } } } } }
-        '403': { description: Sin actor válido, sin permiso o no es el asesor asignado. }
-        '409': { description: No está en modo Asesor, no está tomada o está cerrada. }
-  /admin/paula/conversations/{id}/take:
-    post:
-      tags: [Paula]
-      operationId: paulaTomar
-      summary: Toma la conversación (modo Asesor)
-      description: |
-        Permiso `conversations.operate`. Asigna al actor, pasa a MANUAL y, si estaba cerrada por inactividad hace menos de
-        24 h (`reactivable`), la reabre. 409 si la tiene otro asesor (salvo con `conversations.assign`) o si está cerrada y
-        no es reactivable.
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { $ref: '#/components/responses/PaulaConversacion' }
-        '403': { description: Sin actor válido o sin permiso. }
-        '409': { description: Ya asignada a otro asesor o cerrada sin posibilidad de reactivar. }
-  /admin/paula/conversations/{id}/assign:
-    post:
-      tags: [Paula]
-      operationId: paulaAsignar
-      summary: Asigna la conversación a otro usuario activo del portal
-      description: Permiso `conversations.assign`.
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [userId], properties: { userId: { type: string, format: uuid } } }
-      responses:
-        '200': { $ref: '#/components/responses/PaulaConversacion' }
-        '400': { description: El usuario no existe o no está activo. }
-        '403': { description: Sin actor válido o sin permiso. }
-        '409': { description: Conversación cerrada. }
-  /admin/paula/conversations/{id}/notes:
-    post:
-      tags: [Paula]
-      operationId: paulaNota
-      summary: Nota interna (no se envía al cliente)
-      description: Permiso `conversations.operate`.
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 4096 } } }
-      responses:
-        '201': { description: Nota guardada., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaulaMessage' } } } } } }
-        '403': { description: Sin actor válido o sin permiso. }
-        '409': { description: Conversación cerrada. }
-  /admin/paula/conversations/{id}/return:
-    post:
-      tags: [Paula]
-      operationId: paulaDevolver
-      summary: Devuelve la conversación a Paula (menú)
-      description: |
-        Permiso `conversations.operate`. Modo AUTOMATIC, flujo MENU_PRINCIPAL, contexto vacío, sin asesor. Encola y guarda
-        el aviso "Te devolvemos con Paula 🤖. Escribe *menú* para ver las opciones."
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { $ref: '#/components/responses/PaulaConversacion' }
-        '403': { description: Sin actor válido o sin permiso. }
-        '409': { description: Conversación cerrada. }
-  /admin/paula/conversations/{id}/close:
-    post:
-      tags: [Paula]
-      operationId: paulaCerrar
-      summary: Cierra la conversación (motivo MANUAL)
-      description: Permiso `conversations.operate`.
-      parameters:
-        - $ref: '#/components/parameters/PaulaSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { $ref: '#/components/responses/PaulaConversacion' }
-        '403': { description: Sin actor válido o sin permiso. }
-        '409': { description: Ya estaba cerrada. }
-  /admin/paula/directory:
-    get:
-      tags: [Paula]
-      operationId: paulaDirectorio
-      summary: Directorio de @username → teléfono y NIT (máx. 500, sin eliminados)
-      parameters:
-        - { name: q, in: query, required: false, description: 'Busca en @username, NIT, teléfono o nombre.', schema: { type: string, maxLength: 100 } }
-        - { name: filter, in: query, required: false, schema: { type: string, enum: [all, pending, authorized, not_authorized], default: all } }
-      responses:
-        '200':
-          description: Entradas.
-          content:
-            application/json:
-              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaulaDirectoryItem' } } } }
-    post:
-      tags: [Paula]
-      operationId: paulaDirectorioCrear
-      summary: Crea una entrada (o reactiva un @username eliminado)
-      description: Permiso `conversations.operate`. `username` se guarda sin '@' y en mayúsculas; el teléfono en E.164 con '+'. 409 si el usuario o el teléfono ya existen.
-      parameters:
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PaulaDirectoryInput' }
-            example: { username: '@ivancho97', phoneE164: '573001234567', nit: '900123456', displayName: Iván Pérez }
-      responses:
-        '201': { description: Creada., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaulaDirectoryItem' } } } } } }
-        '403': { description: Sin actor válido o sin permiso. }
-        '409': { description: Usuario o teléfono ya registrados. }
-  /admin/paula/directory/{id}:
-    patch:
-      tags: [Paula]
-      operationId: paulaDirectorioEditar
-      summary: Edita una entrada
-      description: Permiso `conversations.operate`. Enviar `phoneE164` vacío lo borra (queda pendiente).
-      parameters:
-        - $ref: '#/components/parameters/IdRuta'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PaulaDirectoryInput' }
-      responses:
-        '200': { description: Actualizada., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaulaDirectoryItem' } } } } } }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-        '409': { description: Usuario o teléfono ya registrados. }
-    delete:
-      tags: [Paula]
-      operationId: paulaDirectorioEliminar
-      summary: Elimina una entrada (borrado lógico)
-      description: Permiso `conversations.assign`.
-      parameters:
-        - $ref: '#/components/parameters/IdRuta'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { description: Eliminada., content: { application/json: { example: { data: { id: 3f2e1d0c-9b8a-4766-8554-433221100fed } } } } }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-  /admin/paula/directory/{id}/auth-status:
-    patch:
-      tags: [Paula]
-      operationId: paulaDirectorioAutorizacion
-      summary: Autoriza o desautoriza una entrada
-      description: Permiso `conversations.assign`.
-      parameters:
-        - $ref: '#/components/parameters/IdRuta'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [status], properties: { status: { type: string, enum: [AUTHORIZED, NOT_AUTHORIZED] } } }
-      responses:
-        '200': { description: Actualizada., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaulaDirectoryItem' } } } } } }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-  /admin/valeri/status:
-    get:
-      tags: [Valeri]
-      operationId: valeriEstado
-      summary: Estado de la conexión con Valeri y de su cola de salida
-      responses:
-        '200':
-          description: Estado.
-          content:
-            application/json:
-              example:
-                data: { configured: true, queue: { pending: 0, sending: 0, sent: 12, failed: 0, oldestPendingAgeMs: 0 } }
-  /admin/valeri/conversations:
-    get:
-      tags: [Valeri]
-      operationId: valeriConversaciones
-      summary: Bandejas de conversaciones de Valeri
-      description: |
-        `view`: `all`, `mine` (asignadas a `jan-<X-Actor-Id>`), `unassigned` (abiertas en modo Asesor sin asignar: la
-        persona pidió asesor), `closed` y `attention` (abiertas en Agente IA o en Asesor sin asignar; alimenta la campana).
-        Filtros `status` (ACTIVE | CLOSED), `mode` (AUTOMATIC = menú, AGENT = `agent_mode` con modo AUTOMATIC, MANUAL) y `q`
-        (nombre, número o id). Paginación con `limit` + `offset` (`hasMore`, `nextOffset`). Sin `view` responde todas, con
-        los campos de siempre más los de la consola (compatible con la versión anterior).
-        Si la base de Valeri no está configurada responde `data: []` y `configured: false`.
-        Filtro `agentKind` (`rrhh` | `prueba` | `vial`): deja solo las conversaciones de ese agente IA. Ejemplo:
-        `GET /admin/valeri/conversations?agentKind=prueba` (Agente de prueba, habilidad `agente_prueba`). Requiere token.
-      parameters:
-        - { name: agentKind, in: query, required: false, description: 'Tipo de agente IA (`sessions.agent_kind`). Lista cerrada; otro valor responde 400.', schema: { type: string, enum: [rrhh, vial, prueba] } }
-        - { name: view, in: query, required: false, schema: { type: string, enum: [all, mine, unassigned, closed, attention], default: all } }
-        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
-        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
-        - { name: status, in: query, required: false, schema: { type: string, enum: [ACTIVE, CLOSED] } }
-        - { name: mode, in: query, required: false, schema: { type: string, enum: [AUTOMATIC, AGENT, MANUAL] } }
-        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 } }
-        - { name: X-Actor-Id, in: header, required: false, description: Necesario para `view=mine`., schema: { type: string, format: uuid } }
-      responses:
-        '200':
-          description: Conversaciones.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data: { type: array, items: { $ref: '#/components/schemas/ValeriConversation' } }
-                  fetchedAt: { type: string, format: date-time }
-                  configured: { type: boolean }
-                  hasMore: { type: boolean }
-                  nextOffset: { type: integer, nullable: true }
-  /admin/valeri/conversations/{id}/messages:
-    get:
-      tags: [Valeri]
-      operationId: valeriMensajes
-      summary: Mensajes de una conversación (orden cronológico; incluye notas internas)
-      description: |
-        Para la consola: las notas internas llegan con `from: note`. Las demás lecturas del portal (`/admin/conversations`,
-        tablero) excluyen las notas (`visibility = INTERNAL`).
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-      responses:
-        '200': { description: Mensajes., content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ValeriMessage' } } } } } } }
-        '400': { description: El id no es un UUID. }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-    post:
-      tags: [Valeri]
-      operationId: valeriEnviarMensaje
-      summary: Responde como asesor (se encola para WhatsApp)
-      description: |
-        Permiso `conversations.operate`; debe ser el asesor asignado salvo que tenga `conversations.assign`. Exige modo
-        Asesor (MANUAL). En una transacción guarda el mensaje (`role = advisor`, OUTBOUND, `delivery_status = PENDING`) y lo
-        encola en `outbound_messages`. Idempotente por `clientMessageId`.
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string, minLength: 1, maxLength: 4096 }
-                clientMessageId: { type: string, maxLength: 100 }
-      responses:
-        '201': { description: Mensaje encolado., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/ValeriMessage' } } } } } }
-        '403': { description: Sin actor válido, sin permiso o no es el asesor asignado. }
-        '409': { description: No está en modo Asesor, no está tomada o está cerrada. }
-  /admin/valeri/conversations/{id}/audit:
-    get:
-      tags: [Valeri]
-      operationId: valeriAuditoriaConversacion
-      summary: Línea de tiempo de auditoría (audit_events de Valeri)
-      description: Solo supervisor o administrador (`conversations.assign` o SUPERADMIN). Máx. 500 eventos.
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { description: 'Eventos: id, action, actorType, actorName, at.' }
-        '403': { description: Sin actor válido o sin permiso de supervisor/administrador. }
-        '404': { $ref: '#/components/responses/NoEncontrado' }
-  /admin/valeri/conversations/{id}/take:
-    post:
-      tags: [Valeri]
-      operationId: valeriTomar
-      summary: Toma la conversación (modo Asesor)
-      description: |
-        Permiso `conversations.operate`. `mode = MANUAL`, `assigned_to = jan-<uuid>`. Si estaba cerrada por inactividad
-        (TIMEOUT) dentro de 24 h, la reabre. Auditoría `CONVERSATION_TAKEN` / `REASSIGNED` (+ `REACTIVATED`).
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { $ref: '#/components/responses/ValeriConversacion' }
-        '403': { description: Sin actor válido o sin permiso. }
-        '409': { description: Ya asignada a otro asesor o cerrada sin posibilidad de reactivar. }
-  /admin/valeri/conversations/{id}/assign:
-    post:
-      tags: [Valeri]
-      operationId: valeriAsignar
-      summary: Asigna la conversación a otro usuario activo del portal
-      description: Permiso `conversations.assign`. Auditoría `ASSIGNED` / `REASSIGNED`.
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [userId], properties: { userId: { type: string, format: uuid } } }
-      responses:
-        '200': { $ref: '#/components/responses/ValeriConversacion' }
-        '400': { description: El usuario no existe o no está activo. }
-        '409': { description: Conversación cerrada. }
-  /admin/valeri/conversations/{id}/notes:
-    post:
-      tags: [Valeri]
-      operationId: valeriNota
-      summary: Nota interna (no se envía al cliente; nunca pasa por outbound_messages)
-      description: Permiso `conversations.operate` (asesor asignado o supervisor). Auditoría `NOTE_ADDED`.
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 4096 } } }
-      responses:
-        '201': { description: Nota guardada., content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/ValeriMessage' } } } } } }
-        '409': { description: Conversación cerrada. }
-  /admin/valeri/conversations/{id}/return:
-    post:
-      tags: [Valeri]
-      operationId: valeriDevolver
-      summary: Devuelve la conversación al bot (menú de Valeri)
-      description: |
-        Permiso `conversations.operate`. `mode = AUTOMATIC`, `agent_mode = false`, sin asesor, `advisor_requested_at = NULL`.
-        Guarda y encola el aviso de cierre de la atención ("✅ Tu conversación con nuestro equipo de atención ha finalizado…").
-        Auditoría `RETURNED_TO_BOT`.
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { $ref: '#/components/responses/ValeriConversacion' }
-        '409': { description: Conversación cerrada. }
-  /admin/valeri/conversations/{id}/close:
-    post:
-      tags: [Valeri]
-      operationId: valeriCerrar
-      summary: Cierra la conversación (motivo MANUAL)
-      description: Permiso `conversations.operate`. Auditoría `SESSION_CLOSED`.
-      parameters:
-        - $ref: '#/components/parameters/ValeriSesion'
-        - $ref: '#/components/parameters/PaulaActor'
-      responses:
-        '200': { $ref: '#/components/responses/ValeriConversacion' }
-        '409': { description: Ya estaba cerrada. }
   /admin/desarrollo/acceso:
     get:
-      tags: ['Desarrollo (solo pruebas)']
+      tags: [Desarrollo]
       operationId: desarrolloAcceso
       summary: Indica si el usuario de la sesión puede usar el estudio Desarrollo
       description: 'Toma el usuario del JWT y compara su correo (sin distinguir mayúsculas) con la variable de entorno `DESARROLLO_EMAILS` (lista separada por comas; vacía = nadie). Nunca responde 403: devuelve `allowed: false`.'
@@ -2414,7 +1912,7 @@ paths:
         '401': { description: Sin sesión válida. }
   /admin/desarrollo/flujos:
     get:
-      tags: ['Desarrollo (solo pruebas)']
+      tags: [Desarrollo]
       operationId: desarrolloListarFlujos
       summary: Lista los agentes vigentes con el estado de su flujo
       description: Solo para correos incluidos en `DESARROLLO_EMAILS`; si no, 403 "No disponible".
@@ -2455,7 +1953,7 @@ paths:
         required: true
         schema: { type: string, format: uuid }
     get:
-      tags: ['Desarrollo (solo pruebas)']
+      tags: [Desarrollo]
       operationId: desarrolloObtenerFlujo
       summary: Devuelve el agente y su flujo (null si aún no tiene)
       responses:
@@ -2482,7 +1980,7 @@ paths:
         '403': { description: No disponible. }
         '404': { description: Agente no encontrado. }
     put:
-      tags: ['Desarrollo (solo pruebas)']
+      tags: [Desarrollo]
       operationId: desarrolloGuardarFlujo
       summary: Crea o actualiza (upsert) el flujo del agente
       description: 'Cada guardado incrementa `version` y registra auditoría `DESARROLLO_FLUJO_CREADO` / `DESARROLLO_FLUJO_ACTUALIZADO` (solo versión, estado y número de nodos; nunca la definición). Límites: 512 KB y 200 nodos. Si algún nodo trae campos `token`, `secret` o `password` (o un valor con forma de credencial) responde 400: los secretos no se guardan, solo el nombre de la variable de entorno.'
@@ -2583,30 +2081,6 @@ components:
       schema:
         type: string
         format: uuid
-    PaulaSesion:
-      name: id
-      in: path
-      required: true
-      description: 'Id de la sesión de Paula (texto, por ejemplo `SES#01J...`; codificar `#` como `%23`).'
-      schema:
-        type: string
-        maxLength: 120
-    PaulaActor:
-      name: X-Actor-Id
-      in: header
-      required: false
-      description: 'No hace falta enviarlo: el servidor lo sobrescribe con el id del usuario del token (que debe tener el permiso requerido o ser SUPERADMIN).'
-      schema:
-        type: string
-        format: uuid
-    ValeriSesion:
-      name: id
-      in: path
-      required: true
-      description: UUID de la sesión de Valeri (`sessions.id`).
-      schema:
-        type: string
-        format: uuid
   responses:
     SinPermiso:
       description: El usuario del token no tiene el permiso requerido (`conversations.operate`) ni es SUPERADMIN.
@@ -2618,22 +2092,6 @@ components:
       content:
         application/json:
           example: { statusCode: 401, message: 'Tu sesión venció, inicia sesión de nuevo.', error: Unauthorized }
-    ValeriConversacion:
-      description: Conversación actualizada.
-      content:
-        application/json:
-          schema:
-            type: object
-            properties:
-              data: { $ref: '#/components/schemas/ValeriConversation' }
-    PaulaConversacion:
-      description: Conversación actualizada.
-      content:
-        application/json:
-          schema:
-            type: object
-            properties:
-              data: { $ref: '#/components/schemas/PaulaConversation' }
     OkEliminado:
       description: Recurso eliminado.
       content:
@@ -2766,107 +2224,6 @@ components:
           type: object
           nullable: true
           properties: { id: { type: string }, ref: { type: string }, code: { type: string }, name: { type: string } }
-    ValeriConversation:
-      type: object
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string }
-        phone: { type: string, example: '••• ••• 4567' }
-        status: { type: string, enum: [Activa, Cerrada] }
-        rawStatus: { type: string, enum: [ACTIVE, CLOSED] }
-        mode: { type: string, enum: [AUTOMATIC, AGENT, MANUAL], description: 'AGENT = agent_mode con modo AUTOMATIC.' }
-        modeLabel: { type: string, enum: ['Valeri (menú)', 'Agente IA', 'Asesor'] }
-        agentKind: { type: string, enum: [rrhh, vial, prueba], nullable: true, description: Tipo de agente IA de la conversación; null si no usa agente. }
-        agentKindLabel: { type: string, enum: ['Agente IA (RR. HH.)', Novedades viales, Agente de prueba], nullable: true }
-        assignedTo: { type: string, nullable: true, description: '`jan-<uuid del usuario del portal>`.' }
-        assignedToName: { type: string, nullable: true }
-        needsAdvisor: { type: boolean, description: Modo Asesor sin asignar y abierta (la persona pidió asesor). }
-        advisorRequestedAt: { type: string, format: date-time, nullable: true }
-        reactivable: { type: boolean, description: Cerrada por inactividad hace menos de 24 h. }
-        version: { type: integer }
-        messageCount: { type: integer }
-        verified: { type: boolean }
-        verifiedAt: { type: string, format: date-time, nullable: true }
-        phoneDeclared: { type: string, nullable: true }
-        startedAt: { type: string, format: date-time }
-        lastActivityAt: { type: string, format: date-time }
-        closedAt: { type: string, format: date-time, nullable: true }
-        closeReason: { type: string, nullable: true, example: Cerrada por un asesor }
-        lastPreview: { type: string, description: Último mensaje público (las notas internas no cuentan). }
-        last: { type: string, description: Igual a lastPreview (compatibilidad). }
-        lastFrom: { type: string, enum: [user, bot, advisor] }
-    ValeriMessage:
-      type: object
-      properties:
-        id: { type: string, format: uuid }
-        from: { type: string, enum: [user, bot, advisor, note, system] }
-        type: { type: string, example: text }
-        text: { type: string }
-        at: { type: string, format: date-time }
-        authorName: { type: string, nullable: true }
-        authorId: { type: string, nullable: true, description: '`jan-<uuid>` para mensajes y notas del asesor.' }
-        deliveryStatus: { type: string, nullable: true, enum: [PENDING, SENT, FAILED, null] }
-        deleted: { type: boolean, description: Siempre false (Valeri no elimina mensajes). }
-    PaulaConversation:
-      type: object
-      properties:
-        id: { type: string, example: 'SES#01JABCDXYZ' }
-        name: { type: string, example: Iván Pérez }
-        phone: { type: string, example: '••• ••• 4567' }
-        nit: { type: string, nullable: true, example: '••••••3456' }
-        thirdPartyName: { type: string, nullable: true }
-        status: { type: string, enum: [Activa, Cerrada, Pendiente] }
-        rawStatus: { type: string, example: ACTIVE, description: 'CREATED | ACTIVE | PENDING_TIMEOUT | CLOSED | ERROR' }
-        mode: { type: string, enum: [AUTOMATIC, AGENT, MANUAL] }
-        modeLabel: { type: string, enum: ['Paula (menú)', 'Agente IA', 'Asesor'] }
-        assignedTo: { type: string, nullable: true, description: 'Id del usuario en la base de Paula (`jan-<uuid del portal>` si lo asignó este portal).' }
-        assignedToName: { type: string, nullable: true }
-        flow: { type: string, nullable: true, example: MENU_PRINCIPAL }
-        startedAt: { type: string, format: date-time }
-        lastActivityAt: { type: string, format: date-time }
-        closedAt: { type: string, format: date-time, nullable: true }
-        closeReason: { type: string, nullable: true, example: Cerrada por inactividad }
-        messageCount: { type: integer }
-        last: { type: string }
-        lastFrom: { type: string, enum: [user, bot, advisor] }
-        version: { type: integer }
-        reactivable: { type: boolean, description: Cerrada por inactividad hace menos de 24 h desde el último mensaje del cliente. }
-        needsAdvisor: { type: boolean, description: Modo Asesor sin asignar y no cerrada. }
-    PaulaMessage:
-      type: object
-      properties:
-        id: { type: string, example: 'MSG#7c1b2a3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' }
-        from: { type: string, enum: [user, bot, advisor, note, system] }
-        type: { type: string, example: text }
-        text: { type: string }
-        at: { type: string, format: date-time }
-        authorName: { type: string, nullable: true }
-        authorId: { type: string, nullable: true, description: 'Id del autor en la base de Paula (`jan-<uuid del usuario del portal>`).' }
-        deleted: { type: boolean }
-        deletedAt: { type: string, format: date-time, nullable: true }
-        deliveryStatus: { type: string, nullable: true, enum: [PENDING, SENT, DELIVERED, READ, FAILED, null] }
-    PaulaDirectoryItem:
-      type: object
-      properties:
-        id: { type: string, format: uuid }
-        username: { type: string, example: IVANCHO97 }
-        phone: { type: string, example: '••• ••• 4567' }
-        phoneE164: { type: string, nullable: true, example: '+573001234567' }
-        nit: { type: string, nullable: true }
-        bsuid: { type: string, nullable: true, description: Identificador de WhatsApp (único). }
-        displayName: { type: string, nullable: true }
-        authStatus: { type: string, enum: [AUTHORIZED, NOT_AUTHORIZED] }
-        state: { type: string, enum: [pending, authorized, not_authorized] }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
-    PaulaDirectoryInput:
-      type: object
-      properties:
-        username: { type: string, maxLength: 100, description: Obligatorio al crear. }
-        phoneE164: { type: string, maxLength: 30 }
-        nit: { type: string, maxLength: 50 }
-        bsuid: { type: string, maxLength: 200, description: Identificador de WhatsApp; único (409 si ya existe). }
-        displayName: { type: string, maxLength: 200 }
     Error:
       type: object
       description: |
@@ -3367,12 +2724,14 @@ components:
         otp_expiration: { description: 'Vencimiento del código (ISO o epoch en s/ms).' }
     ConsultarConversacionesDto:
       type: object
+      required: [agentId]
       properties:
         agentId:
           type: string
+          minLength: 1
           maxLength: 80
-          description: 'Id del agente: UUID, código (`valeri`, `paula`) o referencia (`AGT-0002`). Vacío o ausente = todos los agentes.'
-          example: valeri
+          description: 'Obligatorio. Id del agente: UUID, código (`valeri`, `paula`) o referencia (`AGT-0004`).'
+          example: AGT-0004
         limit:
           type: integer
           minimum: 1

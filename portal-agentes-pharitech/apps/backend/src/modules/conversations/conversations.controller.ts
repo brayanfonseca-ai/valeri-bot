@@ -9,22 +9,21 @@ import { AGENTES_CON_FUENTE_PROPIA, AgentStoreSource } from './agent-store.sourc
 /**
  * Conversaciones TRANSVERSALES (todos los agentes). SOLO LECTURA.
  *
- * - `agentId` con el id del agente (UUID, codigo `valeri` o referencia `AGT-0002`) => solo ese agente.
- * - `agentId` vacio ("") o ausente => todos los agentes registrados en el portal.
+ * - `agentId` es OBLIGATORIO: id del agente (UUID, codigo `valeri` o referencia `AGT-0004`) => todas
+ *   las conversaciones de ese agente, sea Valeri, Paula o un agente nuevo de ingesta.
  *
- * Cada agente aporta sus conversaciones desde su propia fuente. Hoy solo Valeri tiene fuente real
- * (base `valeri_bot`); los demas aparecen en `sources` con estado `SIN_FUENTE` hasta conectarlos.
+ * Cada agente aporta sus conversaciones desde su propia fuente; si no tiene, sale en `sources` como `SIN_FUENTE`.
  */
 export class ConsultarConversacionesDto {
-  @IsOptional() @IsString() @MaxLength(80)
-  agentId?: string;
+  @IsString({ message: 'agentId es obligatorio' }) @IsNotEmpty({ message: 'agentId es obligatorio' }) @MaxLength(80)
+  agentId!: string;
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500)
   limit?: number;
 }
 
 export class ConsultarMensajesDto {
-  @IsString() @IsNotEmpty() @MaxLength(80)
+  @IsString({ message: 'agentId es obligatorio' }) @IsNotEmpty({ message: 'agentId es obligatorio' }) @MaxLength(80)
   agentId!: string;
 
   /** UUID en Valeri; en Paula es texto (SES#...). Se valida por agente en messages(). */
@@ -86,9 +85,9 @@ export class ConversationsController {
   @HttpCode(200)
   async search(@Body() dto: ConsultarConversacionesDto) {
     const limit = dto.limit ?? 200;
-    const agentes: AgentRow[] = dto.agentId?.trim()
-      ? [await this.agente(dto.agentId)]
-      : await this.prisma.agent.findMany({ select: { id: true, ref: true, code: true, name: true, type: true }, orderBy: { name: 'asc' } });
+    // `@IsNotEmpty` deja pasar "   "; un agentId de solo espacios tambien es 400.
+    if (!dto.agentId.trim()) throw new BadRequestException(['agentId es obligatorio']);
+    const agentes: AgentRow[] = [await this.agente(dto.agentId)];
 
     const data: Record<string, unknown>[] = [];
     const sources: { agentId: string; code: string; name: string; status: 'OK' | 'SIN_FUENTE' | 'ERROR'; count: number; error?: string }[] = [];
