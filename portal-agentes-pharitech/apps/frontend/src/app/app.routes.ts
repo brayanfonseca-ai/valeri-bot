@@ -44,6 +44,11 @@ export const routes: Routes = [
         ],
       },
       {
+        // Mismo acceso que Desarrollo (DESARROLLO_EMAILS). Contenido pendiente de definir.
+        path: 'conexiones', canActivate: [desarrolloGuard], title: 'Conexiones',
+        loadComponent: () => import('./features/conexiones/conexiones').then((m) => m.Conexiones),
+      },
+      {
         path: 'habilidades', title: 'Habilidades', canActivate: [permGuard], data: { perm: ['skills.manage', 'agents.read'] },
         loadComponent: () => import('./features/skills/skills').then((m) => m.Skills),
       },

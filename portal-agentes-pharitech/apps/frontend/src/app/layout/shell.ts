@@ -45,6 +45,7 @@ export const NAV: NavGroup[] = [
     { label: 'Conversaciones', path: '/conversaciones', icon: 'chat', consoles: true, match: BANDEJAS },
     { label: 'Empresas', path: '/empresas', icon: 'building', perm: 'agents.read' },
     { label: 'Desarrollo', path: '/desarrollo', icon: 'flow', desarrollo: true },
+    { label: 'Conexiones', path: '/conexiones', icon: 'webhook', desarrollo: true },
   ] },
   { key: 'accesos', title: 'Usuarios y accesos', icon: 'shield', items: [
     { label: 'Usuarios del portal', path: '/configuracion/usuarios', icon: 'users', perm: 'users.read' },
