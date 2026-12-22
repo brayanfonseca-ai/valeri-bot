@@ -254,10 +254,13 @@
 
   <!-- Probar flujo -->
   @if (testing()) {
-    <div class="chat" role="dialog" aria-label="Probar flujo (simulado)">
+    <div class="chat" [class.full]="chatFull()" role="dialog" aria-label="Probar flujo (simulado)">
       <header>
         <b>Probar flujo</b> <span class="tag" [class.tone-orange]="!agenteReal()" [class.tone-green]="agenteReal()">{{ agenteReal() ? 'AgentCore real' : 'Simulado' }}</span>
         <button type="button" class="x" (click)="startTest()" aria-label="Reiniciar prueba" title="Reiniciar"><ph-icon name="actualizar" [size]="15" /></button>
+        <button type="button" class="x expand" (click)="toggleChatFull()" [attr.aria-pressed]="chatFull()"
+          [attr.aria-label]="chatFull() ? 'Salir de pantalla completa' : 'Ampliar a pantalla completa'"
+          [title]="chatFull() ? 'Salir de pantalla completa (Esc)' : 'Ampliar a pantalla completa'">{{ chatFull() ? '🗗' : '⛶' }}</button>
         <button type="button" class="x" (click)="closeTest()" aria-label="Cerrar prueba"><ph-icon name="close" [size]="15" /></button>
       </header>
       @if (hayAgenteReal()) {

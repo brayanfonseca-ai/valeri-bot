@@ -531,7 +531,12 @@ export class FlowEditor implements OnInit {
     this.sim.start();
     this.sync();
   }
-  protected closeTest() { this.testing.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; this.pensando.set(false); this.agentSession = null; }
+  protected closeTest() { this.testing.set(false); this.chatFull.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; this.pensando.set(false); this.agentSession = null; }
+  /** Chat de prueba a pantalla completa (estilo ChatGPT). Esc vuelve a la ventana pequeña. */
+  protected readonly chatFull = signal(false);
+  protected toggleChatFull() { this.chatFull.update((v) => !v); }
+  @HostListener('window:keydown.escape')
+  protected escChat() { if (this.chatFull()) this.chatFull.set(false); }
   protected setAgenteReal(v: boolean) { this.agenteReal.set(v); this.sim?.setAgenteReal(v); }
 
   /** Envía el mensaje al agente real y muestra su respuesta (o un error legible). */
