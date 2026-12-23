@@ -21,12 +21,19 @@ type Fila = Prisma.ConnectionGetPayload<{ include: { owner: { select: { id: true
 type Config = Record<string, unknown>;
 
 /** Campos del nodo del editor que vienen de la conexión (el servidor los sobrescribe al guardar y publicar). */
-export const CAMPOS_VINCULADOS: Record<'canal' | 'agente_ia', string[]> = {
+export const CAMPOS_VINCULADOS: Record<'canal' | 'agente_ia' | 'webhook', string[]> = {
   canal: ['canalTipo', 'nombreNumero', 'phoneNumberId', 'wabaId', 'tokenVar'],
   agente_ia: ['harnessArn', 'qualifier'],
+  webhook: ['entradaTipo', 'path', 'verifyTokenVar', 'evento'],
 };
 /** Valor de `tokenVar` en un Canal vinculado: el secreto vive cifrado en la conexión, no en una variable de entorno. */
 export const tokenVarDe = (ref: string) => `CONEXION:${ref}`;
+/** Token de verificación del webhook de Meta (secreto `verifyToken` cifrado en la conexión). */
+export const verifyVarDe = (ref: string) => `CONEXION:${ref}:VERIFY`;
+/** Ruta del webhook de una conexión de Meta: la definida en la conexión o una derivada de su referencia. */
+export const webhookPathDe = (ref: string, config: Record<string, unknown>) =>
+  txtSeguro(config['webhookPath']) || `/webhook/meta/${ref.toLowerCase()}`;
+function txtSeguro(v: unknown) { return (v === undefined || v === null ? '' : String(v)).trim(); }
 
 const txt = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim();
 
@@ -385,6 +392,17 @@ export class ConexionesService {
     return { arn: txt(config['harnessArn']), qualifier: txt(config['qualifier']) || undefined, opciones: await this.opcionesAgentcore(c.ref, config) };
   }
 
+  /**
+   * Credencial AWS fijada en un Agente IA: valida acceso y estado y devuelve región y, en modo 'claves', las claves
+   * descifradas (undefined = cadena estándar del servidor). Nunca sale del servidor.
+   */
+  async paraCredencialAws(conexionId: string, userId: string) {
+    const a = await this.conexionUsable(conexionId, userId);
+    if (a.tipo !== 'AWS') throw new BadRequestException(`La conexión ${a.ref} no es de tipo AWS.`);
+    const config = (a.config ?? {}) as Config;
+    return { region: txt(config['region']) || undefined, credentials: this.credencialesAws(a) };
+  }
+
   /** Conexión ACTIVE y visible para el usuario; si no, 400 «Conexión no disponible». */
   private async conexionUsable(id: string, userId: string) {
     const admin = await this.access.esAdmin(userId);
@@ -405,7 +423,21 @@ export class ConexionesService {
     const cache = new Map<string, Awaited<ReturnType<ConexionesService['conexionUsable']>>>();
     let vinculados = 0;
     const nuevos = [];
-    for (const n of nodos) {
+    for (const n0 of nodos) {
+      let n = n0;
+      // Credencial AWS de un Agente IA (conexión AWS): se valida y se reescribe su texto; nunca se aceptan claves.
+      const awsId = txt(n?.data?.['awsConexionId']);
+      if (awsId) {
+        let a = cache.get(awsId);
+        if (!a) { a = await this.conexionUsable(awsId, userId); cache.set(awsId, a); }
+        if (a.tipo !== 'AWS') throw new BadRequestException(`La conexión ${a.ref} no es de tipo AWS: no puede ser la credencial del nodo ${n.id}.`);
+        if (n.type !== 'agente_ia') throw new BadRequestException(`El nodo ${n.id} no es un Agente IA: no puede usar la credencial AWS ${a.ref}.`);
+        const region = txt(((a.config ?? {}) as Config)['region']);
+        n = { ...n, data: { ...(n.data ?? {}), awsConexionId: a.id, awsConexionRef: a.ref, credencialAws: `${a.ref} · ${a.nombre}${region ? ` (${region})` : ''}` } };
+        vinculados++;
+      } else if (n?.data && txt(n.data['credencialAws'])) {
+        n = { ...n, data: { ...n.data, credencialAws: '' } };
+      }
       const id = txt(n?.data?.['conexionId']);
       if (!id) { nuevos.push(n); continue; }
       let c = cache.get(id);
@@ -413,8 +445,11 @@ export class ConexionesService {
       const config = (c.config ?? {}) as Config;
       const data: Record<string, unknown> = { ...(n.data ?? {}), conexionId: c.id, conexionRef: c.ref, conexionNombre: c.nombre };
       const tipoNodo = n.type === 'meta' || n.type === 'meta_whatsapp' ? 'canal' : n.type;
-      if (c.tipo === 'META_WHATSAPP') {
-        if (tipoNodo !== 'canal') throw new BadRequestException(`El nodo ${n.id} no es un Canal: no puede usar la conexión de WhatsApp ${c.ref}.`);
+      if (c.tipo === 'META_WHATSAPP' && tipoNodo === 'webhook') {
+        // Entrada (webhook) definida por la conexión de Meta: ruta y token de verificación no editables.
+        Object.assign(data, { entradaTipo: 'webhook', path: webhookPathDe(c.ref, config), verifyTokenVar: verifyVarDe(c.ref), evento: 'Mensaje entrante de WhatsApp' });
+      } else if (c.tipo === 'META_WHATSAPP') {
+        if (tipoNodo !== 'canal') throw new BadRequestException(`El nodo ${n.id} no es un Canal ni una Entrada: no puede usar la conexión de WhatsApp ${c.ref}.`);
         Object.assign(data, { canalTipo: 'whatsapp', nombreNumero: txt(config['nombreNumero']), phoneNumberId: txt(config['phoneNumberId']), wabaId: txt(config['wabaId']), tokenVar: tokenVarDe(c.ref) });
       } else if (c.tipo === 'AGENTCORE') {
         if (tipoNodo !== 'agente_ia') throw new BadRequestException(`El nodo ${n.id} no es un Agente IA: no puede usar la conexión AgentCore ${c.ref}.`);
@@ -434,9 +469,10 @@ export class ConexionesService {
     return {
       ...def,
       nodes: nodos.map((n) => {
-        if (!n?.data || !('conexionId' in n.data || 'conexionRef' in n.data || 'conexionNombre' in n.data)) return n;
+        if (!n?.data || !('conexionId' in n.data || 'conexionRef' in n.data || 'conexionNombre' in n.data || 'awsConexionId' in n.data)) return n;
         const data = { ...n.data };
         delete data['conexionId']; delete data['conexionRef']; delete data['conexionNombre'];
+        if ('awsConexionId' in data) { delete data['awsConexionId']; delete data['awsConexionRef']; data['credencialAws'] = ''; }
         return { ...n, data };
       }),
     };

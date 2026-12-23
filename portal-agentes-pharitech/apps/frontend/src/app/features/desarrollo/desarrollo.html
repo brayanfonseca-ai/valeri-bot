@@ -1,10 +1,9 @@
 <div class="head">
   <ph-confirm-dialog />
   <div>
-    <h1 class="page-title">Desarrollo <span class="tag tone-orange">Solo pruebas</span></h1>
+    <h1 class="page-title">Desarrollo</h1>
     <p class="page-sub">
-      Diseña con bloques cómo conversa cada agente: de dónde llegan los mensajes, qué responde, qué opciones ofrece
-      y cuándo pasa a una persona. Nada de lo que hagas aquí se envía a WhatsApp.
+      Diseña con bloques cómo conversa cada agente: qué responde, qué opciones ofrece y cuándo pasa a una persona.
     </p>
   </div>
   <button class="btn-grad small" type="button" (click)="toggleForm()" [attr.aria-expanded]="showForm()">
@@ -13,8 +12,8 @@
 </div>
 
 <ol class="steps" aria-label="Cómo funciona">
-  <li><b>1</b> Crea o elige un agente.</li>
-  <li><b>2</b> Arrastra bloques al lienzo y únelos (salida → entrada).</li>
+  <li><b>1</b> Crea o elige un agente: ya trae su Inicio listo.</li>
+  <li><b>2</b> Arrastra bloques al lienzo y únelos (punto de salida → bloque siguiente).</li>
   <li><b>3</b> Pulsa <i>Probar flujo</i> para conversar con él en un chat simulado.</li>
   <li><b>4</b> Guarda. Si no hay errores queda <i>Listo</i>.</li>
 </ol>
@@ -49,8 +48,8 @@
   <form class="form" id="form-nuevo-agente" (ngSubmit)="create()">
     <h3>Nuevo agente</h3>
     <div class="origen" role="radiogroup" aria-label="Cómo empezar">
-      <label><input type="radio" name="o" [checked]="origen() === 'blanco'" (change)="origen.set('blanco')" /> En blanco (te damos un flujo de ejemplo)</label>
-      <label><input type="radio" name="o" [checked]="origen() === 'plantilla'" (change)="origen.set('plantilla')" /> Desde plantilla</label>
+      <label><input type="radio" name="o" [checked]="origen() === 'blanco'" (change)="origen.set('blanco')" /> Empezar desde cero (solo el Inicio, tú agregas los pasos)</label>
+      <label><input type="radio" name="o" [checked]="origen() === 'plantilla'" (change)="origen.set('plantilla')" /> Usar una plantilla lista</label>
     </div>
     @if (origen() === 'plantilla') {
       <label class="wide">Plantilla
@@ -63,15 +62,16 @@
     }
     <div class="grid">
       <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="set('name', $event)" placeholder="Ej.: Jefe IA" required maxlength="80" /></label>
-      <label>Código único<input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="jefe_ia" required maxlength="40" /></label>
       <label>Tipo
         <select class="input" name="t" [ngModel]="f().type" (ngModelChange)="set('type', $event)">
           @for (t of tipos; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
         </select>
       </label>
       <label class="wide">Descripción<input class="input" name="d" [ngModel]="f().description" (ngModelChange)="set('description', $event)" placeholder="Qué hace y para quién" maxlength="300" /></label>
+      <label>Código interno <small class="muted">(se llena solo)</small><input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="jefe_ia" required maxlength="40" /></label>
     </div>
-    <p class="hint"><ph-icon name="shield" [size]="13" /> Se registra en el Catálogo sin habilidades ni políticas: nadie más lo ve hasta que lo configures.</p>
+    <p class="hint"><ph-icon name="check" [size]="13" /> JAN crea solo el <b>Inicio de la conversación</b> (la conexión que recibe los mensajes). Tú solo agregas los pasos.</p>
+    <p class="hint"><ph-icon name="shield" [size]="13" /> Queda en el Catálogo sin habilidades ni políticas: nadie más lo ve hasta que lo configures.</p>
     @if (formMsg()) { <p class="msg err" role="alert">{{ formMsg() }}</p> }
     <button class="btn-grad small" type="submit" [disabled]="busy()">{{ busy() ? 'Creando…' : 'Crear y abrir el editor' }}</button>
   </form>
@@ -218,7 +218,7 @@
             <span>Versión <b>{{ it.version }}</b></span>
             <span>Actualizado <b>{{ fecha(it.updatedAt) }}</b></span>
           } @else {
-            <span>Aún no tiene flujo: al abrirlo verás un ejemplo listo para editar.</span>
+            <span>Aún no tiene pasos: al abrirlo verás su Inicio listo para que agregues la conversación.</span>
           }
         </div>
         <footer>

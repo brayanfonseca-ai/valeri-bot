@@ -43,7 +43,10 @@ export function normalizarConfig(tipo: TipoConexion, entrada: Record<string, unk
   const c = { ...entrada };
   delete c[CLAVE_NOMBRES_SECRETOS];
   if (tipo === 'META_WHATSAPP') {
-    soloClaves(c, ['nombreNumero', 'phoneNumberId', 'wabaId', 'appId', 'version'], 'config');
+    soloClaves(c, ['nombreNumero', 'phoneNumberId', 'wabaId', 'appId', 'version', 'webhookPath'], 'config');
+    // Ruta del webhook (Entrada del flujo). Opcional: si falta se deriva de la referencia (/webhook/meta/con-0001).
+    const webhookPath = txt(c['webhookPath']);
+    if (webhookPath && !/^\/[A-Za-z0-9/_-]{2,120}$/.test(webhookPath)) err('webhookPath', 'debe empezar por / y usar solo letras, números, -, _ y /.');
     const nombreNumero = txt(c['nombreNumero']);
     if (!nombreNumero || nombreNumero.length > 80) err('nombreNumero', 'obligatorio (hasta 80 caracteres).');
     const phoneNumberId = txt(c['phoneNumberId']);
@@ -54,7 +57,7 @@ export function normalizarConfig(tipo: TipoConexion, entrada: Record<string, unk
     if (appId && !DIGITOS.test(appId)) err('appId', 'solo dígitos.');
     const version = txt(c['version']) || META_VERSION_DEFECTO;
     if (!VERSION_GRAPH.test(version)) err('version', 'formato vNN.N (por ejemplo v26.0).');
-    return { nombreNumero, phoneNumberId, wabaId, ...(appId ? { appId } : {}), version };
+    return { nombreNumero, phoneNumberId, wabaId, ...(appId ? { appId } : {}), version, ...(webhookPath ? { webhookPath } : {}) };
   }
   if (tipo === 'AGENTCORE') {
     soloClaves(c, ['harnessArn', 'qualifier', 'region', 'awsConnectionId'], 'config');

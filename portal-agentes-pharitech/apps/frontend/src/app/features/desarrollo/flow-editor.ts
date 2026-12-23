@@ -5,8 +5,8 @@ import { ApiService } from '../../core/api.service';
 import { Icon } from '../../shared/icon';
 import { msgOf } from './desarrollo';
 import {
-  CAMPOS_VINCULADOS, CANAL_TIPOS, Capacidad, ConexionDisponible, FlowConn, datosDeConexion, nodoParaConexion, refrescarConexiones, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
-  extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, sampleFlow, slugCodigo, uid, validate,
+  CAMPOS_VINCULADOS, CANAL_TIPOS, Capacidad, ConexionDisponible, FlowConn, datosAwsDeConexion, datosDeConexion, datosWebhookDeConexion, nodoParaConexion, refrescarConexiones, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
+  extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, slugCodigo, uid, validate,
 } from './flow-model';
 import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
 
@@ -81,8 +81,8 @@ export class FlowEditor implements OnInit {
   // ----- Conexiones definidas (módulo Conexiones) -----
   /** Conexiones ACTIVE visibles para el usuario (sin secretos). */
   protected readonly conexiones = signal<ConexionDisponible[]>([]);
-  /** Solo para la paleta: las de tipo AWS no se ofrecen como nodo (son credenciales de otras conexiones). */
-  protected readonly conexionesNodo = computed(() => this.conexiones().filter((c) => nodoParaConexion(c.tipo)));
+  /** Paleta: Meta crea Entrada + Canal, AgentCore crea un Agente IA y AWS fija la credencial de un Agente IA. */
+  protected readonly conexionesNodo = computed(() => this.conexiones().filter((c) => nodoParaConexion(c.tipo) || c.tipo === 'AWS'));
   protected readonly conexionesAdmin = signal(false);
   /** Nodos vinculados cuya conexión ya no está disponible (inactiva o no compartida). */
   protected readonly noDisponibles = signal<string[]>([]);
@@ -153,7 +153,8 @@ export class FlowEditor implements OnInit {
         this.nombre.set(r.data.flow.nombre);
         this.version.set(r.data.flow.version);
       } else {
-        this.def.set(sampleFlow(r.data.agent.code, r.data.agent.name));
+        // Agentes antiguos sin flujo: nacen igual que los nuevos, solo con el Inicio ya configurado.
+        this.def.set(flujoInicial(r.data.agent.code));
         this.nombre.set(`Flujo de ${r.data.agent.name}`);
         this.dirty.set(true);
       }
@@ -181,20 +182,58 @@ export class FlowEditor implements OnInit {
   // ---------- nodos vinculados a una conexión ----------
   protected conexionDe(n: FlowNode): string { return (n.data['conexionId'] ?? '').toString(); }
   /** ¿El campo viene de la conexión? Entonces es de solo lectura. */
-  protected bloqueado(n: FlowNode, key: string): boolean { return !!this.conexionDe(n) && (CAMPOS_VINCULADOS[n.type] ?? []).includes(key); }
+  protected bloqueado(n: FlowNode, key: string): boolean {
+    // La credencial AWS solo se fija arrastrando una conexión AWS: nunca se escribe a mano.
+    if (key === 'credencialAws') return true;
+    return !!this.conexionDe(n) && (CAMPOS_VINCULADOS[n.type] ?? []).includes(key);
+  }
   /** Texto de un campo bloqueado (en los select, la etiqueta de la opción). */
   protected valorVisible(n: FlowNode, f: FieldDef): string {
     const v = this.val(n, f.key);
     return f.kind === 'select' ? (f.options ?? []).find((o) => o.value === v)?.label ?? v : v;
   }
   protected conexionIcono(t: string) { return t === 'META_WHATSAPP' ? 'phone' : t === 'AGENTCORE' ? 'spark' : 'lock'; }
+  /**
+   * Conexión AWS: se fija como credencial del Agente IA seleccionado; si no hay uno seleccionado, del primero que no
+   * tenga credencial; si no hay ninguno, crea un Agente IA nuevo.
+   */
+  private addConexionAws(c: ConexionDisponible, at?: { x: number; y: number }) {
+    const agentes = this.def().nodes.filter((n) => n.type === 'agente_ia');
+    let destino = agentes.find((n) => n.id === this.selected()) ?? agentes.find((n) => !n.data['awsConexionId']);
+    if (!destino) { this.addNode('agente_ia', at); destino = this.def().nodes.find((n) => n.id === this.selected()); }
+    if (!destino) return;
+    const id = destino.id;
+    const d = this.def();
+    this.touch({ ...d, nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...datosAwsDeConexion(c) } } : n)) });
+    this.selected.set(id);
+    this.noDisponibles.set(this.noDisponibles().filter((x) => x !== id));
+    this.notice.set({ ok: true, text: `Conexión ${c.ref}: el Agente IA «${nodeTitle(destino)}» consultará AgentCore con esta credencial AWS (no editable).` });
+  }
   protected addConexion(c: ConexionDisponible, at?: { x: number; y: number }) {
+    if (c.tipo === 'AWS') { this.addConexionAws(c, at); return; }
     const tipo = nodoParaConexion(c.tipo);
     if (!tipo) return;
     this.addNode(tipo, at);
     const id = this.selected();
-    const d = this.def();
-    this.def.set({ ...d, nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...datosDeConexion(c), etiqueta: c.nombre.slice(0, 40) } } : n)) });
+    let d = this.def();
+    d = { ...d, nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...datosDeConexion(c), etiqueta: c.nombre.slice(0, 40) } } : n)) };
+    if (c.tipo === 'META_WHATSAPP' && id) {
+      // La conexión de Meta también define la Entrada (webhook): ruta y token de verificación quedan bloqueados.
+      const canal = d.nodes.find((n) => n.id === id)!;
+      let entrada = d.nodes.find((n) => n.type === 'webhook');
+      if (!entrada) {
+        entrada = newNode('webhook', canal.x - NODE_W - 60, canal.y);
+        d = { ...d, nodes: [...d.nodes, entrada] };
+      }
+      const eid = entrada.id;
+      d = { ...d, nodes: d.nodes.map((n) => (n.id === eid ? { ...n, data: { ...n.data, ...datosWebhookDeConexion(c), etiqueta: `Webhook ${c.ref}` } } : n)) };
+      const out = outputsOf(d.nodes.find((n) => n.id === eid)!)[0]?.id;
+      if (out && !d.connections.some((x) => x.from === eid && x.out === out)) {
+        d = { ...d, connections: [...d.connections, { id: uid('c'), from: eid, out, to: id }] };
+      }
+      this.notice.set({ ok: true, text: `Conexión ${c.ref}: la Entrada (webhook) y el Canal quedaron definidos por la conexión y no se pueden editar.` });
+    }
+    this.def.set(d);
   }
   protected conexionDrag(ev: DragEvent, c: ConexionDisponible) { ev.dataTransfer?.setData('text/plain', 'conexion:' + c.id); }
   /** Solo el administrador: convierte el nodo en uno normal (editable). El token vinculado se vacía. */
@@ -208,6 +247,8 @@ export class FlowEditor implements OnInit {
         const data = { ...n.data };
         delete data['conexionId']; delete data['conexionRef']; delete data['conexionNombre'];
         if (String(data['tokenVar'] ?? '').startsWith('CONEXION:')) data['tokenVar'] = '';
+        if (String(data['verifyTokenVar'] ?? '').startsWith('CONEXION:')) data['verifyTokenVar'] = '';
+        delete data['awsConexionId']; delete data['awsConexionRef']; data['credencialAws'] = '';
         return { ...n, data };
       }),
     });
@@ -235,7 +276,7 @@ export class FlowEditor implements OnInit {
     const spec = NODE_SPECS[n.type];
     if (n.type === 'menu') return `${this.options(n).length} opción(es)`;
     if (n.type === 'canal') return CANAL_TIPOS.find((c) => c.value === (this.val(n, 'canalTipo') || 'whatsapp'))?.label ?? 'Canal';
-    if (n.type === 'webhook') return this.val(n, 'entradaTipo') === 'mensaje' ? 'Mensaje de canal' : `Webhook · ${this.val(n, 'path')}`;
+    if (n.type === 'webhook') return 'Cuando alguien escribe al agente';
     if (n.type === 'habilidad') return this.val(n, 'codigo') || 'Sin configurar';
     if (n.type === 'condicion') return `${this.val(n, 'campo')} ${this.val(n, 'operador')} ${this.val(n, 'valor')}`.trim();
     if (n.type === 'otp') return `${this.val(n, 'digitos') || 6} dígitos · vence ${this.val(n, 'vencimientoMin')} min · ${this.val(n, 'maxIntentos')} intentos`;
@@ -268,7 +309,19 @@ export class FlowEditor implements OnInit {
       }),
     });
   }
-  protected visible(n: FlowNode, f: FieldDef) { return fieldVisible(f, n.data); }
+  protected visible(n: FlowNode, f: FieldDef) {
+    if (!fieldVisible(f, n.data)) return false;
+    // Datos técnicos: ocultos salvo que se pidan o que falte uno obligatorio (para poder corregirlo).
+    return !f.avanzado || this.verAvanzado() || this.avanzadoPendiente(n);
+  }
+  /** «Mostrar detalle técnico» en el panel del nodo. */
+  protected readonly verAvanzado = signal(false);
+  protected tieneAvanzados(n: FlowNode) { return NODE_SPECS[n.type].fields.some((f) => f.avanzado && fieldVisible(f, n.data)); }
+  private avanzadoPendiente(n: FlowNode) { return NODE_SPECS[n.type].fields.some((f) => f.avanzado && fieldVisible(f, n.data) && this.isEmptyReq(n, f)); }
+  /** El Inicio es único: si ya está en el lienzo no se ofrece en la paleta. */
+  protected readonly hayInicio = computed(() => this.def().nodes.some((n) => n.type === 'webhook'));
+  /** Lienzo recién creado (solo el Inicio): se muestra la guía de primeros pasos. */
+  protected readonly soloInicio = computed(() => this.def().nodes.filter((n) => n.type !== 'nota').length <= 1);
   /** Muestra el campo «Habilidad vinculada» si el menú las gobierna o alguna opción ya trae código. */
   protected vinculaHabilidades(n: FlowNode) { return this.val(n, 'habilidades') === 'si' || this.options(n).some((o) => !!o.skillCode); }
   /** «Nueva» si el código no existe aún en el portal; «Ya existe» si sí. */
@@ -652,9 +705,13 @@ export class FlowEditor implements OnInit {
   });
   /** «CON-0001 · Nombre» si el nodo está vinculado a una conexión; '' si no. */
   protected vinculo(n: FlowNode): string {
-    if (!this.conexionDe(n)) return '';
-    return `${n.data['conexionRef'] ?? ''} · ${n.data['conexionNombre'] ?? ''}`.trim();
+    const partes: string[] = [];
+    if (this.conexionDe(n)) partes.push(`${n.data['conexionRef'] ?? ''} · ${n.data['conexionNombre'] ?? ''}`.trim());
+    if (n.data['awsConexionId']) partes.push(String(n.data['credencialAws'] || n.data['awsConexionRef'] || ''));
+    return partes.join(' + ');
   }
+  /** ¿El nodo tiene algún vínculo (conexión propia o credencial AWS)? */
+  protected vinculado(n: FlowNode): boolean { return !!this.conexionDe(n) || !!n.data['awsConexionId']; }
   protected async copiar(texto: string) {
     try { await navigator.clipboard.writeText(texto); this.copiado.set(texto); setTimeout(() => this.copiado.set(''), 1500); }
     catch { this.copiado.set(''); }
@@ -676,8 +733,9 @@ export class FlowEditor implements OnInit {
       // Nodo vinculado: el servidor usa el ARN/qualifier de la conexión (y valida el acceso).
       const nodo = this.def().nodes.find((n) => n.id === p.nodeId);
       const conexionId = nodo ? this.conexionDe(nodo) : '';
+      const awsConexionId = String(nodo?.data['awsConexionId'] ?? '');
       const r = await this.api.post<{ data: { text: string; sessionId: string; latencyMs: number } }>('/admin/desarrollo/agentcore/probar', {
-        ...(conexionId ? { conexionId } : { arn: p.arn, ...(p.qualifier ? { qualifier: p.qualifier } : {}) }), ...(this.agentSession ? { sessionId: this.agentSession } : {}), message: p.texto.slice(0, 4000),
+        ...(conexionId ? { conexionId } : { arn: p.arn, ...(p.qualifier ? { qualifier: p.qualifier } : {}) }), ...(awsConexionId ? { awsConexionId } : {}), ...(this.agentSession ? { sessionId: this.agentSession } : {}), message: p.texto.slice(0, 4000),
       });
       if (this.sim !== s) return; // se cerró o reinició la prueba mientras se esperaba
       this.agentSession = r.data.sessionId;

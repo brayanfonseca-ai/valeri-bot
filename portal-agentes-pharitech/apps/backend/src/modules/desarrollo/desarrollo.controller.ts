@@ -91,13 +91,18 @@ export class DesarrolloController {
     @Headers('x-actor-ref') actorRef = 'desconocido',
   ) {
     const usuario = req.sessionUser?.id ?? actorRef;
+    // Credencial AWS fijada en el nodo (conexión AWS): reemplaza la de la conexión AgentCore o la del servidor.
+    const aws = dto.awsConexionId ? await this.conexiones.paraCredencialAws(dto.awsConexionId, req.sessionUser?.id ?? '') : undefined;
     if (dto.conexionId) {
       // ARN y qualifier salen de la conexión (acceso y estado validados); se ignora lo que mande el cliente.
       const c = await this.conexiones.paraProbarAgentcore(dto.conexionId, req.sessionUser?.id ?? '');
-      return { data: await this.agentcore.probar({ ...dto, arn: c.arn, qualifier: c.qualifier }, usuario, actorRef, c.opciones) };
+      const opciones = aws ? { ...c.opciones, credentials: aws.credentials, region: c.opciones.region ?? aws.region } : c.opciones;
+      return { data: await this.agentcore.probar({ ...dto, arn: c.arn, qualifier: c.qualifier }, usuario, actorRef, opciones) };
     }
     if (!dto.arn) throw new BadRequestException('Indica el ARN del harness o una conexión AgentCore (conexionId).');
-    return this.agentcore.probar({ ...dto, arn: dto.arn }, usuario, actorRef).then((data) => ({ data }));
+    // Sin conexión AgentCore la región sale del ARN; la conexión AWS solo aporta las claves (no relaja AGENTCORE_ARN_PERMITIDOS).
+    const opciones = aws ? { credentials: aws.credentials, region: dto.arn.split(':')[3] || aws.region } : undefined;
+    return this.agentcore.probar({ ...dto, arn: dto.arn }, usuario, actorRef, opciones).then((data) => ({ data }));
   }
 
   @Get('plantillas')

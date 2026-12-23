@@ -65,7 +65,7 @@ export class FlowSim {
     this.vars = { nombre: 'Cliente de prueba', mensaje: 'hola', ...this.preset };
     const wh = this.def.nodes.find((n) => n.type === 'webhook');
     if (!wh) { this.say('sys', 'Falta el Webhook disparador: no hay por dónde empezar.'); this.end(); return this; }
-    this.say('sys', 'Simulación local: nada se envía a WhatsApp.');
+    this.say('sys', 'Conversación de prueba del flujo.');
     if (this.preset['reactivada'] === 'si' && this.def.nodes.some((n) => n.type === 'condicion' && n.data['campo'] === 'reactivada')) {
       this.say('sys', 'Reactivación: el cliente vuelve a escribir dentro de 24 h y se reutiliza la misma conversación.');
     }

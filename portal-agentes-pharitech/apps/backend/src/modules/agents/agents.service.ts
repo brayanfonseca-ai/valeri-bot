@@ -3,6 +3,7 @@ import { AuditService } from '../../infrastructure/audit.service';
 import { PrismaService } from '../../infrastructure/prisma.service';
 import { RefSequenceService } from '../../infrastructure/ref-sequence.service';
 import { CreateAgentDto, UpdateAgentDto } from './dto/create-agent.dto';
+import { flujoInicial } from '../desarrollo/flujo-inicial';
 
 /** CRUD de agentes. Cada mutacion y su auditoria son atomicas. */
 @Injectable()
@@ -55,6 +56,10 @@ export class AgentsService {
         data: { ref, code, name: dto.name.trim(), description: dto.description?.trim(), type: dto.type, mode: dto.mode, status: 'ACTIVE' },
       });
       await this.audit.record({ actorRef, eventType: 'CREATE_AGENT', agentId: agent.id, resourceRef: agent.ref, after: agent }, tx);
+      // Nace con su flujo en borrador: solo el Inicio (webhook) ya configurado, igual desde Catálogo o Desarrollo.
+      await tx.agentFlow.create({
+        data: { agentId: agent.id, nombre: `Flujo de ${agent.name}`, definicion: flujoInicial(code), estado: 'BORRADOR', createdBy: actorRef, updatedBy: actorRef, version: 1 },
+      });
       return agent;
     });
   }

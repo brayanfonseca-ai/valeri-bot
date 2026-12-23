@@ -17,50 +17,39 @@
     <span><b>No tienes acceso a {{ d.name }}.</b> {{ d.reason }}</span>
   </div>
 }
-@if (msg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+@if (msg(); as m) {
+  <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}
+    @if (m.ok && dev.allowed()) { <a routerLink="/desarrollo">Diseñar su conversación en Desarrollo →</a> }
+  </p>
+}
 
 @if (showForm() && canCreate()) {
   <form class="form" (ngSubmit)="create()">
-    <h3>Registrar agente</h3>
+    <h3>Nuevo agente</h3>
     <div class="grid">
-      <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="set('name', $event)" placeholder="Ej.: Tomás" /></label>
-      <label>Código único<input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="tomas" /></label>
+      <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="set('name', $event)" placeholder="Ej.: Tomás" maxlength="80" /></label>
       <label>Tipo
         <select class="input" name="k" [ngModel]="f().kind" (ngModelChange)="set('kind', $event)">@for (k of kinds; track k) { <option>{{ k }}</option> }</select>
       </label>
+      <label class="wide">Descripción<input class="input" name="t" [ngModel]="f().tagline" (ngModelChange)="set('tagline', $event)" placeholder="Qué hace y para quién" maxlength="300" /></label>
       <label>Modalidad
         <select class="input" name="m" [ngModel]="f().mode" (ngModelChange)="set('mode', $event)">@for (m of modes; track m) { <option>{{ m }}</option> }</select>
       </label>
-      <label class="wide">Descripción<input class="input" name="t" [ngModel]="f().tagline" (ngModelChange)="set('tagline', $event)" placeholder="Qué hace y para quién" /></label>
-      <label>Tecnología<input class="input" name="tec" [ngModel]="f().technology" (ngModelChange)="set('technology', $event)" placeholder="Ej.: Bedrock AgentCore" /></label>
-      <label>Ambiente
-        <select class="input" name="env" [ngModel]="f().environment" (ngModelChange)="set('environment', $event)"><option>Desarrollo</option><option>QA</option><option>Producción</option></select>
-      </label>
-      <label>Empresa responsable
-        <select class="input" name="own" [ngModel]="f().ownerCompany" (ngModelChange)="set('ownerCompany', $event)">
-          @for (c of activeCompanies; track c.code) { <option [value]="c.code">{{ c.name }}</option> }
-        </select>
-      </label>
-      <label>Responsable funcional<input class="input" name="fo" [ngModel]="f().functionalOwner" (ngModelChange)="set('functionalOwner', $event)" placeholder="Área o persona" /></label>
-      <label>Responsable técnico<input class="input" name="to" [ngModel]="f().technicalOwner" (ngModelChange)="set('technicalOwner', $event)" placeholder="Equipo técnico" /></label>
+      <label>Código interno <small class="muted">(se llena solo)</small><input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="tomas" maxlength="40" /></label>
     </div>
     <div class="picks">
-      <div><span>Canales</span>
-        @for (ch of channels; track ch) {
-          <button type="button" class="pick" [class.on]="f().channels.includes(ch)" (click)="toggleIn('channels', ch)">{{ ch }}</button>
-        }
-      </div>
       <div><span>Empresas habilitadas</span>
         @for (c of activeCompanies; track c.code) {
           <button type="button" class="pick" [class.on]="f().companies.includes(c.code)" (click)="toggleIn('companies', c.code)">{{ c.name }}</button>
         }
       </div>
     </div>
+    <p class="hint"><ph-icon name="check" [size]="13" /> JAN crea solo el <b>Inicio de la conversación</b> (la conexión que recibe los mensajes). La conversación se diseña después en Desarrollo.</p>
     <p class="hint">
       <ph-icon name="shield" [size]="13" /> El agente se registra <b>sin habilidades y sin políticas</b>: por denegación por defecto,
       nadie fuera del superadministrador lo verá hasta que lo configures en Habilidades y Políticas de acceso.
     </p>
-    <button class="btn-grad small" type="submit">Registrar agente</button>
+    <button class="btn-grad small" type="submit">Crear agente</button>
   </form>
 }
 

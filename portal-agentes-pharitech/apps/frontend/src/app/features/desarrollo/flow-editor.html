@@ -47,7 +47,7 @@
         @for (g of groups; track g) {
           <h4>{{ g }}</h4>
           @for (t of types; track t) {
-            @if (specs[t].group === g && !specs[t].hidden) {
+            @if (specs[t].group === g && !specs[t].hidden && !(t === 'webhook' && hayInicio())) {
               <button type="button" class="pal" draggable="true" (dragstart)="paletteDrag($event, t)" (click)="addNode(t)"
                 [style.--c]="specs[t].color" [attr.aria-label]="'Añadir nodo ' + specs[t].label">
                 <span class="ico"><ph-icon [name]="specs[t].icon" [size]="14" /></span>{{ specs[t].label }}
@@ -58,7 +58,7 @@
         <h4>Conexiones definidas</h4>
         @for (c of conexionesNodo(); track c.id) {
           <button type="button" class="pal pal-con" draggable="true" (dragstart)="conexionDrag($event, c)" (click)="addConexion(c)"
-            [style.--c]="c.tipo === 'META_WHATSAPP' ? specs.canal.color : specs.agente_ia.color"
+            [style.--c]="c.tipo === 'META_WHATSAPP' ? specs.canal.color : c.tipo === 'AWS' ? '#d97706' : specs.agente_ia.color"
             [attr.aria-label]="'Añadir nodo de la conexión ' + c.ref + ' ' + c.nombre" [title]="c.descripcion || c.nombre">
             <span class="ico"><ph-icon [name]="conexionIcono(c.tipo)" [size]="14" /></span>
             <span class="pal-con-txt">{{ c.nombre }} <small class="idref">{{ c.ref }}</small></span>
@@ -104,6 +104,18 @@
           <button type="button" (click)="zoomBy(1/1.2)" aria-label="Alejar">−</button>
           <button type="button" (click)="fit()" aria-label="Ajustar a la pantalla">⤢</button>
         </div>
+        @if (soloInicio()) {
+          <div class="guia" role="note" aria-label="Primeros pasos">
+            <b>Tu agente ya tiene su Inicio. Ahora arma la conversación:</b>
+            <ol>
+              <li>Arrastra <b>Mensaje</b> desde la izquierda para saludar.</li>
+              <li>Une el punto de salida del <b>Inicio</b> (a la derecha del bloque) con el Mensaje.</li>
+              <li>Agrega un <b>Menú</b> con opciones o un <b>Agente IA</b>, y termina con <b>Fin</b>.</li>
+              <li>Pulsa <b>Probar flujo</b> para conversar con él, y luego <b>Guardar</b>.</li>
+            </ol>
+            <small>¿Ya tienes el número de WhatsApp? Arrástralo desde <b>Conexiones definidas</b>: queda configurado solo.</small>
+          </div>
+        }
         <p class="canvas-hint">Rueda: zoom · Arrastra el fondo: mover · Salida → entrada: conectar · Supr: borrar</p>
       </section>
 
@@ -115,7 +127,7 @@
             <summary>¿Para qué sirve?</summary>
             <p>{{ selSpec()!.help }}</p>
           </details>
-          @if (conexionDe(n)) {
+          @if (vinculado(n)) {
             <div class="con-badge" role="note">
               <b><ph-icon name="lock" [size]="12" /> Definido por la conexión {{ vinculo(n) }}</b>
               <small>Los campos bloqueados vienen de Conexiones; solo el administrador puede cambiarlos. El resto sigue editable.</small>
@@ -130,6 +142,14 @@
               <input class="input" [ngModel]="val(n, 'etiqueta')" (ngModelChange)="setField(n.id, 'etiqueta', $event)" [placeholder]="selSpec()!.label" maxlength="40" />
               <small class="help">Se muestra en el encabezado del nodo en lugar del nombre del tipo.</small>
             </label>
+          }
+          @if (n.type === 'webhook') {
+            <p class="inicio-ok" role="note"><ph-icon name="check" [size]="13" /> Listo: JAN ya lo configuró. No tienes que llenar nada aquí.</p>
+          }
+          @if (tieneAvanzados(n)) {
+            <button type="button" class="btn-ghost mini adv-toggle" (click)="verAvanzado.set(!verAvanzado())" [attr.aria-expanded]="verAvanzado()">
+              {{ verAvanzado() ? 'Ocultar detalle técnico' : 'Mostrar detalle técnico (para desarrolladores)' }}
+            </button>
           }
           @for (f of selSpec()!.fields; track f.key) {
            @if (visible(n, f)) {
@@ -373,7 +393,7 @@
       @if (hayAgenteReal()) {
         <div class="realbar">
           <label class="chk"><input type="checkbox" [ngModel]="agenteReal()" (ngModelChange)="setAgenteReal($event)" name="agente-real" /> Respuesta real del agente (AgentCore)</label>
-          @if (agenteReal()) { <small>Esta prueba consulta el agente real en AWS; no se envía nada a WhatsApp.</small> }
+          @if (agenteReal()) { <small>Responde el agente real en AWS.</small> }
         </div>
       }
       <div class="msgs" aria-live="polite">

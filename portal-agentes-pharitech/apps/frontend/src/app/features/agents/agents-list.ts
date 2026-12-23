@@ -7,6 +7,7 @@ import { AGENTS, AgentKind, AgentMode, COMPANIES, agentByCode, companyName, slug
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { GovernanceStore } from '../config/governance.store';
+import { DesarrolloAccessService } from '../desarrollo/desarrollo-access';
 
 const CHANNELS = ['WhatsApp', 'Web', 'API', 'Voz', 'Interno'];
 
@@ -20,6 +21,8 @@ export class AgentsList implements OnDestroy {
   private readonly auth = inject(AuthService);
   protected readonly covers = inject(AgentCoversService);
   protected readonly store = inject(GovernanceStore);
+  /** ¿Puede abrir Desarrollo? Para ofrecer «Diseñar su conversación» tras crear un agente. */
+  protected readonly dev = inject(DesarrolloAccessService);
   protected readonly dlg = viewChild.required(ConfirmDialog);
   protected get agents() { return AGENTS(); }
   protected get companies() { return COMPANIES(); }
@@ -58,6 +61,7 @@ export class AgentsList implements OnDestroy {
 
   constructor() {
     void this.covers.load();
+    void this.dev.check();
   }
 
   ngOnDestroy() {
@@ -157,7 +161,7 @@ export class AgentsList implements OnDestroy {
     const v = this.f();
     const r = await this.store.addAgent(v);
     if (!r.ok) return this.msg.set({ ok: false, text: r.reason });
-    this.msg.set({ ok: true, text: `«${v.name}» registrado. Nadie lo ve hasta que crees una política de acceso y sus habilidades.` });
+    this.msg.set({ ok: true, text: `«${v.name}» creado con su Inicio de la conversación listo. Nadie lo ve hasta que crees una política de acceso y sus habilidades.` });
     this.f.set(this.blank());
     this.showForm.set(false);
   }

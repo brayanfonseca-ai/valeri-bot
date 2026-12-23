@@ -43,6 +43,8 @@ export interface FieldDef {
   options?: { value: string; label: string }[];
   /** Solo se muestra (y se exige) si data[key] (o `dflt` si está vacío) está en `in`. */
   showWhen?: { key: string; in: string[]; dflt?: string };
+  /** Dato técnico: oculto por defecto, se ve con «Mostrar detalle técnico». */
+  avanzado?: boolean;
 }
 
 export interface NodeSpec {
@@ -128,17 +130,17 @@ export function normalizeFlow(def: FlowDef): FlowDef {
 
 export const NODE_SPECS: Record<NodeType, NodeSpec> = {
   webhook: {
-    type: 'webhook', label: 'Entrada (disparador)', group: 'Conexión', icon: 'webhook', color: '#7c3aed', hasInput: false,
-    help: 'Es la puerta de entrada: por aquí empieza todo flujo, y solo puede haber una. Elige si arranca con un webhook entrante (otro sistema avisa) o con un mensaje que llega por el canal.',
+    type: 'webhook', label: 'Inicio de la conversación', group: 'Conexión', icon: 'webhook', color: '#7c3aed', hasInput: false,
+    help: 'Aquí empieza todo: se activa cuando alguien le escribe al agente. JAN lo creó y lo configuró solo al registrar el agente, así que no tienes que llenar nada. Une su punto de salida con el primer paso (por ejemplo, un Mensaje de bienvenida).',
     fields: [
       {
-        key: 'entradaTipo', label: 'Tipo de entrada', kind: 'select',
+        key: 'entradaTipo', label: 'Tipo de entrada', kind: 'select', avanzado: true,
         options: [{ value: 'webhook', label: 'Webhook entrante' }, { value: 'mensaje', label: 'Mensaje de canal' }],
         help: 'Webhook entrante: otro sistema llama a una ruta. Mensaje de canal: arranca cuando la persona escribe en el canal elegido.',
       },
-      { key: 'path', label: 'Ruta o identificador', kind: 'text', required: true, placeholder: '/webhook/mi_agente', help: 'Dirección que se registra en el sistema que envía los mensajes.', showWhen: { key: 'entradaTipo', in: ['webhook'], dflt: 'webhook' } },
-      { key: 'verifyTokenVar', label: 'Token de verificación (nombre de la variable secreta)', kind: 'secretVar', required: true, placeholder: 'META_VERIFY_JEFE_IA', showWhen: { key: 'entradaTipo', in: ['webhook'], dflt: 'webhook' } },
-      { key: 'evento', label: 'Evento que lo dispara', kind: 'text', placeholder: 'Mensaje entrante' },
+      { key: 'path', label: 'Ruta o identificador', kind: 'text', required: true, avanzado: true, placeholder: '/webhook/mi_agente', help: 'Dirección que se registra en el sistema que envía los mensajes.', showWhen: { key: 'entradaTipo', in: ['webhook'], dflt: 'webhook' } },
+      { key: 'verifyTokenVar', label: 'Token de verificación (nombre de la variable secreta)', kind: 'secretVar', required: true, avanzado: true, placeholder: 'META_VERIFY_JEFE_IA', showWhen: { key: 'entradaTipo', in: ['webhook'], dflt: 'webhook' } },
+      { key: 'evento', label: 'Evento que lo dispara', kind: 'text', avanzado: true, placeholder: 'Mensaje entrante' },
     ],
     defaults: () => ({ entradaTipo: 'webhook', path: '/webhook/agente', verifyTokenVar: '', evento: 'Mensaje entrante' }),
   },
@@ -220,6 +222,10 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
     fields: [
       { key: 'harnessArn', label: 'ARN del harness', kind: 'text', required: true, placeholder: 'arn:aws:bedrock-agentcore:us-east-1:…:runtime/…' },
       { key: 'qualifier', label: 'Endpoint (qualifier, opcional)', kind: 'text', placeholder: 'DEFAULT' },
+      {
+        key: 'credencialAws', label: 'Credencial AWS', kind: 'text', placeholder: 'La del servidor (por defecto)',
+        help: 'Arrastra una conexión AWS de «Conexiones definidas» para usar sus claves al consultar el agente. No se escribe a mano.',
+      },
       { key: 'saludo', label: 'Mensaje de bienvenida (opcional)', kind: 'textarea', placeholder: 'Escríbeme con tus palabras. Para volver al menú escribe menú.' },
       { key: 'salida', label: 'Mensaje al salir (opcional)', kind: 'textarea', placeholder: 'Listo, salimos de la conversación 👋' },
       {
@@ -370,6 +376,21 @@ export function newNode(type: NodeType, x: number, y: number): FlowNode {
   return { id: uid(type.slice(0, 3)), type, x: Math.round(x), y: Math.round(y), data: NODE_SPECS[type].defaults() };
 }
 
+/**
+ * Flujo con el que nace todo agente: solo el Inicio (Entrada webhook) ya configurado.
+ * Mismos valores que crea el servidor al registrar el agente (agents.service → flujoInicial).
+ */
+export function flujoInicial(agentCode: string): FlowDef {
+  return {
+    nodes: [{
+      id: 'entrada', type: 'webhook', x: 60, y: 200,
+      data: { entradaTipo: 'webhook', path: `/webhook/${agentCode}`, verifyTokenVar: `META_VERIFY_${agentCode.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`, evento: 'Mensaje entrante', etiqueta: 'Inicio' },
+    }],
+    connections: [],
+    view: { x: 40, y: 40, zoom: 1 },
+  };
+}
+
 /** Flujo de ejemplo: Webhook → Meta → Bienvenida → Menú (2 opciones) → Mensaje / Escalar → Fin. */
 export function sampleFlow(agentCode: string, agentName: string): FlowDef {
   const n = (id: string, type: NodeType, x: number, y: number, data: FlowNode['data']): FlowNode => ({ id, type, x, y, data });
@@ -401,7 +422,7 @@ export interface Issue { level: 'error' | 'warn'; text: string; nodeId?: string;
 
 const VAR_NAME = /^[A-Z][A-Z0-9_]{2,63}$/;
 /** Token guardado cifrado en una conexión del módulo Conexiones (Canal vinculado). */
-const VAR_CONEXION = /^CONEXION:CON-\d{4,}$/;
+const VAR_CONEXION = /^CONEXION:CON-\d{4,}(:VERIFY)?$/;
 
 // ---------------- Conexiones definidas (módulo Conexiones) ----------------
 export type TipoConexion = 'META_WHATSAPP' | 'AGENTCORE' | 'AWS';
@@ -416,8 +437,25 @@ export interface ConexionDisponible {
 export const CAMPOS_VINCULADOS: Partial<Record<NodeType, string[]>> = {
   canal: ['canalTipo', 'nombreNumero', 'phoneNumberId', 'wabaId', 'tokenVar'],
   agente_ia: ['harnessArn', 'qualifier'],
+  webhook: ['entradaTipo', 'path', 'verifyTokenVar', 'evento'],
 };
-/** Tipo de nodo que crea cada tipo de conexión (AWS no se ofrece como nodo: es credencial de otras conexiones). */
+/** Ruta del webhook que define una conexión de Meta (igual que el servidor). */
+export function webhookPathDe(c: ConexionDisponible): string {
+  return (c.config['webhookPath'] ?? '').trim() || `/webhook/meta/${c.ref.toLowerCase()}`;
+}
+/** Valores de la Entrada (webhook) vinculada a una conexión de Meta. */
+export function datosWebhookDeConexion(c: ConexionDisponible): Record<string, string> {
+  return {
+    conexionId: c.id, conexionRef: c.ref, conexionNombre: c.nombre,
+    entradaTipo: 'webhook', path: webhookPathDe(c), verifyTokenVar: `CONEXION:${c.ref}:VERIFY`, evento: 'Mensaje entrante de WhatsApp',
+  };
+}
+/** Valores que una conexión AWS fija en un Agente IA (credencial con la que se consulta AgentCore). */
+export function datosAwsDeConexion(c: ConexionDisponible): Record<string, string> {
+  const region = c.config['region'] ?? '';
+  return { awsConexionId: c.id, awsConexionRef: c.ref, credencialAws: `${c.ref} · ${c.nombre}${region ? ` (${region})` : ''}` };
+}
+/** Tipo de nodo que crea cada tipo de conexión (AWS no crea nodo propio: se fija como credencial de un Agente IA). */
 export function nodoParaConexion(t: TipoConexion): NodeType | null {
   return t === 'META_WHATSAPP' ? 'canal' : t === 'AGENTCORE' ? 'agente_ia' : null;
 }
@@ -437,10 +475,18 @@ export function datosDeConexion(c: ConexionDisponible): Record<string, string> {
 export function refrescarConexiones(def: FlowDef, disponibles: ConexionDisponible[]): { def: FlowDef; noDisponibles: string[] } {
   const porId = new Map(disponibles.map((c) => [c.id, c]));
   const noDisponibles: string[] = [];
-  const nodes = def.nodes.map((n) => {
+  const nodes = def.nodes.map((n0) => {
+    let n = n0;
+    const awsId = (n.data['awsConexionId'] ?? '').toString();
+    if (awsId) {
+      const a = porId.get(awsId);
+      if (a && a.tipo === 'AWS' && n.type === 'agente_ia') n = { ...n, data: { ...n.data, ...datosAwsDeConexion(a) } };
+      else noDisponibles.push(n.id);
+    }
     const id = (n.data['conexionId'] ?? '').toString();
     if (!id) return n;
     const c = porId.get(id);
+    if (c && c.tipo === 'META_WHATSAPP' && n.type === 'webhook') return { ...n, data: { ...n.data, ...datosWebhookDeConexion(c) } };
     if (!c || nodoParaConexion(c.tipo) !== n.type) { noDisponibles.push(n.id); return n; }
     return { ...n, data: { ...n.data, ...datosDeConexion(c) } };
   });
@@ -455,12 +501,12 @@ export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[
 
   if (def.nodes.length > MAX_NODOS) out.push({ level: 'error', text: `El flujo tiene ${def.nodes.length} nodos; el máximo es ${MAX_NODOS}.` });
   const webhooks = def.nodes.filter((n) => n.type === 'webhook');
-  if (webhooks.length === 0) out.push({ level: 'error', text: 'Falta la Entrada (disparador): arrástrala desde la paleta (grupo Conexión).' });
-  if (webhooks.length > 1) for (const w of webhooks.slice(1)) out.push({ level: 'error', nodeId: w.id, text: 'Solo puede haber una Entrada (disparador); elimina las demás.' });
+  if (webhooks.length === 0) out.push({ level: 'error', text: 'Falta el «Inicio de la conversación»: arrástralo desde la paleta (grupo Conexión).' });
+  if (webhooks.length > 1) for (const w of webhooks.slice(1)) out.push({ level: 'error', nodeId: w.id, text: 'Solo puede haber un «Inicio de la conversación»; elimina los demás.' });
   if (!def.nodes.some((n) => n.type === 'canal')) out.push({ level: 'warn', text: 'No hay nodo Canal: el flujo no sabe por dónde conversar.' });
-  for (const id of noDisponibles) {
+  for (const id of new Set(noDisponibles)) {
     const n = byId.get(id);
-    if (n) out.push({ level: 'error', nodeId: id, text: `${name(n)}: Conexión no disponible (${n.data['conexionRef'] || 'sin ref'}): está inactiva o ya no está compartida contigo.` });
+    if (n) out.push({ level: 'error', nodeId: id, text: `${name(n)}: Conexión no disponible (${[n.data['conexionRef'], n.data['awsConexionRef']].filter(Boolean).join(' / ') || 'sin ref'}): está inactiva o ya no está compartida contigo.` });
   }
 
   // Campos obligatorios y nombres de variables secretas
@@ -471,7 +517,7 @@ export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[
       const v = (n.data[f.key] ?? '').toString().trim();
       if (f.key === 'valor' && n.type === 'condicion' && SIN_VALOR.has(n.data['operador'])) continue;
       if (f.required && !v) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: falta «${f.label}».` });
-      if (f.kind === 'secretVar' && v && !VAR_NAME.test(v) && !(f.key === 'tokenVar' && VAR_CONEXION.test(v))) {
+      if (f.kind === 'secretVar' && v && !VAR_NAME.test(v) && !((f.key === 'tokenVar' || f.key === 'verifyTokenVar') && VAR_CONEXION.test(v))) {
         out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: «${v}» no parece un nombre de variable (usa MAYÚSCULAS y _ , p. ej. META_TOKEN_JEFE_IA). Nunca pegues el secreto aquí.` });
       }
     }

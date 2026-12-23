@@ -15,6 +15,10 @@ export class ProbarAgentcoreDto {
   @IsOptional() @IsUUID('4', { message: 'conexionId debe ser un UUID.' })
   conexionId?: string;
 
+  /** Conexión AWS fijada en el Agente IA: el servidor valida el acceso y usa sus credenciales y región. */
+  @IsOptional() @IsUUID('4', { message: 'awsConexionId debe ser un UUID.' })
+  awsConexionId?: string;
+
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,48}$/, { message: 'El qualifier solo admite letras, números, _ y -.' })
   qualifier?: string;
 

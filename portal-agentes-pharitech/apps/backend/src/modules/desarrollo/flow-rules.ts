@@ -18,7 +18,8 @@ export interface Capacidad {
 const CODIGO = /^[a-z0-9_]{2,60}$/;
 const VAR_NAME = /^[A-Z][A-Z0-9_]{2,63}$/;
 /** Token que vive cifrado en una conexión del módulo Conexiones (Canal vinculado): `CONEXION:CON-0001`. */
-const VAR_CONEXION = /^CONEXION:CON-\d{4,}$/;
+/** También `CONEXION:CON-0001:VERIFY` para el token de verificación del webhook (Entrada vinculada a Meta). */
+const VAR_CONEXION = /^CONEXION:CON-\d{4,}(:VERIFY)?$/;
 
 /** Campos obligatorios por tipo de nodo (el Canal y la Entrada dependen de su tipo). */
 const REQUERIDOS: Record<string, [string, string][]> = {
