@@ -56,6 +56,7 @@ import { RefNamesService } from './infrastructure/ref-names.service';
 import { ForbiddenAuditFilter } from './common/forbidden-audit.filter';
 import { AuditController, AuditReadService } from './modules/audit/audit.controller';
 import { NotificationsController } from './modules/notifications/notifications.controller';
+import { ReportesController } from './modules/reportes/reportes.controller';
 
 @Module({
   controllers: [
@@ -85,6 +86,7 @@ import { NotificationsController } from './modules/notifications/notifications.c
     ConexionesController,
     AuditController,
     NotificationsController,
+    ReportesController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
