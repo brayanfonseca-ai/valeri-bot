@@ -70,7 +70,7 @@
       <label class="wide">Descripción<input class="input" name="d" [ngModel]="f().description" (ngModelChange)="set('description', $event)" placeholder="Qué hace y para quién" maxlength="300" /></label>
       <label>Código interno <small class="muted">(se llena solo)</small><input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="jefe_ia" required maxlength="40" /></label>
     </div>
-    <p class="hint"><ph-icon name="check" [size]="13" /> NEBULA crea solo el <b>Inicio de la conversación</b> (la conexión que recibe los mensajes). Tú solo agregas los pasos.</p>
+    <p class="hint"><ph-icon name="check" [size]="13" /> Nébula crea solo el <b>Inicio de la conversación</b> (la conexión que recibe los mensajes). Tú solo agregas los pasos.</p>
     <p class="hint"><ph-icon name="shield" [size]="13" /> Queda en el Catálogo sin habilidades ni políticas: nadie más lo ve hasta que lo configures.</p>
     @if (formMsg()) { <p class="msg err" role="alert">{{ formMsg() }}</p> }
     <button class="btn-grad small" type="submit" [disabled]="busy()">{{ busy() ? 'Creando…' : 'Crear y abrir el editor' }}</button>

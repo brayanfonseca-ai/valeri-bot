@@ -44,7 +44,7 @@
         }
       </div>
     </div>
-    <p class="hint"><ph-icon name="check" [size]="13" /> NEBULA crea solo el <b>Inicio de la conversación</b> (la conexión que recibe los mensajes). La conversación se diseña después en Desarrollo.</p>
+    <p class="hint"><ph-icon name="check" [size]="13" /> Nébula crea solo el <b>Inicio de la conversación</b> (la conexión que recibe los mensajes). La conversación se diseña después en Desarrollo.</p>
     <p class="hint">
       <ph-icon name="shield" [size]="13" /> El agente se registra <b>sin habilidades y sin políticas</b>: por denegación por defecto,
       nadie fuera del superadministrador lo verá hasta que lo configures en Habilidades y Políticas de acceso.
@@ -56,7 +56,7 @@
 <div class="grid-cards">
   @for (c of cards(); track c.agent.code) {
     <article [class]="'card hue-' + c.agent.hue" [class.locked]="!c.access.allowed" [class.susp]="c.agent.status !== 'Activo'">
-      <!-- Portada: imagen del agente o identidad NEBULA. Solo Superadministrador / Administrador delegado la cambian. -->
+      <!-- Portada: imagen del agente o identidad Nébula. Solo Superadministrador / Administrador delegado la cambian. -->
       <div class="cover" [class.empty]="!covers.url(c.agent.id)">
         @if (covers.url(c.agent.id); as src) {
           <img [src]="src" [alt]="'Imagen de ' + c.agent.name" [style]="coverStyle(c.agent.id)" loading="lazy" />

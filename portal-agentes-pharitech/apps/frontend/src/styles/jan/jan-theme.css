@@ -1,78 +1,47 @@
-@font-face {
-  font-family: Inter;
-  src: url("./fonts/Inter-400.woff") format("woff");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: Inter;
-  src: url("./fonts/Inter-700.woff") format("woff");
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-}
+/*
+ * Alias temporales (kit Nébula v2): los componentes que aún usan --jan-* toman su valor de --nebula-*.
+ * El tema real vive en src/styles/nebula/nebula-theme.css (claro y [data-nebula-theme="dark"]).
+ */
 :root {
-  color-scheme: light;
-  --jan-brand-navy: #0C2545;
-  --jan-brand-gold: #EFB54D;
-  --jan-on-gold: #19263A;
-  --jan-gold-hover: #F8C672;
-  --jan-nav-text: #F1F5FC;
-  --jan-nav-muted: #B8C9DB;
-  --jan-nav-selected: #234266;
-  --jan-font: 'Inter', 'Segoe UI', system-ui, sans-serif;
-  --jan-type-caption: 12px;
-  --jan-type-body: 14px;
-  --jan-type-section: 20px;
-  --jan-type-page: 32px;
-  --jan-space-1: 4px;
-  --jan-space-2: 8px;
-  --jan-space-3: 12px;
-  --jan-space-4: 16px;
-  --jan-space-5: 24px;
-  --jan-space-6: 32px;
-  --jan-radius-sm: 8px;
-  --jan-radius-md: 12px;
-  --jan-radius-lg: 16px;
-  --jan-control-height: 40px;
-  --jan-touch-height: 44px;
-  --jan-row-height: 52px;
-  --jan-background: #F3F6FA;
-  --jan-surface: #FFFFFF;
-  --jan-surface-alt: #EAF0F7;
-  --jan-text: #14263D;
-  --jan-muted: #4C6078;
-  --jan-border: #D7E1ED;
-  --jan-control-border: #788AA1;
-  --jan-link: #175298;
-  --jan-focus: #2367BB;
-  --jan-success-bg: #E6F5EC;
-  --jan-success-text: #155B39;
-  --jan-warning-bg: #FFF1D9;
-  --jan-warning-text: #7B460A;
-  --jan-danger-bg: #FCECEE;
-  --jan-danger-text: #9B2941;
-  --jan-info-bg: #E7F0FF;
-  --jan-info-text: #184C88;
-}
-[data-jan-theme="dark"] {
-  color-scheme: dark;
-  --jan-background: #101B2A;
-  --jan-surface: #172639;
-  --jan-surface-alt: #21354D;
-  --jan-text: #F0F5FD;
-  --jan-muted: #B4C4D8;
-  --jan-border: #34465E;
-  --jan-control-border: #8297B1;
-  --jan-link: #A5CDFF;
-  --jan-focus: #91C4FF;
-  --jan-success-bg: #173E31;
-  --jan-success-text: #A1EAC2;
-  --jan-warning-bg: #42351D;
-  --jan-warning-text: #FFD99A;
-  --jan-danger-bg: #472A35;
-  --jan-danger-text: #FFBAC6;
-  --jan-info-bg: #223E64;
-  --jan-info-text: #B8D7FF;
+  --jan-brand-navy: var(--nebula-brand-navy);
+  --jan-brand-gold: var(--nebula-brand-gold);
+  --jan-on-gold: var(--nebula-on-gold);
+  --jan-gold-hover: var(--nebula-gold-hover);
+  --jan-nav-text: var(--nebula-nav-text);
+  --jan-nav-muted: var(--nebula-nav-muted);
+  --jan-nav-selected: var(--nebula-nav-selected);
+  --jan-font: var(--nebula-font);
+  --jan-type-caption: var(--nebula-type-caption);
+  --jan-type-body: var(--nebula-type-body);
+  --jan-type-section: var(--nebula-type-section);
+  --jan-type-page: var(--nebula-type-page);
+  --jan-space-1: var(--nebula-space-1);
+  --jan-space-2: var(--nebula-space-2);
+  --jan-space-3: var(--nebula-space-3);
+  --jan-space-4: var(--nebula-space-4);
+  --jan-space-5: var(--nebula-space-5);
+  --jan-space-6: var(--nebula-space-6);
+  --jan-radius-sm: var(--nebula-radius-sm);
+  --jan-radius-md: var(--nebula-radius-md);
+  --jan-radius-lg: var(--nebula-radius-lg);
+  --jan-control-height: var(--nebula-control-height);
+  --jan-touch-height: var(--nebula-touch-height);
+  --jan-row-height: var(--nebula-row-height);
+  --jan-background: var(--nebula-background);
+  --jan-surface: var(--nebula-surface);
+  --jan-surface-alt: var(--nebula-surface-alt);
+  --jan-text: var(--nebula-text);
+  --jan-muted: var(--nebula-muted);
+  --jan-border: var(--nebula-border);
+  --jan-control-border: var(--nebula-control-border);
+  --jan-link: var(--nebula-link);
+  --jan-focus: var(--nebula-focus);
+  --jan-success-bg: var(--nebula-success-bg);
+  --jan-success-text: var(--nebula-success-text);
+  --jan-warning-bg: var(--nebula-warning-bg);
+  --jan-warning-text: var(--nebula-warning-text);
+  --jan-danger-bg: var(--nebula-danger-bg);
+  --jan-danger-text: var(--nebula-danger-text);
+  --jan-info-bg: var(--nebula-info-bg);
+  --jan-info-text: var(--nebula-info-text);
 }

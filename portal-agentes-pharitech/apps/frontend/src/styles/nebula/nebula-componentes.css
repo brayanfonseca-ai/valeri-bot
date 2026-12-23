@@ -1,0 +1,64 @@
+.nebula-app {
+  background: var(--nebula-background);
+  color: var(--nebula-text);
+  font: 400 var(--nebula-type-body)/1.5 var(--nebula-font);
+}
+.nebula-heading {
+  margin: 0;
+  font: 700 var(--nebula-type-page)/1.14 var(--nebula-font);
+  letter-spacing: -.035em;
+}
+.nebula-card {
+  background: var(--nebula-surface);
+  border: 1px solid var(--nebula-border);
+  border-radius: var(--nebula-radius-md);
+}
+.nebula-button, .nebula-control {
+  min-block-size: var(--nebula-control-height);
+  padding: 7px 13px;
+  border: 1px solid var(--nebula-control-border);
+  border-radius: var(--nebula-radius-sm);
+  font: inherit;
+  color: var(--nebula-text);
+  background: var(--nebula-surface);
+}
+.nebula-button { cursor: pointer; font-weight: 700; }
+.nebula-button:not(:disabled):hover { background: var(--nebula-surface-alt); }
+.nebula-button--primary { background: var(--nebula-brand-gold); color: var(--nebula-on-gold); border-color: transparent; }
+.nebula-button--primary:not(:disabled):hover { background: var(--nebula-gold-hover); }
+.nebula-button--danger { color: var(--nebula-danger-text); }
+.nebula-button:disabled { opacity: .55; cursor: default; }
+.nebula-link { color: var(--nebula-link); text-underline-offset: 3px; }
+:where(.nebula-app) :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--nebula-focus);
+  outline-offset: 3px;
+}
+.nebula-tag {
+  --tag-bg: var(--nebula-surface-alt);
+  --tag-ink: var(--nebula-muted);
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  color: var(--tag-ink);
+  background: var(--tag-bg);
+  font-size: var(--nebula-type-caption);
+  font-weight: 700;
+}
+.nebula-tag--success { --tag-bg: var(--nebula-success-bg); --tag-ink: var(--nebula-success-text); }
+.nebula-tag--warning { --tag-bg: var(--nebula-warning-bg); --tag-ink: var(--nebula-warning-text); }
+.nebula-tag--danger { --tag-bg: var(--nebula-danger-bg); --tag-ink: var(--nebula-danger-text); }
+.nebula-tag--info { --tag-bg: var(--nebula-info-bg); --tag-ink: var(--nebula-info-text); }
+.nebula-icon { display: inline-block; width: 1.25em; height: 1.25em; flex: none; vertical-align: -.2em; }
+.nebula-icon-button { min-inline-size: 40px; display: inline-grid; place-items: center; padding: 6px; }
+.nebula-icon-button > .nebula-icon { margin: 0; }
+.nebula-logo { display: block; max-inline-size: 100%; block-size: auto; }
+.nebula-logo--dark { display: none; }
+[data-nebula-theme="dark"] .nebula-logo--light,
+.nebula-brand-on-navy .nebula-logo--light { display: none; }
+[data-nebula-theme="dark"] .nebula-logo--dark,
+.nebula-brand-on-navy .nebula-logo--dark { display: block; }
+@media (pointer: coarse) {
+  .nebula-button, .nebula-control { min-block-size: var(--nebula-touch-height); }
+  .nebula-icon-button { min-inline-size: var(--nebula-touch-height); }
+}

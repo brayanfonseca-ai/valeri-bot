@@ -117,7 +117,7 @@ export class AgentsList implements OnDestroy {
 
   protected async removeCover() {
     const a = this.coverFor();
-    if (!a || !(await this.dlg().ask({ title: 'Quitar imagen', message: `¿Quitar la imagen de «${a.name}»?`, detail: 'La tarjeta vuelve a mostrar la identidad de NEBULA.', confirmLabel: 'Quitar imagen', danger: true }))) return;
+    if (!a || !(await this.dlg().ask({ title: 'Quitar imagen', message: `¿Quitar la imagen de «${a.name}»?`, detail: 'La tarjeta vuelve a mostrar la identidad de Nébula.', confirmLabel: 'Quitar imagen', danger: true }))) return;
     this.coverBusy.set(true);
     const r = await this.covers.remove(a.id);
     this.coverBusy.set(false);

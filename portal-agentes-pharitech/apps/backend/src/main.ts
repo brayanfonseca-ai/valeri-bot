@@ -54,7 +54,7 @@ function montarSwagger(app: INestApplication) {
     SwaggerModule.setup('api/docs', app, documento, {
       jsonDocumentUrl: 'api/docs-json',
       yamlDocumentUrl: 'api/docs-yaml',
-      customSiteTitle: 'API · Portal de Gobierno de Agentes PhariTech',
+      customSiteTitle: 'API · Nébula · Central de agentes',
       swaggerOptions: { docExpansion: 'none', filter: true, persistAuthorization: true, tryItOutEnabled: true },
     });
     log.log(`Contrato cargado desde ${ruta}`);

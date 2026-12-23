@@ -41,8 +41,8 @@ const PATHS: Record<string, string> = {
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
 };
 
-/** Iconografía oficial JAN (sprite public/jan/iconos/jan-iconos.svg, símbolos "jan-<nombre>"). */
-const JAN_SPRITE = 'jan/iconos/jan-iconos.svg';
+/** Iconografía oficial Nébula (sprite public/nebula/iconos/nebula-iconos.svg, símbolos "nebula-<nombre>"). */
+const JAN_SPRITE = 'nebula/iconos/nebula-iconos.svg';
 const JAN_NAMES = new Set([
   'inicio', 'agentes', 'catalogo', 'conversaciones', 'empresas', 'archivo', 'usuarios', 'roles', 'politicas',
   'auditoria', 'habilidades', 'conexiones', 'simular', 'verificado', 'buscar', 'filtros', 'agregar', 'mas',
@@ -63,7 +63,7 @@ const TO_JAN: Record<string, string> = {
   selector: 'ph-icon',
   template: `@if (jan(); as j) {
       <svg viewBox="0 0 24 24" [attr.width]="size()" [attr.height]="size()" aria-hidden="true" focusable="false">
-        <use [attr.href]="sprite + '#jan-' + j" /></svg>
+        <use [attr.href]="sprite + '#nebula-' + j" /></svg>
     } @else {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
         stroke-linecap="round" stroke-linejoin="round" [attr.width]="size()" [attr.height]="size()"

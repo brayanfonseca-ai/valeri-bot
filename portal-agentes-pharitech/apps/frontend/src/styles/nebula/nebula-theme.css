@@ -1,0 +1,78 @@
+@font-face {
+  font-family: Inter;
+  src: url("./fonts/Inter-400.woff") format("woff");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("./fonts/Inter-700.woff") format("woff");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --nebula-brand-navy: #0C2545;
+  --nebula-brand-gold: #EFB54D;
+  --nebula-on-gold: #19263A;
+  --nebula-gold-hover: #F8C672;
+  --nebula-nav-text: #F1F5FC;
+  --nebula-nav-muted: #B8C9DB;
+  --nebula-nav-selected: #234266;
+  --nebula-font: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --nebula-type-caption: 12px;
+  --nebula-type-body: 14px;
+  --nebula-type-section: 20px;
+  --nebula-type-page: 32px;
+  --nebula-space-1: 4px;
+  --nebula-space-2: 8px;
+  --nebula-space-3: 12px;
+  --nebula-space-4: 16px;
+  --nebula-space-5: 24px;
+  --nebula-space-6: 32px;
+  --nebula-radius-sm: 8px;
+  --nebula-radius-md: 12px;
+  --nebula-radius-lg: 16px;
+  --nebula-control-height: 40px;
+  --nebula-touch-height: 44px;
+  --nebula-row-height: 52px;
+  --nebula-background: #F3F6FA;
+  --nebula-surface: #FFFFFF;
+  --nebula-surface-alt: #EAF0F7;
+  --nebula-text: #14263D;
+  --nebula-muted: #4C6078;
+  --nebula-border: #D7E1ED;
+  --nebula-control-border: #788AA1;
+  --nebula-link: #175298;
+  --nebula-focus: #2367BB;
+  --nebula-success-bg: #E6F5EC;
+  --nebula-success-text: #155B39;
+  --nebula-warning-bg: #FFF1D9;
+  --nebula-warning-text: #7B460A;
+  --nebula-danger-bg: #FCECEE;
+  --nebula-danger-text: #9B2941;
+  --nebula-info-bg: #E7F0FF;
+  --nebula-info-text: #184C88;
+}
+[data-nebula-theme="dark"] {
+  color-scheme: dark;
+  --nebula-background: #101B2A;
+  --nebula-surface: #172639;
+  --nebula-surface-alt: #21354D;
+  --nebula-text: #F0F5FD;
+  --nebula-muted: #B4C4D8;
+  --nebula-border: #34465E;
+  --nebula-control-border: #8297B1;
+  --nebula-link: #A5CDFF;
+  --nebula-focus: #91C4FF;
+  --nebula-success-bg: #173E31;
+  --nebula-success-text: #A1EAC2;
+  --nebula-warning-bg: #42351D;
+  --nebula-warning-text: #FFD99A;
+  --nebula-danger-bg: #472A35;
+  --nebula-danger-text: #FFBAC6;
+  --nebula-info-bg: #223E64;
+  --nebula-info-text: #B8D7FF;
+}

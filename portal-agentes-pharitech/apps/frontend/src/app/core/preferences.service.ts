@@ -55,7 +55,8 @@ export class PreferencesService {
     effect(() => {
       const root = document.documentElement;
       root.setAttribute('data-theme', this.effectiveTheme());
-      root.setAttribute('data-jan-theme', this.effectiveTheme()); // tokens del kit de marca JAN
+      root.setAttribute('data-nebula-theme', this.effectiveTheme()); // tokens del kit de marca Nébula
+    root.setAttribute('data-jan-theme', this.effectiveTheme()); // alias de componentes anteriores
       root.classList.toggle('reduce-motion', this.prefs().ui.reduceMotion);
     });
 
