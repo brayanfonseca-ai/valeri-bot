@@ -72,8 +72,9 @@ SELECT
     ORDER BY e.created_at DESC
     LIMIT 1
   ), '')                                                                 AS actividad,
-  CASE WHEN s.assigned_to_name IS NOT NULL OR s.mode = 'MANUAL' THEN 'Asesor humano' ELSE 'Bot automático' END AS canal_atencion,
-  coalesce(s.assigned_to_name, '')                                       AS atendido_por,
+  -- Canal y asesor de la sesión completa: si un asesor la tomó alguna vez (aunque luego la devolviera al bot).
+  CASE WHEN s.assigned_to_name IS NOT NULL OR t.actor_name IS NOT NULL OR s.mode = 'MANUAL' THEN 'Asesor humano' ELSE 'Bot automático' END AS canal_atencion,
+  coalesce(s.assigned_to_name, t.actor_name, '')                         AS atendido_por,
   coalesce(q.nv ->> 'year', q.nv ->> 'anio', '')                         AS anio_consultado,
   coalesce(q.nv ->> 'month', q.nv ->> 'mes', '')                         AS mes_consultado,
   coalesce(q.nv ->> 'nit', '')                                           AS nit_documento,
@@ -94,6 +95,14 @@ FROM msg m
 JOIN sessions s ON s.session_id = m.session_id
 LEFT JOIN contacts c ON c.contact_id = s.contact_id
 LEFT JOIN primera p ON p.contact_id = s.contact_id
+-- Último asesor que tomó la conversación.
+LEFT JOIN LATERAL (
+  SELECT e.actor_name
+  FROM audit_events e
+  WHERE e.session_id = s.session_id AND e.event_type = 'CONVERSATION_TAKEN' AND e.actor_name IS NOT NULL
+  ORDER BY e.created_at DESC
+  LIMIT 1
+) t ON true
 -- Último documento pedido (extracto o certificado) hasta ese mensaje: año, mes y NIT consultados.
 LEFT JOIN LATERAL (
   SELECT e.new_value::jsonb AS nv

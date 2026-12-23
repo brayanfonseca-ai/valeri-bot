@@ -52,7 +52,7 @@ export interface NodeSpec {
   label: string;
   group: 'Conexión' | 'Conversación' | 'Lógica' | 'Seguridad y datos' | 'Inteligencia' | 'Cierre' | 'Anotación';
   icon: string;
-  /** Color del encabezado (tokens JAN cuando existen). */
+  /** Color del encabezado (tokens NEBULA cuando existen). */
   color: string;
   help: string;
   hasInput: boolean;
@@ -131,7 +131,7 @@ export function normalizeFlow(def: FlowDef): FlowDef {
 export const NODE_SPECS: Record<NodeType, NodeSpec> = {
   webhook: {
     type: 'webhook', label: 'Inicio de la conversación', group: 'Conexión', icon: 'webhook', color: '#7c3aed', hasInput: false,
-    help: 'Aquí empieza todo: se activa cuando alguien le escribe al agente. JAN lo creó y lo configuró solo al registrar el agente, así que no tienes que llenar nada. Une su punto de salida con el primer paso (por ejemplo, un Mensaje de bienvenida).',
+    help: 'Aquí empieza todo: se activa cuando alguien le escribe al agente. NEBULA lo creó y lo configuró solo al registrar el agente, así que no tienes que llenar nada. Une su punto de salida con el primer paso (por ejemplo, un Mensaje de bienvenida).',
     fields: [
       {
         key: 'entradaTipo', label: 'Tipo de entrada', kind: 'select', avanzado: true,

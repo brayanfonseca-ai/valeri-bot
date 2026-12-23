@@ -2,8 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { RouterStateSnapshot, TitleStrategy } from '@angular/router';
 
-/** Marca JAN: el título del documento es "JAN · Central de agentes" con el módulo antepuesto. */
-export const JAN_TITLE = 'JAN · Central de agentes';
+/** Marca NEBULA: el título del documento es "NEBULA · Central de agentes" con el módulo antepuesto. */
+export const JAN_TITLE = 'NEBULA · Central de agentes';
 
 @Injectable({ providedIn: 'root' })
 export class JanTitleStrategy extends TitleStrategy {

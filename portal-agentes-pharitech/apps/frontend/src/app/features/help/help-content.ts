@@ -90,7 +90,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
     <div class="help" [class.compact]="compact()">
       @if (!compact()) {
         <h1 class="page-title">Centro de ayuda</h1>
-        <p class="page-sub">Cómo usar JAN · Central de agentes, preguntas frecuentes y glosario.</p>
+        <p class="page-sub">Cómo usar NEBULA · Central de agentes, preguntas frecuentes y glosario.</p>
       }
 
       <label class="search">
@@ -151,7 +151,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 
       <section class="support">
         <h2>Soporte</h2>
-        <p>Equipo de plataforma JAN (Pharitech) · <span class="mono">soporte.portal&#64;pharitech.co</span>.</p>
+        <p>Equipo de plataforma NEBULA (Pharitech) · <span class="mono">soporte.portal&#64;pharitech.co</span>.</p>
         <p class="muted">Al reportar un problema incluye la referencia del registro (por ejemplo AUD-000001 o USR-0001) para ubicarlo rápido.</p>
       </section>
     </div>

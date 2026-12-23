@@ -11,14 +11,14 @@ const FLOW = [
   { icon: 'usuarios', title: 'Una persona', text: 'Una política decide quién lo usa. Sin política, la respuesta es no.' },
 ];
 
-/** Conceptos de JAN (solo explicación, sin accesos directos: para operar está el menú). */
+/** Conceptos de NEBULA (solo explicación, sin accesos directos: para operar está el menú). */
 const CONCEPTS = [
   { icon: 'agentes', title: 'Agente', text: 'Un asistente que atiende por un canal, como WhatsApp. Paula y Valeri son agentes.' },
   { icon: 'habilidades', title: 'Habilidad', text: 'Una acción concreta del agente: un certificado, un comprobante, una consulta.' },
   { icon: 'politicas', title: 'Política de acceso', text: 'La regla que permite o niega el uso de un agente a una empresa o a una persona.' },
   { icon: 'roles', title: 'Denegación por defecto', text: 'Si nada lo permite, no se permite. Y si algo permite y algo niega, gana la negación.' },
   { icon: 'alerta', title: 'Mantenimiento', text: 'Saca una habilidad del menú del agente por un tiempo, sin borrarla.' },
-  { icon: 'archivo', title: 'Archivo', text: 'En JAN nada se borra: lo que se retira queda archivado y se puede restaurar.' },
+  { icon: 'archivo', title: 'Archivo', text: 'En NEBULA nada se borra: lo que se retira queda archivado y se puede restaurar.' },
   { icon: 'auditoria', title: 'Auditoría', text: 'Cada cambio y cada intento de acceso queda registrado con su propio código.' },
   { icon: 'verificado', title: 'Códigos únicos', text: 'Todo tiene un código corto y legible: USR-0007, AGT-0002, POL-0008.' },
 ];
@@ -30,12 +30,12 @@ const TIPS = [
   'Si una política permite y otra niega, siempre gana la que niega.',
   'Archivar no borra: el Superadministrador puede restaurar un agente o una habilidad cuando haga falta.',
   'Cada registro tiene un código corto (USR-0007, AGT-0002…) que sirve para encontrarlo en la búsqueda.',
-  'JAN tiene tema claro y oscuro; cada persona elige el suyo y se recuerda en su navegador.',
+  'NEBULA tiene tema claro y oscuro; cada persona elige el suyo y se recuerda en su navegador.',
   'Una habilidad nueva nunca se habilita sola: hay que activarla, habilitarla para la empresa y concederla a un rol.',
 ];
 
 /**
- * Inicio de JAN: netamente INFORMATIVO. Sin accesos directos ni acciones (para operar está el menú
+ * Inicio de NEBULA: netamente INFORMATIVO. Sin accesos directos ni acciones (para operar está el menú
  * lateral) y sin cifras ni contenido de las secciones, para que cada una conserve su sentido.
  */
 @Component({
