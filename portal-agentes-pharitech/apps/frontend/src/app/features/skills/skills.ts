@@ -1,8 +1,9 @@
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { AGENTS, COMPANIES, DataScope, Skill, SkillType, agentByCode, companyName, slug } from '../../core/catalog';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { Hint } from '../../shared/hint';
 import { GovernanceStore } from '../config/governance.store';
@@ -16,7 +17,7 @@ const SCOPES: { v: DataScope; label: string }[] = [
 
 @Component({
   selector: 'ph-skills',
-  imports: [FormsModule, RouterLink, Icon, Hint],
+  imports: [FormsModule, RouterLink, Icon, Hint, ConfirmDialog],
   templateUrl: './skills.html',
   styleUrl: './skills.scss',
 })
@@ -96,8 +97,14 @@ export class Skills {
 
   protected readonly busy = signal(false);
 
+  private readonly dlg = viewChild.required(ConfirmDialog);
+  /** Confirmación con el diálogo propio del portal (reemplaza a window.confirm). */
+  private pregunta(message: string) {
+    return this.dlg().ask({ title: 'Confirmar', message, confirmLabel: 'Confirmar', danger: true });
+  }
+
   protected async setStatus(s: Skill, status: Skill['status']) {
-    if (status === 'En mantenimiento' && !confirm(`«${s.name}» dejará de aparecer en el menú de ${this.agent().name} en WhatsApp hasta que la reactives. ¿Continuar?`)) return;
+    if (status === 'En mantenimiento' && !await this.pregunta(`«${s.name}» dejará de aparecer en el menú de ${this.agent().name} en WhatsApp hasta que la reactives. ¿Continuar?`)) return;
     this.busy.set(true);
     const r = await this.store.setSkillStatus(this.agent().code, s.code, status);
     this.busy.set(false);
@@ -106,7 +113,7 @@ export class Skills {
 
   /** Archivar reemplaza a "eliminar": nada se borra; el SUPERADMIN lo puede restaurar desde Archivo. */
   protected async archive(s: Skill) {
-    if (!confirm(`¿Archivar la habilidad «${s.name}»? Queda inactiva y deja de verse aquí. Solo el Superadministrador puede restaurarla desde Archivo.`)) return;
+    if (!await this.pregunta(`¿Archivar la habilidad «${s.name}»? Queda inactiva y deja de verse aquí. Solo el Superadministrador puede restaurarla desde Archivo.`)) return;
     this.busy.set(true);
     const r = await this.store.archiveSkill(this.agent().code, s.code);
     this.busy.set(false);
@@ -122,8 +129,8 @@ export class Skills {
     this.done(await this.store.setSkillGrant(this.agent().code, s.code, role, scope as DataScope | ''));
     this.busy.set(false);
   }
-  protected remove(s: Skill) {
-    if (!confirm(`¿Eliminar definitivamente la habilidad «${s.name}»? Esta acción no se puede deshacer.`)) return;
+  protected async remove(s: Skill) {
+    if (!await this.pregunta(`¿Eliminar definitivamente la habilidad «${s.name}»? Esta acción no se puede deshacer.`)) return;
     const r = this.store.deleteSkill(this.agent().code, s.code);
     this.msg.set(r.ok ? { ok: true, text: `Habilidad «${s.name}» eliminada.` } : { ok: false, text: r.reason });
   }

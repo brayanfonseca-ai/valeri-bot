@@ -2,6 +2,7 @@ import { Component, ElementRef, HostListener, OnInit, computed, inject, signal, 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { msgOf } from './desarrollo';
 import {
@@ -22,7 +23,7 @@ type Drag =
 /** Pantalla 2 del estudio: lienzo de nodos + paleta + configuracion + prueba simulada (solo en el navegador). */
 @Component({
   selector: 'ph-flow-editor',
-  imports: [FormsModule, Icon, RouterLink],
+  imports: [FormsModule, Icon, RouterLink, ConfirmDialog],
   templateUrl: './flow-editor.html',
   styleUrl: './flow-editor.scss',
 })
@@ -629,13 +630,31 @@ export class FlowEditor implements OnInit {
       this.saving.set(false);
     }
   }
+  /** Enlace de salida: con cambios sin guardar se cancela la navegación y se pregunta con el diálogo del portal. */
   protected back(ev: Event) {
-    if (this.dirty() && !confirm('Hay cambios sin guardar. ¿Salir de todas formas?')) { ev.preventDefault(); return; }
+    if (!this.dirty()) return;
+    ev.preventDefault();
+    void this.goBack();
+  }
+  private readonly dlg = viewChild.required(ConfirmDialog);
+  /** Lo usa el canDeactivate de la ruta: cualquier salida (menú lateral, atrás) con cambios sin guardar pregunta. */
+  async puedeSalir(): Promise<boolean> {
+    if (!this.dirty()) return true;
+    const ok = await this.salirSinGuardar();
+    if (ok) this.dirty.set(false);
+    return ok;
+  }
+  private salirSinGuardar() {
+    return this.dlg().ask({
+      title: 'Cambios sin guardar', message: 'Hay cambios sin guardar en el flujo.',
+      detail: 'Si sales ahora se pierden. Guarda primero para conservarlos.', confirmLabel: 'Salir sin guardar', danger: true,
+    });
   }
   @HostListener('window:beforeunload', ['$event'])
   protected beforeUnload(ev: BeforeUnloadEvent) { if (this.dirty()) ev.preventDefault(); }
-  protected goBack() {
-    if (this.dirty() && !confirm('Hay cambios sin guardar. ¿Salir de todas formas?')) return;
+  protected async goBack() {
+    if (this.dirty() && !(await this.salirSinGuardar())) return;
+    this.dirty.set(false);
     void this.router.navigate(['/desarrollo']);
   }
 

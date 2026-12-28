@@ -43,7 +43,7 @@ export const routes: Routes = [
         path: 'desarrollo', canActivate: [desarrolloGuard],
         children: [
           { path: '', title: 'Desarrollo', loadComponent: () => import('./features/desarrollo/desarrollo').then((m) => m.Desarrollo) },
-          { path: ':agentId', title: 'Desarrollo - Editor', loadComponent: () => import('./features/desarrollo/flow-editor').then((m) => m.FlowEditor) },
+          { path: ':agentId', title: 'Desarrollo - Editor', canDeactivate: [(c: { puedeSalir?: () => Promise<boolean> }) => c.puedeSalir?.() ?? true], loadComponent: () => import('./features/desarrollo/flow-editor').then((m) => m.FlowEditor) },
         ],
       },
       {

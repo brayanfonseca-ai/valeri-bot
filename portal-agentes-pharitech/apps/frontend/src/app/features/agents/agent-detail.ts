@@ -1,8 +1,9 @@
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { COMPANIES, agentByCode, companyName } from '../../core/catalog';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { CHANNEL_ES, GovernanceStore } from '../config/governance.store';
 import { Skills } from '../skills/skills';
@@ -20,8 +21,9 @@ const TABS: Tab[] = ['resumen', 'habilidades', 'consumo', 'administracion', 'con
  */
 @Component({
   selector: 'ph-agent-detail',
-  imports: [RouterLink, FormsModule, Icon, Skills],
+  imports: [RouterLink, FormsModule, Icon, Skills, ConfirmDialog],
   template: `
+    <ph-confirm-dialog />
     <nav class="crumbs"><a routerLink="/agentes">Catálogo</a> <span>/</span> <b>{{ agent()?.name ?? code() }}</b></nav>
     @if (agent(); as a) {
       <header class="hd">
@@ -286,6 +288,7 @@ const TABS: Tab[] = ['resumen', 'habilidades', 'consumo', 'administracion', 'con
 export class AgentDetail {
   private readonly auth = inject(AuthService);
   private readonly store = inject(GovernanceStore);
+  protected readonly dlg = viewChild.required(ConfirmDialog);
   readonly code = input<string>('');
   /** ?tab=resumen|habilidades|consumo|administracion|configuracion (empresas = consumo, enlaces antiguos). */
   readonly tabParam = input<string>('', { alias: 'tab' });
@@ -374,10 +377,17 @@ export class AgentDetail {
     }
   }
 
-  protected toggleConsumo(companyCode: string, name: string, on: boolean) {
+  protected async toggleConsumo(companyCode: string, name: string, on: boolean) {
     const a = this.agent();
     if (!a) return;
-    if (on && !confirm(`¿Retirar el consumo de ${a.name} en ${name}? Sus usuarios dejarán de poder usarlo y se quitan sus habilidades en esa empresa.`)) return;
+    if (on) {
+      const ok = await this.dlg().ask({
+        title: 'Retirar consumo', message: `¿Retirar el consumo de ${a.name} en ${name}?`,
+        detail: 'Sus usuarios dejarán de poder usarlo y se deshabilitan sus habilidades en esa empresa. La administración no cambia.',
+        confirmLabel: 'Retirar consumo', danger: true,
+      });
+      if (!ok) return;
+    }
     void this.run(() => this.store.toggleAgentCompany(a.code, companyCode), on ? `Consumo retirado en ${name}.` : `Consumo habilitado en ${name}.`);
   }
 
@@ -399,9 +409,14 @@ export class AgentDetail {
     if (a) void this.run(() => this.store.setAdminCompany(a.code, companyCode, scope), `Alcance actualizado: ${this.scopeLabel(scope)}.`);
   }
 
-  protected removeAdmin(companyCode: string) {
+  protected async removeAdmin(companyCode: string) {
     const a = this.agent();
-    if (!a || !confirm(`¿Retirar a ${companyName(companyCode)} como administradora de ${a.name}? El consumo no cambia.`)) return;
+    if (!a) return;
+    const ok = await this.dlg().ask({
+      title: 'Retirar administración', message: `¿Retirar a ${companyName(companyCode)} como administradora de ${a.name}?`,
+      detail: 'El consumo no cambia.', confirmLabel: 'Retirar', danger: true,
+    });
+    if (!ok) return;
     void this.run(() => this.store.removeAdminCompany(a.code, companyCode), 'Administradora retirada.');
   }
 

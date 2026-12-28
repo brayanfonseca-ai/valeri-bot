@@ -1,6 +1,7 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
+import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { msgOf } from '../desarrollo/desarrollo';
 
@@ -79,7 +80,7 @@ interface Formulario {
  */
 @Component({
   selector: 'ph-conexiones',
-  imports: [FormsModule, Icon],
+  imports: [FormsModule, Icon, ConfirmDialog],
   templateUrl: './conexiones.html',
   styleUrl: './conexiones.scss',
 })
@@ -221,9 +222,15 @@ export class Conexiones implements OnInit {
     }
   }
 
+  private readonly dlg = viewChild.required(ConfirmDialog);
+  /** Confirmación con el diálogo propio del portal (reemplaza a window.confirm). */
+  private pregunta(message: string) {
+    return this.dlg().ask({ title: 'Confirmar', message, confirmLabel: 'Confirmar', danger: true });
+  }
+
   protected async cambiarEstado(c: Conexion) {
     const estado = c.estado === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    if (estado === 'INACTIVE' && !confirm(`¿Desactivar ${c.ref} «${c.nombre}»? Los flujos que la usan mostrarán «Conexión no disponible» hasta que se active de nuevo.`)) return;
+    if (estado === 'INACTIVE' && !await this.pregunta(`¿Desactivar ${c.ref} «${c.nombre}»? Los flujos que la usan mostrarán «Conexión no disponible» hasta que se active de nuevo.`)) return;
     try {
       await this.api.patch(`/admin/conexiones/${c.id}/estado`, { estado });
       this.aviso.set({ ok: true, text: `${c.ref} ${estado === 'ACTIVE' ? 'activada' : 'desactivada'}.` });
@@ -271,7 +278,7 @@ export class Conexiones implements OnInit {
   }
   protected async retirar(s: Compartido) {
     const c = this.compartirDe();
-    if (!c || !confirm(`¿Quitar el acceso de ${s.nombre} a ${c.ref}?`)) return;
+    if (!c || !await this.pregunta(`¿Quitar el acceso de ${s.nombre} a ${c.ref}?`)) return;
     this.compBusy.set(true);
     try {
       await this.api.delete(`/admin/conexiones/${c.id}/compartidos/${s.userId}`);
