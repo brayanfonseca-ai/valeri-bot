@@ -391,6 +391,26 @@ export function flujoInicial(agentCode: string): FlowDef {
   };
 }
 
+/**
+ * ¿El flujo es de «solo agente»? Hay al menos un Agente IA y nada más que conversación por WhatsApp o menús:
+ * solo Inicio, Agente IA, Fin, notas y, como mucho, un Canal «solo agente (AgentCore)». Se prueba como un chat
+ * directo con el agente, sin simular WhatsApp.
+ */
+export function esSoloAgente(def: FlowDef): boolean {
+  const nodos = def.nodes.filter((n) => n.type !== 'nota');
+  if (!nodos.some((n) => n.type === 'agente_ia')) return false;
+  const canalOtro = nodos.some((n) => (n.type === 'canal' && (n.data['canalTipo'] || 'whatsapp') !== 'agentcore') || n.type === 'meta');
+  if (canalOtro) return false;
+  return nodos.every((n) => ['webhook', 'canal', 'agente_ia', 'fin'].includes(n.type));
+}
+
+/** Flujo de un agente que solo es un agente de AgentCore: Inicio → Agente IA (sin Canal, sin menús). */
+export function flujoSoloAgente(agentCode: string): FlowDef {
+  const base = flujoInicial(agentCode);
+  const agente: FlowNode = { id: 'agente', type: 'agente_ia', x: 360, y: 200, data: { ...NODE_SPECS.agente_ia.defaults(), etiqueta: 'Agente de AgentCore' } };
+  return { ...base, nodes: [...base.nodes, agente], connections: [{ id: 'c_entrada_out', from: 'entrada', out: 'out', to: 'agente' }] };
+}
+
 /** Flujo de ejemplo: Webhook → Meta → Bienvenida → Menú (2 opciones) → Mensaje / Escalar → Fin. */
 export function sampleFlow(agentCode: string, agentName: string): FlowDef {
   const n = (id: string, type: NodeType, x: number, y: number, data: FlowNode['data']): FlowNode => ({ id, type, x, y, data });
@@ -503,7 +523,7 @@ export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[
   const webhooks = def.nodes.filter((n) => n.type === 'webhook');
   if (webhooks.length === 0) out.push({ level: 'error', text: 'Falta el «Inicio de la conversación»: arrástralo desde la paleta (grupo Conexión).' });
   if (webhooks.length > 1) for (const w of webhooks.slice(1)) out.push({ level: 'error', nodeId: w.id, text: 'Solo puede haber un «Inicio de la conversación»; elimina los demás.' });
-  if (!def.nodes.some((n) => n.type === 'canal')) out.push({ level: 'warn', text: 'No hay nodo Canal: el flujo no sabe por dónde conversar.' });
+  if (!def.nodes.some((n) => n.type === 'canal') && !esSoloAgente(def)) out.push({ level: 'warn', text: 'No hay nodo Canal: el flujo no sabe por dónde conversar.' });
   for (const id of new Set(noDisponibles)) {
     const n = byId.get(id);
     if (n) out.push({ level: 'error', nodeId: id, text: `${name(n)}: Conexión no disponible (${[n.data['conexionRef'], n.data['awsConexionRef']].filter(Boolean).join(' / ') || 'sin ref'}): está inactiva o ya no está compartida contigo.` });

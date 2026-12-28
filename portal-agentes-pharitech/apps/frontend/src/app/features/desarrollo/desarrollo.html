@@ -51,6 +51,12 @@
       <label><input type="radio" name="o" [checked]="origen() === 'blanco'" (change)="origen.set('blanco')" /> Empezar desde cero (solo el Inicio, tú agregas los pasos)</label>
       <label><input type="radio" name="o" [checked]="origen() === 'plantilla'" (change)="origen.set('plantilla')" /> Usar una plantilla lista</label>
     </div>
+    @if (origen() === 'blanco') {
+      <div class="origen" role="radiogroup" aria-label="Cómo conversa el agente">
+        <label><input type="radio" name="m" [checked]="modo() === 'whatsapp'" (change)="modo.set('whatsapp')" /> Conversa por WhatsApp (flujo con mensajes y menús)</label>
+        <label><input type="radio" name="m" [checked]="modo() === 'agentcore'" (change)="modo.set('agentcore')" /> Solo un agente de AgentCore (se prueba como un chat directo)</label>
+      </div>
+    }
     @if (origen() === 'plantilla') {
       <label class="wide">Plantilla
         <select class="input" name="p" [ngModel]="plantillaId()" (ngModelChange)="plantillaId.set($event)">

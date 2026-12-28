@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
-import { CANAL_TIPOS, FlowDef, NODE_SPECS, NodeType, inPortPos, nodeHeight, nodeWidth, normalizeFlow, outPortPos } from './flow-model';
+import { CANAL_TIPOS, FlowDef, NODE_SPECS, flujoSoloAgente, NodeType, inPortPos, nodeHeight, nodeWidth, normalizeFlow, outPortPos } from './flow-model';
 
 /** Icono del canal de una plantilla. */
 const CANAL_ICON: Record<string, string | undefined> = { whatsapp: 'phone', telegram: 'chat', teams: 'users', web: 'webhook', agentcore: 'spark' };
@@ -85,6 +85,8 @@ export class Desarrollo implements OnInit {
   protected readonly f = signal({ name: '', code: '', description: '', type: 'AI_AGENT' });
   /** «En blanco» o «Desde plantilla» al crear un agente. */
   protected readonly origen = signal<'blanco' | 'plantilla'>('blanco');
+  /** Cómo conversa el agente: por WhatsApp (flujo con canal) o solo como agente de AgentCore (chat directo). */
+  protected readonly modo = signal<'whatsapp' | 'agentcore'>('whatsapp');
   protected readonly plantillaId = signal('');
   /** «Usar para un agente» desde la pestaña Plantillas. */
   protected readonly usar = signal<PlantillaResumen | null>(null);
@@ -163,7 +165,12 @@ export class Desarrollo implements OnInit {
       });
       if (this.origen() === 'plantilla') {
         await this.api.post(`/admin/desarrollo/flujos/${r.data.id}/desde-plantilla/${this.plantillaId()}`, {});
+      } else if (this.modo() === 'agentcore') {
+        // Solo agente de AgentCore: Inicio → Agente IA, sin Canal ni menús. «Probar» abre un chat directo con el agente.
+        const d = flujoSoloAgente(v.code);
+        await this.api.put(`/admin/desarrollo/flujos/${r.data.id}`, { nombre: `Flujo de ${v.name.trim()}`, definicion: { nodes: d.nodes, connections: d.connections, view: d.view }, estado: 'BORRADOR' });
       }
+      this.modo.set('whatsapp');
       this.f.set({ name: '', code: '', description: '', type: 'AI_AGENT' });
       this.codeTouched = false;
       this.showForm.set(false);

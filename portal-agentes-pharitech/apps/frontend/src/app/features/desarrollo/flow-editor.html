@@ -383,14 +383,18 @@
   @if (testing()) {
     <div class="chat" [class.full]="chatFull()" role="dialog" aria-label="Probar flujo (simulado)">
       <header>
-        <b>Probar flujo</b> <span class="tag" [class.tone-orange]="!agenteReal()" [class.tone-green]="agenteReal()">{{ agenteReal() ? 'AgentCore real' : 'Simulado' }}</span>
+        @if (directo()) {
+          <b>Probar agente</b> <span class="tag tone-green">AgentCore real</span>
+        } @else {
+          <b>Probar flujo</b> <span class="tag" [class.tone-orange]="!agenteReal()" [class.tone-green]="agenteReal()">{{ agenteReal() ? 'AgentCore real' : 'Simulado' }}</span>
+        }
         <button type="button" class="x" (click)="startTest()" aria-label="Reiniciar prueba" title="Reiniciar"><ph-icon name="actualizar" [size]="15" /></button>
         <button type="button" class="x expand" (click)="toggleChatFull()" [attr.aria-pressed]="chatFull()"
           [attr.aria-label]="chatFull() ? 'Salir de pantalla completa' : 'Ampliar a pantalla completa'"
           [title]="chatFull() ? 'Salir de pantalla completa (Esc)' : 'Ampliar a pantalla completa'">{{ chatFull() ? '🗗' : '⛶' }}</button>
         <button type="button" class="x" (click)="closeTest()" aria-label="Cerrar prueba"><ph-icon name="close" [size]="15" /></button>
       </header>
-      @if (hayAgenteReal()) {
+      @if (hayAgenteReal() && !directo()) {
         <div class="realbar">
           <label class="chk"><input type="checkbox" [ngModel]="agenteReal()" (ngModelChange)="setAgenteReal($event)" name="agente-real" /> Respuesta real del agente (AgentCore)</label>
           @if (agenteReal()) { <small>Responde el agente real en AWS.</small> }
@@ -400,6 +404,14 @@
         @for (m of chat(); track $index) { <div class="bub" [class.bot]="m.from === 'bot'" [class.user]="m.from === 'user'" [class.sys]="m.from === 'sys'">{{ m.text }}</div> }
         @if (pensando()) { <div class="bub bot thinking" role="status">El agente está pensando…</div> }
       </div>
+      @if (directo()) {
+        <div class="reply">
+          <form (ngSubmit)="sendAnswer()" class="ask">
+            <input class="input" name="d" [ngModel]="answer()" (ngModelChange)="answer.set($event)" placeholder="Escribe tu mensaje al agente…" aria-label="Mensaje al agente" autocomplete="off" />
+            <button class="btn-grad small" type="submit" [disabled]="pensando()">{{ pensando() ? 'Esperando…' : 'Enviar' }}</button>
+          </form>
+        </div>
+      }
       @if (waiting(); as w) {
         <div class="reply">
           @if (w.kind === 'menu' && waitNode(); as mn) {
@@ -429,6 +441,7 @@
           @if (canIdle()) { <div class="choices"><button type="button" class="idle" (click)="inactividad()">⏱ Dejar pasar el tiempo de inactividad</button></div> }
         </div>
       }
+      @if (!directo()) {
       <details class="simopts">
         <summary>Opciones de la prueba</summary>
         <label>Servicios simulados
@@ -444,6 +457,7 @@
         <button type="button" class="btn-ghost mini" (click)="olvidarMemoria()">Olvidar verificación y reiniciar</button>
         <small>Cambia las opciones y pulsa ↻ para aplicarlas.</small>
       </details>
+      }
     </div>
   }
 }

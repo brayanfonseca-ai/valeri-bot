@@ -6,7 +6,7 @@ import { Icon } from '../../shared/icon';
 import { msgOf } from './desarrollo';
 import {
   CAMPOS_VINCULADOS, CANAL_TIPOS, Capacidad, ConexionDisponible, FlowConn, datosAwsDeConexion, datosDeConexion, datosWebhookDeConexion, nodoParaConexion, refrescarConexiones, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
-  extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, slugCodigo, uid, validate,
+  extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, esSoloAgente, slugCodigo, uid, validate,
 } from './flow-model';
 import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
 
@@ -640,7 +640,51 @@ export class FlowEditor implements OnInit {
   }
 
   // ---------- Probar flujo (simulado, no envia nada) ----------
+  /** Agente que solo es de AgentCore: «Probar» es un chat directo con el agente, no un flujo de WhatsApp. */
+  protected readonly soloAgente = computed(() => esSoloAgente(this.def()));
+  protected readonly directo = signal(false);
+
+  private startDirecto() {
+    this.sim = null;
+    this.testing.set(true);
+    this.directo.set(true);
+    this.answer.set('');
+    this.agentSession = null;
+    this.pensando.set(false);
+    this.waiting.set(null);
+    const nodo = this.def().nodes.find((n) => n.type === 'agente_ia');
+    const falta = !nodo || !(this.conexionDe(nodo) || esArnReal(String(nodo.data['harnessArn'] ?? '')));
+    this.chat.set([{ from: 'sys', text: falta
+      ? 'Falta el agente: abre el bloque «Agente de AgentCore» y escribe su ARN, o arrastra una conexión de AgentCore.'
+      : 'Conversación directa con el agente de AgentCore. Escribe tu mensaje.' }]);
+  }
+
+  private async enviarDirecto(text: string) {
+    const nodo = this.def().nodes.find((n) => n.type === 'agente_ia');
+    const conexionId = nodo ? this.conexionDe(nodo) : '';
+    const arn = String(nodo?.data['harnessArn'] ?? '');
+    if (!nodo || !(conexionId || esArnReal(arn))) { this.chat.update((c) => [...c, { from: 'sys', text: 'Falta el ARN del agente en el bloque «Agente de AgentCore».' }]); return; }
+    const awsConexionId = String(nodo.data['awsConexionId'] ?? '');
+    const qualifier = String(nodo.data['qualifier'] ?? '');
+    this.chat.update((c) => [...c, { from: 'user', text }]);
+    this.pensando.set(true);
+    try {
+      const r = await this.api.post<{ data: { text: string; sessionId: string } }>('/admin/desarrollo/agentcore/probar', {
+        ...(conexionId ? { conexionId } : { arn, ...(qualifier ? { qualifier } : {}) }), ...(awsConexionId ? { awsConexionId } : {}),
+        ...(this.agentSession ? { sessionId: this.agentSession } : {}), message: text.slice(0, 4000),
+      });
+      this.agentSession = r.data.sessionId;
+      this.chat.update((c) => [...c, { from: 'bot', text: r.data.text }]);
+    } catch (e) {
+      this.chat.update((c) => [...c, { from: 'sys', text: msgOf(e, 'No hubo respuesta del agente.') }]);
+    } finally {
+      this.pensando.set(false);
+    }
+  }
+
   protected startTest() {
+    if (this.soloAgente()) { this.startDirecto(); return; }
+    this.directo.set(false);
     const vars: Record<string, string> = {};
     for (const par of this.simVars().split(',')) {
       const [k, ...v] = par.split('=');
@@ -717,7 +761,7 @@ export class FlowEditor implements OnInit {
     catch { this.copiado.set(''); }
   }
 
-  protected closeTest() { this.testing.set(false); this.chatFull.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; this.pensando.set(false); this.agentSession = null; }
+  protected closeTest() { this.directo.set(false); this.testing.set(false); this.chatFull.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; this.pensando.set(false); this.agentSession = null; }
   /** Chat de prueba a pantalla completa (estilo ChatGPT). Esc vuelve a la ventana pequeña. */
   protected readonly chatFull = signal(false);
   protected toggleChatFull() { this.chatFull.update((v) => !v); }
@@ -769,6 +813,7 @@ export class FlowEditor implements OnInit {
     const text = this.answer().trim();
     if (!text || this.pensando()) return;
     this.answer.set('');
+    if (this.directo()) { void this.enviarDirecto(text); return; }
     this.sim?.answer(text);
     const p = this.sim?.pendienteAgente ?? null;
     this.sync();
