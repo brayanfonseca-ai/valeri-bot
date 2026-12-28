@@ -8,12 +8,14 @@ import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { GovernanceStore } from '../config/governance.store';
 import { DesarrolloAccessService } from '../desarrollo/desarrollo-access';
+import { AgentCard, AgentCardAction, AgentCardPerms } from './agent-card';
+import { Router } from '@angular/router';
 
 const CHANNELS = ['WhatsApp', 'Web', 'API', 'Voz', 'Interno'];
 
 @Component({
   selector: 'ph-agents-list',
-  imports: [FormsModule, RouterLink, Icon, ConfirmDialog],
+  imports: [FormsModule, RouterLink, Icon, ConfirmDialog, AgentCard],
   templateUrl: './agents-list.html',
   styleUrl: './agents-list.scss',
 })
@@ -38,6 +40,46 @@ export class AgentsList implements OnDestroy {
   protected readonly canCreate = computed(() => this.auth.can('agents.create'));
   protected readonly canSuspend = computed(() => this.auth.can('agents.suspend'));
   protected readonly canDelete = computed(() => this.auth.can('agents.delete'));
+  protected readonly canUpdate = computed(() => this.auth.can('agents.update'));
+  /** Permisos del menú de cada tarjeta (los mismos permisos de siempre; el backend vuelve a exigirlos). */
+  protected readonly perms = computed<AgentCardPerms>(() => ({
+    edit: this.canUpdate(), image: this.covers.canEdit(), suspend: this.canSuspend(), archive: this.canDelete(),
+  }));
+  private readonly router = inject(Router);
+
+  protected onAction(code: string, act: AgentCardAction) {
+    const a = agentByCode(code);
+    if (!a) return;
+    if (act === 'edit') this.openEdit(code);
+    if (act === 'image') this.openCover(a.id, a.name);
+    if (act === 'simulation') void this.router.navigate(['/agentes', a.code]);
+    if (act === 'toggle') void this.toggleStatus(a.code, a.name, a.status);
+    if (act === 'archive') void this.remove(a.code, a.name);
+  }
+
+  // ----- editar información -----
+  protected readonly editing = signal<{ code: string; name: string; tagline: string; kind: AgentKind; mode: AgentMode } | null>(null);
+  protected readonly editBusy = signal(false);
+  protected readonly editMsg = signal('');
+  private openEdit(code: string) {
+    const a = agentByCode(code);
+    if (!a) return;
+    this.editMsg.set('');
+    this.editing.set({ code, name: a.name, tagline: a.tagline, kind: a.kind, mode: a.mode });
+  }
+  protected editField(k: 'name' | 'tagline' | 'kind' | 'mode', v: string) {
+    this.editing.update((e) => (e ? { ...e, [k]: v } : e));
+  }
+  protected async saveEdit() {
+    const e = this.editing();
+    if (!e) return;
+    this.editBusy.set(true);
+    const r = await this.store.updateAgent(e.code, e);
+    this.editBusy.set(false);
+    if (!r.ok) { this.editMsg.set(r.reason); return; }
+    this.editing.set(null);
+    this.delMsg.set({ ok: true, text: `Información de «${e.name}» actualizada.` });
+  }
   protected readonly delMsg = signal<{ ok: boolean; text: string } | null>(null);
   protected readonly myCompany = computed(() => companyName(this.auth.user()?.company ?? ''));
   protected readonly cards = computed(() => {

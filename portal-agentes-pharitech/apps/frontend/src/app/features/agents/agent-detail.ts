@@ -48,7 +48,7 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
             <p class="desc">{{ a.tagline || 'Sin descripción.' }}</p>
             <dl class="row">
               <div><dt>Tecnología</dt><dd>{{ a.technology || '—' }}</dd></div>
-              <div><dt>Ambiente</dt><dd>{{ a.environment }}</dd></div>
+              <div><dt>Entorno</dt><dd>{{ a.environment || 'Sin registrar' }}</dd></div>
               <div><dt>Responsable funcional</dt><dd>{{ a.functionalOwner || '—' }}</dd></div>
               <div><dt>Responsable técnico</dt><dd>{{ a.technicalOwner || '—' }}</dd></div>
             </dl>
@@ -60,7 +60,7 @@ type Tab = 'resumen' | 'habilidades' | 'empresas';
               <dt>UUID</dt><dd class="mono">{{ a.id }}</dd>
               <dt>Código</dt><dd class="mono">{{ a.code }}</dd>
               <dt>Tipo</dt><dd>{{ a.type }}</dd>
-              <dt>Canales</dt><dd>{{ a.channels.join(', ') }}</dd>
+              <dt>Canales</dt><dd>{{ a.channels.length ? a.channels.join(', ') : 'Sin registrar' }}</dd>
               <dt>Estado</dt><dd>{{ a.status }}</dd>
               <dt>Bandeja de conversaciones</dt><dd>{{ hasConsole() ? 'Sí' : 'No (integración en fases posteriores)' }}</dd>
             </dl>

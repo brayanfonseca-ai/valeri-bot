@@ -55,50 +55,38 @@
 
 <div class="grid-cards">
   @for (c of cards(); track c.agent.code) {
-    <article [class]="'card hue-' + c.agent.hue" [class.locked]="!c.access.allowed" [class.susp]="c.agent.status !== 'Activo'">
-      <!-- Portada: imagen del agente o identidad Nébula. Solo Superadministrador / Administrador delegado la cambian. -->
-      <div class="cover" [class.empty]="!covers.url(c.agent.id)">
-        @if (covers.url(c.agent.id); as src) {
-          <img [src]="src" [alt]="'Imagen de ' + c.agent.name" [style]="coverStyle(c.agent.id)" loading="lazy" />
-        } @else {
-          <span class="cover-ini" aria-hidden="true">{{ c.agent.name.charAt(0) }}</span>
-        }
-        @if (covers.canEdit()) {
-          <button type="button" class="cover-edit" (click)="openCover(c.agent.id, c.agent.name)" [attr.aria-label]="'Cambiar la imagen de ' + c.agent.name">
-            <ph-icon name="editar" [size]="14" /> {{ covers.url(c.agent.id) ? 'Cambiar imagen' : 'Agregar imagen' }}
-          </button>
-        }
-      </div>
-      <div class="body">
-        <header>
-          <div><h3>{{ c.agent.name }} <span class="idref" [title]="'UUID: ' + c.agent.id">{{ c.agent.ref }}</span></h3><small>{{ c.agent.type }} · {{ c.agent.channels.join(', ') }} · {{ c.agent.environment }}</small></div>
-          @if (c.agent.status !== 'Activo') { <span class="tag tone-orange">Suspendido</span> }
-          @else if (c.access.allowed) { <span class="tag tone-green">Con acceso</span> }
-          @else { <span class="tag tone-red"><ph-icon name="lock" [size]="11" /> Sin acceso</span> }
-        </header>
-        <div class="facts">
-          <span title="Habilidades registradas en el agente (todas las empresas)"><b>{{ c.agent.skills.length }}</b> {{ c.agent.skills.length === 1 ? 'habilidad' : 'habilidades' }} del agente</span>
-          <span title="Empresas donde el agente está habilitado"><b>{{ c.agent.companies.length }}</b> {{ c.agent.companies.length === 1 ? 'empresa habilitada' : 'empresas habilitadas' }}</span>
-        </div>
-        @if (!c.access.allowed) { <p class="lock-msg"><ph-icon name="shield" [size]="13" /> {{ c.access.reason }}</p> }
-        <footer>
-          <a class="lnk" [routerLink]="['/agentes', c.agent.code, 'ficha']" [queryParams]="{ tab: 'habilidades' }">Ver habilidades</a>
-          @if (canSuspend()) {
-            <button class="btn-ghost" type="button" (click)="toggleStatus(c.agent.code, c.agent.name, c.agent.status)">
-              {{ c.agent.status === 'Activo' ? 'Suspender' : 'Reactivar' }}
-            </button>
-          }
-          @if (canDelete()) {
-            <button class="btn-ghost danger" type="button" (click)="remove(c.agent.code, c.agent.name)">Archivar</button>
-          }
-          @if (c.access.allowed) {
-            <a class="btn-ghost mini" [routerLink]="['/agentes', c.agent.code, 'ficha']" [attr.aria-label]="'Ver ficha de ' + c.agent.name">Ver ficha <ph-icon name="arrow" [size]="14" /></a>
-          }
-        </footer>
-      </div>
-    </article>
+    <ph-agent-card [agent]="c.agent" [allowed]="c.access.allowed" [reason]="c.access.reason" [cover]="covers.url(c.agent.id)"
+      [perms]="perms()" [companyName]="companyName" (action)="onAction(c.agent.code, $event)" />
   }
 </div>
+@if (!cards().length) { <p class="empty-list">No hay agentes registrados.</p> }
+
+<!-- Editar información (PATCH /admin/agents/:id) -->
+@if (editing(); as e) {
+  <div class="scrim" (click)="editing.set(null)"></div>
+  <section class="cover-dialog jan-card" role="dialog" aria-modal="true" aria-labelledby="t-edit">
+    <h2 id="t-edit">Editar información</h2>
+    <form class="edit-form" (ngSubmit)="saveEdit()">
+      <label>Nombre<input class="input" name="en" [ngModel]="e.name" (ngModelChange)="editField('name', $event)" maxlength="80" required /></label>
+      <label>Descripción funcional<textarea class="input" name="ed" rows="3" [ngModel]="e.tagline" (ngModelChange)="editField('tagline', $event)" maxlength="300"></textarea></label>
+      <div class="two">
+        <label>Tipo
+          <select class="input" name="ek" [ngModel]="e.kind" (ngModelChange)="editField('kind', $event)">@for (k of kinds; track k) { <option>{{ k }}</option> }</select>
+        </label>
+        <label>Modalidad
+          <select class="input" name="em" [ngModel]="e.mode" (ngModelChange)="editField('mode', $event)">@for (m of modes; track m) { <option>{{ m }}</option> }</select>
+        </label>
+      </div>
+      @if (editMsg()) { <p class="msg err" role="alert">{{ editMsg() }}</p> }
+      <div class="actions">
+        <span class="grow"></span>
+        <button type="button" class="btn-ghost" (click)="editing.set(null)" [disabled]="editBusy()">Cancelar</button>
+        <button type="submit" class="btn-grad" [disabled]="editBusy()">{{ editBusy() ? 'Guardando…' : 'Guardar cambios' }}</button>
+      </div>
+    </form>
+  </section>
+}
+
 @if (delMsg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
 
 <ph-confirm-dialog />

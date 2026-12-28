@@ -49,7 +49,8 @@ export interface AgentInfo extends Ids {
   channel: string;
   channels: string[];
   technology: string;
-  environment: 'Desarrollo' | 'QA' | 'Producción';
+  /** Vacío = el backend aún no lo registra («Sin registrar»). */
+  environment: 'Desarrollo' | 'QA' | 'Producción' | '';
   status: 'Activo' | 'Suspendido';
   ownerCompany: string;
   functionalOwner: string;

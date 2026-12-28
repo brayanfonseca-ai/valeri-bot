@@ -132,6 +132,8 @@ const INITIAL_AUDIT: AuditEntry[] = ([
 interface ApiCompany { id: string; ref: string; code: string; name: string; externalId: string; source: string; status: string; }
 interface ApiAgent {
   id: string; ref: string; code: string; name: string; description: string | null; type: string; mode: string; status: string;
+  /** Opcionales: solo existen cuando el backend los registra. */
+  environment?: string | null; channels?: string[] | null;
   companies: { companyId: string; status: string }[];
   skills: { id: string; ref: string; code: string; name: string; type: string; riskLevel: string; status: string; toolRef: string | null }[];
 }
@@ -145,6 +147,7 @@ const KIND_API: Record<string, string> = { 'Agente IA': 'AI_AGENT', 'Bot': 'BOT'
 const KIND_ES: Record<string, AgentInfo['kind']> = { AI_AGENT: 'Agente IA', BOT: 'Bot', AUTOMATION: 'Automatización', MULTI_AGENT: 'Multiagente' };
 const MODE_API: Record<string, string> = { 'Autónoma': 'AUTONOMOUS', 'Asistida': 'ASSISTED', 'Híbrida': 'HYBRID' };
 const MODE_ES: Record<string, AgentInfo['mode']> = { AUTONOMOUS: 'Autónoma', ASSISTED: 'Asistida', HYBRID: 'Híbrida' };
+const ENV_ES: Record<string, string> = { DEVELOPMENT: 'Desarrollo', QA: 'QA', PRODUCTION: 'Producción', Desarrollo: 'Desarrollo', Producción: 'Producción' };
 const RISK_API: Record<string, string> = { 'Bajo': 'LOW', 'Medio': 'MEDIUM', 'Alto': 'HIGH' };
 interface ApiRole { id: string; ref: string; code: string; name: string; roleType: string; status: string; permissions: { permissionId: string; permission?: { code: string } }[]; _count: { users: number }; }
 interface ApiUser {
@@ -246,8 +249,9 @@ export class GovernanceStore {
     return {
       id: a.id, ref: a.ref, code: a.code, name: a.name, tagline: a.description ?? '',
       kind, mode, type: `${kind} · ${mode === 'Autónoma' ? 'Autónomo' : mode === 'Asistida' ? 'Asistido' : 'Híbrido'}`,
-      channel: 'WhatsApp', channels: ['WhatsApp'],
-      technology: '', environment: 'Producción',
+      // Entorno y canal: solo el valor real del backend (vacío = «Sin registrar»); nunca valores fijos.
+      channel: (a.channels ?? [])[0] ?? '', channels: a.channels ?? [],
+      technology: '', environment: (ENV_ES[a.environment ?? ''] ?? '') as AgentInfo['environment'],
       status: a.status === 'ACTIVE' ? 'Activo' : 'Suspendido',
       ownerCompany: '', functionalOwner: '', technicalOwner: '',
       companies: a.companies.map((c) => this.companyCode(c.companyId)).filter(Boolean),
@@ -410,6 +414,19 @@ export class GovernanceStore {
     return this.agentOp(
       () => this.api.patch(`/admin/skills/${s.id}/status`, { status: SKILL_STATUS_API[status] }),
       `Cambió estado de habilidad a ${status}`, `${a.name} · ${s.name}`, s.ref,
+    );
+  }
+
+  /** Edita la información general del agente EN LA BASE (PATCH /admin/agents/:id, mismo DTO de siempre). */
+  updateAgent(code: string, input: { name: string; tagline: string; kind: AgentInfo['kind']; mode: AgentInfo['mode'] }): Promise<Result> {
+    const a = agentByCode(code);
+    if (!a) return Promise.resolve({ ok: false, reason: 'Agente no encontrado.' });
+    if (!input.name.trim()) return Promise.resolve({ ok: false, reason: 'El nombre es obligatorio.' });
+    return this.agentOp(
+      () => this.api.patch(`/admin/agents/${a.id}`, {
+        name: input.name.trim(), description: input.tagline.trim(), type: KIND_API[input.kind] ?? 'AI_AGENT', mode: MODE_API[input.mode] ?? 'ASSISTED',
+      }),
+      'Editó información del agente', input.name.trim(), a.ref,
     );
   }
 
