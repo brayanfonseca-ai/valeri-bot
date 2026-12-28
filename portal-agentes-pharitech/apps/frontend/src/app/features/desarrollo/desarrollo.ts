@@ -1,7 +1,9 @@
 import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { AgentCoversService } from '../../core/agent-covers.service';
 import { ApiService } from '../../core/api.service';
+import { CHANNEL_ES } from '../config/governance.store';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { CANAL_TIPOS, FlowDef, NODE_SPECS, flujoSoloAgente, NodeType, inPortPos, nodeHeight, nodeWidth, normalizeFlow, outPortPos } from './flow-model';
@@ -37,13 +39,35 @@ function vistaPrevia(def: FlowDef): VistaPrevia {
 }
 
 export interface FlowSummary {
-  agent: { id: string; ref: string; code: string; name: string; description: string | null; type: string; status: string };
+  agent: { id: string; ref: string; code: string; name: string; description: string | null; type: string; status: string; channels?: string[]; environment?: string | null };
   hasFlow: boolean;
   version: number;
   estado: 'BORRADOR' | 'LISTO' | null;
   nombre: string | null;
   updatedAt: string | null;
+  updatedBy?: string | null;
+  updatedByName?: string | null;
+  /** Última publicación (null = nunca publicado). */
+  publicada?: { version: number; at: string | null; by: string | null; byName: string | null } | null;
+  /** El borrador se guardó después de la última publicación. */
+  cambiosPendientes?: boolean;
 }
+
+/** Estado de desarrollo derivado de datos reales (no del estado operativo del agente). */
+export type EstadoDev = 'sin_flujo' | 'borrador' | 'listo' | 'publicado' | 'pendiente';
+export function estadoDev(it: FlowSummary): EstadoDev {
+  if (!it.hasFlow) return 'sin_flujo';
+  if (it.publicada) return it.cambiosPendientes ? 'pendiente' : 'publicado';
+  return it.estado === 'LISTO' ? 'listo' : 'borrador';
+}
+const ESTADO_DEV: Record<EstadoDev, { l: string; tone: string }> = {
+  sin_flujo: { l: 'Sin flujo', tone: 'tag dim' },
+  borrador: { l: 'Borrador', tone: 'tag tone-orange' },
+  listo: { l: 'Listo para publicar', tone: 'tag tone-cyan' },
+  publicado: { l: 'Publicado', tone: 'tag tone-green' },
+  pendiente: { l: 'Cambios sin publicar', tone: 'tag tone-orange' },
+};
+const PAGE = 12;
 
 export interface PlantillaResumen {
   id: string; nombre: string; descripcion: string; categoria: string; canalTipo: string; sistema: boolean;
@@ -111,7 +135,65 @@ export class Desarrollo implements OnInit {
     return this.items().filter((i) => !q || `${i.agent.name} ${i.agent.code} ${i.agent.ref}`.toLowerCase().includes(q));
   });
 
-  ngOnInit() { void this.load(); }
+  // ---- Pantalla principal: indicadores, búsqueda, filtros, orden y paginación ----
+  private readonly covers = inject(AgentCoversService);
+  protected readonly estadoDev = estadoDev;
+  protected readonly estadoInfo = ESTADO_DEV;
+  protected readonly canalEs = CHANNEL_ES;
+  protected readonly ayuda = signal(false);
+  protected readonly q = signal('');
+  protected readonly fEstado = signal<'' | EstadoDev>('');
+  protected readonly fCanal = signal('');
+  protected readonly orden = signal<'nombre' | 'reciente' | 'estado'>('nombre');
+  protected readonly page = signal(0);
+  protected readonly kpis = computed(() => {
+    const l = this.items();
+    const e = l.map(estadoDev);
+    return {
+      total: l.length,
+      borrador: e.filter((x) => x === 'borrador').length,
+      listos: e.filter((x) => x === 'listo').length,
+      publicados: l.filter((i) => !!i.publicada).length,
+      pendientes: e.filter((x) => x === 'pendiente').length,
+      plantillas: this.plantillas().length,
+    };
+  });
+  protected readonly canales = computed(() => [...new Set(this.items().flatMap((i) => i.agent.channels ?? []))].sort());
+  protected readonly filtrados = computed(() => {
+    const q = this.q().trim().toLowerCase();
+    const fe = this.fEstado();
+    const fc = this.fCanal();
+    const orden = this.orden();
+    const rank: Record<EstadoDev, number> = { pendiente: 0, listo: 1, borrador: 2, publicado: 3, sin_flujo: 4 };
+    const l = this.items().filter((i) => {
+      if (fe && estadoDev(i) !== fe) return false;
+      if (fc === '_none' ? (i.agent.channels ?? []).length > 0 : fc && !(i.agent.channels ?? []).includes(fc)) return false;
+      return !q || `${i.agent.name} ${i.agent.code} ${i.agent.ref} ${i.agent.description ?? ''}`.toLowerCase().includes(q);
+    });
+    // Orden estable: criterio elegido y, en empate, el nombre y el ref.
+    const byName = (a: FlowSummary, b: FlowSummary) => a.agent.name.localeCompare(b.agent.name, 'es') || a.agent.ref.localeCompare(b.agent.ref);
+    return [...l].sort((a, b) => {
+      if (orden === 'reciente') return (new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime()) || byName(a, b);
+      if (orden === 'estado') return (rank[estadoDev(a)] - rank[estadoDev(b)]) || byName(a, b);
+      return byName(a, b);
+    });
+  });
+  protected readonly pages = computed(() => Math.max(1, Math.ceil(this.filtrados().length / PAGE)));
+  protected readonly pageRows = computed(() => {
+    const p = Math.min(this.page(), this.pages() - 1);
+    return this.filtrados().slice(p * PAGE, p * PAGE + PAGE);
+  });
+  protected cover(id: string) { return this.covers.url(id); }
+  protected canalesDe(it: FlowSummary) {
+    const c = it.agent.channels ?? [];
+    return c.length ? c.map((x) => CHANNEL_ES[x] ?? x).join(', ') : 'Sin registrar';
+  }
+  protected limpiarFiltros() { this.q.set(''); this.fEstado.set(''); this.fCanal.set(''); this.page.set(0); }
+
+  ngOnInit() {
+    void this.load();
+    void this.covers.load();
+  }
 
   async load() {
     this.loading.set(true);

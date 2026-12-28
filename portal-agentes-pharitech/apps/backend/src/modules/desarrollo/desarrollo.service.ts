@@ -31,24 +31,48 @@ export class DesarrolloService {
     private readonly conexiones: ConexionesService,
   ) {}
 
-  /** Agentes vigentes con el estado de su flujo. */
+  /**
+   * Agentes vigentes con el estado de su flujo. Sin traer `definicion` completa: la publicación se lee
+   * con una consulta que solo extrae el bloque `publicacion` del JSON (versión, fecha y autor).
+   * `cambiosPendientes`: el borrador se guardó después de la última publicación.
+   */
   async list() {
-    const agentes = await this.prisma.agent.findMany({
-      where: { archivedAt: null },
-      orderBy: { name: 'asc' },
-      select: {
-        id: true, ref: true, code: true, name: true, description: true, type: true, status: true,
-        flow: { select: { version: true, estado: true, updatedAt: true, nombre: true } },
-      },
+    const [agentes, pubs] = await Promise.all([
+      this.prisma.agent.findMany({
+        where: { archivedAt: null },
+        orderBy: { name: 'asc' },
+        select: {
+          id: true, ref: true, code: true, name: true, description: true, type: true, status: true, channels: true, environment: true,
+          flow: { select: { version: true, estado: true, updatedAt: true, updatedBy: true, nombre: true } },
+        },
+      }),
+      this.prisma.$queryRaw<{ agent_id: string; version: number | null; at: string | null; by: string | null }[]>`
+        SELECT agent_id, (definicion->'publicacion'->>'version')::int AS version,
+               definicion->'publicacion'->>'at' AS at, definicion->'publicacion'->>'by' AS by
+        FROM agent_flows WHERE definicion ? 'publicacion'`,
+    ]);
+    const pubBy = new Map(pubs.map((p) => [p.agent_id, p]));
+    const refs = [...new Set([...agentes.map((a) => a.flow?.updatedBy), ...pubs.map((p) => p.by)].filter((x): x is string => !!x))];
+    const users = refs.length ? await this.prisma.user.findMany({ where: { ref: { in: refs } }, select: { ref: true, displayName: true } }) : [];
+    const nombre = new Map(users.map((u) => [u.ref, u.displayName]));
+    return agentes.map((a) => {
+      const p = pubBy.get(a.id);
+      const publicada = p?.version ? { version: p.version, at: p.at, by: p.by, byName: p.by ? nombre.get(p.by) ?? null : null } : null;
+      // Publicar también actualiza la fila (unos ms después de `at`): margen de 5 s para no marcar falsos pendientes.
+      const cambiosPendientes = !!(a.flow && publicada?.at && a.flow.updatedAt.getTime() - new Date(publicada.at).getTime() > 5000);
+      return {
+        agent: { id: a.id, ref: a.ref, code: a.code, name: a.name, description: a.description, type: a.type, status: a.status, channels: a.channels, environment: a.environment },
+        hasFlow: !!a.flow,
+        version: a.flow?.version ?? 0,
+        estado: a.flow?.estado ?? null,
+        nombre: a.flow?.nombre ?? null,
+        updatedAt: a.flow?.updatedAt ?? null,
+        updatedBy: a.flow?.updatedBy ?? null,
+        updatedByName: a.flow?.updatedBy ? nombre.get(a.flow.updatedBy) ?? null : null,
+        publicada,
+        cambiosPendientes,
+      };
     });
-    return agentes.map((a) => ({
-      agent: { id: a.id, ref: a.ref, code: a.code, name: a.name, description: a.description, type: a.type, status: a.status },
-      hasFlow: !!a.flow,
-      version: a.flow?.version ?? 0,
-      estado: a.flow?.estado ?? null,
-      nombre: a.flow?.nombre ?? null,
-      updatedAt: a.flow?.updatedAt ?? null,
-    }));
   }
 
   async get(agentId: string) {

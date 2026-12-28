@@ -1,6 +1,7 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, HttpStatus, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConexionesService } from '../conexiones/conexiones.service';
 import type { Request } from 'express';
+import { AgentAdminAccess } from '../agents/agent-admin.access';
 import { DesarrolloAccess, DesarrolloGuard } from './desarrollo.guard';
 import { DesarrolloService } from './desarrollo.service';
 import { AgentcoreService } from './agentcore.service';
@@ -8,114 +9,130 @@ import { ProbarAgentcoreDto } from './dto/agentcore.dto';
 import { SaveFlowDto } from './dto/save-flow.dto';
 import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 
+type Req_ = Request & { sessionUser?: { id: string } };
+
+/** Límite de pruebas reales contra AgentCore por usuario (en memoria del proceso). */
+const AGENTCORE_MAX = 20;
+const AGENTCORE_VENTANA_MS = 60_000;
+
 /**
- * Estudio "Desarrollo" (solo pruebas). Todo exige sesión (guard global) y que el correo del usuario esté en
+ * Estudio "Desarrollo". Todo exige sesión (guard global) y que el correo del usuario esté en
  * DESARROLLO_EMAILS (DesarrolloGuard). Excepción: /acceso, que responde allowed true/false sin 403.
+ * Además:
+ * - El autor de cada cambio sale de la SESIÓN (ref del usuario), nunca de la cabecera x-actor-ref.
+ * - Aislamiento por empresa: si el agente tiene empresas administradoras, solo las de esa empresa
+ *   (o el SUPERADMIN) lo ven y lo editan. READ para ver; FULL para guardar, aplicar plantilla y publicar.
+ * - Plantillas del sistema: solo SUPERADMIN.
  */
 @Controller('admin/desarrollo')
 export class DesarrolloController {
+  private readonly agentcoreUso = new Map<string, number[]>();
+
   constructor(
     private readonly service: DesarrolloService,
     private readonly access: DesarrolloAccess,
     private readonly agentcore: AgentcoreService,
     private readonly conexiones: ConexionesService,
+    private readonly adminAccess: AgentAdminAccess,
   ) {}
 
   @Get('acceso')
-  async acceso(@Req() req: Request & { sessionUser?: { id: string } }) {
+  async acceso(@Req() req: Req_) {
     return { data: { allowed: await this.access.permitido(req.sessionUser?.id) } };
   }
 
   @Get('flujos')
   @UseGuards(DesarrolloGuard)
-  list() {
-    return this.service.list().then((data) => ({ data }));
+  async list(@Req() req: Req_) {
+    const ocultos = await this.adminAccess.hiddenAgentIds(req.sessionUser?.id);
+    const data = await this.service.list();
+    return { data: data.filter((x) => !ocultos.has(x.agent.id)) };
   }
 
   @Get('flujos/:agentId')
   @UseGuards(DesarrolloGuard)
-  get(@Param('agentId', ParseUUIDPipe) agentId: string) {
+  async get(@Param('agentId', ParseUUIDPipe) agentId: string, @Req() req: Req_) {
+    await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'READ');
     return this.service.get(agentId).then((data) => ({ data }));
   }
 
   @Put('flujos/:agentId')
   @UseGuards(DesarrolloGuard)
-  save(
-    @Param('agentId', ParseUUIDPipe) agentId: string,
-    @Body() dto: SaveFlowDto,
-    @Req() req: Request & { sessionUser?: { id: string } },
-    @Headers('x-actor-ref') actorRef = 'desconocido',
-  ) {
-    return this.service.save(agentId, dto, actorRef, req.sessionUser?.id ?? '').then((data) => ({ data }));
+  async save(@Param('agentId', ParseUUIDPipe) agentId: string, @Body() dto: SaveFlowDto, @Req() req: Req_) {
+    const a = await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'FULL');
+    return this.service.save(agentId, dto, a.ref, a.id).then((data) => ({ data }));
   }
 
   @Post('flujos/:agentId/publicar')
   @HttpCode(200)
   @UseGuards(DesarrolloGuard)
-  publicar(@Param('agentId', ParseUUIDPipe) agentId: string, @Req() req: Request & { sessionUser?: { id: string } }, @Headers('x-actor-ref') actorRef = 'desconocido') {
-    return this.service.publicar(agentId, actorRef, req.sessionUser?.id ?? '').then((data) => ({ data }));
+  async publicar(@Param('agentId', ParseUUIDPipe) agentId: string, @Req() req: Req_) {
+    const a = await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'FULL');
+    return this.service.publicar(agentId, a.ref, a.id).then((data) => ({ data }));
   }
 
   /** Conexiones ACTIVE visibles para el usuario (módulo Conexiones), sin secretos. Para la paleta del editor. */
   @Get('conexiones-disponibles')
   @UseGuards(DesarrolloGuard)
-  conexionesDisponibles(@Req() req: Request & { sessionUser?: { id: string } }) {
+  conexionesDisponibles(@Req() req: Req_) {
     return this.conexiones.disponibles(req.sessionUser?.id ?? '').then((data) => ({ data }));
   }
 
   @Get('flujos/:agentId/habilidades')
   @UseGuards(DesarrolloGuard)
-  habilidades(@Param('agentId', ParseUUIDPipe) agentId: string) {
+  async habilidades(@Param('agentId', ParseUUIDPipe) agentId: string, @Req() req: Req_) {
+    await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'READ');
     return this.service.habilidades(agentId).then((data) => ({ data }));
   }
 
   @Post('flujos/:agentId/desde-plantilla/:plantillaId')
   @HttpCode(200)
   @UseGuards(DesarrolloGuard)
-  desdePlantilla(
+  async desdePlantilla(
     @Param('agentId', ParseUUIDPipe) agentId: string,
     @Param('plantillaId', ParseUUIDPipe) plantillaId: string,
-    @Req() req: Request & { sessionUser?: { id: string } },
-    @Headers('x-actor-ref') actorRef = 'desconocido',
+    @Req() req: Req_,
   ) {
-    return this.service.desdePlantilla(agentId, plantillaId, actorRef, req.sessionUser?.id ?? '').then((data) => ({ data }));
+    const a = await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'FULL');
+    return this.service.desdePlantilla(agentId, plantillaId, a.ref, a.id).then((data) => ({ data }));
   }
 
   /** Prueba real contra un harness de AgentCore (solo ARN de AGENTCORE_ARN_PERMITIDOS). No guarda el texto. */
   @Post('agentcore/probar')
   @HttpCode(200)
   @UseGuards(DesarrolloGuard)
-  async probarAgentcore(
-    @Body() dto: ProbarAgentcoreDto,
-    @Req() req: Request & { sessionUser?: { id: string } },
-    @Headers('x-actor-ref') actorRef = 'desconocido',
-  ) {
-    const usuario = req.sessionUser?.id ?? actorRef;
+  async probarAgentcore(@Body() dto: ProbarAgentcoreDto, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    this.limitarAgentcore(a.id);
+    const usuario = a.id;
     // Credencial AWS fijada en el nodo (conexión AWS): reemplaza la de la conexión AgentCore o la del servidor.
-    const aws = dto.awsConexionId ? await this.conexiones.paraCredencialAws(dto.awsConexionId, req.sessionUser?.id ?? '') : undefined;
+    const aws = dto.awsConexionId ? await this.conexiones.paraCredencialAws(dto.awsConexionId, a.id) : undefined;
     if (dto.conexionId) {
       // ARN y qualifier salen de la conexión (acceso y estado validados); se ignora lo que mande el cliente.
-      const c = await this.conexiones.paraProbarAgentcore(dto.conexionId, req.sessionUser?.id ?? '');
+      const c = await this.conexiones.paraProbarAgentcore(dto.conexionId, a.id);
       const opciones = aws ? { ...c.opciones, credentials: aws.credentials, region: c.opciones.region ?? aws.region } : c.opciones;
-      return { data: await this.agentcore.probar({ ...dto, arn: c.arn, qualifier: c.qualifier }, usuario, actorRef, opciones) };
+      return { data: await this.agentcore.probar({ ...dto, arn: c.arn, qualifier: c.qualifier }, usuario, a.ref, opciones) };
     }
     if (!dto.arn) throw new BadRequestException('Indica el ARN del harness o una conexión AgentCore (conexionId).');
     // Sin conexión AgentCore la región sale del ARN; la conexión AWS solo aporta las claves (no relaja AGENTCORE_ARN_PERMITIDOS).
     const opciones = aws ? { credentials: aws.credentials, region: dto.arn.split(':')[3] || aws.region } : undefined;
-    return this.agentcore.probar({ ...dto, arn: dto.arn }, usuario, actorRef, opciones).then((data) => ({ data }));
+    return this.agentcore.probar({ ...dto, arn: dto.arn }, usuario, a.ref, opciones).then((data) => ({ data }));
   }
 
   @Get('plantillas')
   @UseGuards(DesarrolloGuard)
-  plantillas(@Headers('x-actor-ref') actorRef = 'desconocido') {
-    return this.service.listarPlantillas(actorRef).then((data) => ({ data }));
+  async plantillas(@Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.listarPlantillas(a.ref).then((data) => ({ data }));
   }
 
-  // Ruta fija antes de ':id'.
+  // Ruta fija antes de ':id'. Solo SUPERADMIN publica plantillas del sistema.
   @Put('plantillas/sistema')
   @UseGuards(DesarrolloGuard)
-  plantillaSistema(@Body() dto: UpsertSystemTemplateDto, @Headers('x-actor-ref') actorRef = 'desconocido') {
-    return this.service.upsertPlantillaSistema(dto, actorRef).then((data) => ({ data }));
+  async plantillaSistema(@Body() dto: UpsertSystemTemplateDto, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    if (!a.superadmin) throw new HttpException('Solo el Superadministrador gestiona las plantillas del sistema.', HttpStatus.FORBIDDEN);
+    return this.service.upsertPlantillaSistema(dto, a.ref).then((data) => ({ data }));
   }
 
   @Get('plantillas/:id')
@@ -126,13 +143,25 @@ export class DesarrolloController {
 
   @Post('plantillas')
   @UseGuards(DesarrolloGuard)
-  crearPlantilla(@Body() dto: CreateTemplateDto, @Headers('x-actor-ref') actorRef = 'desconocido') {
-    return this.service.crearPlantilla(dto, actorRef).then((data) => ({ data }));
+  async crearPlantilla(@Body() dto: CreateTemplateDto, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.crearPlantilla(dto, a.ref).then((data) => ({ data }));
   }
 
   @Delete('plantillas/:id')
   @UseGuards(DesarrolloGuard)
-  eliminarPlantilla(@Param('id', ParseUUIDPipe) id: string, @Headers('x-actor-ref') actorRef = 'desconocido') {
-    return this.service.eliminarPlantilla(id, actorRef);
+  async eliminarPlantilla(@Param('id', ParseUUIDPipe) id: string, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.eliminarPlantilla(id, a.ref);
+  }
+
+  private limitarAgentcore(userId: string) {
+    const ahora = Date.now();
+    const usos = (this.agentcoreUso.get(userId) ?? []).filter((t) => ahora - t < AGENTCORE_VENTANA_MS);
+    if (usos.length >= AGENTCORE_MAX) {
+      throw new HttpException(`Demasiadas pruebas reales de AgentCore: máximo ${AGENTCORE_MAX} por minuto.`, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    usos.push(ahora);
+    this.agentcoreUso.set(userId, usos);
   }
 }

@@ -2,42 +2,26 @@
   <ph-confirm-dialog />
   <div>
     <h1 class="page-title">Desarrollo</h1>
-    <p class="page-sub">
-      Diseña con bloques cómo conversa cada agente: qué responde, qué opciones ofrece y cuándo pasa a una persona.
-    </p>
+    <p class="page-sub">Construye, configura, prueba y publica los flujos de tus agentes.</p>
   </div>
-  <button class="btn-grad small" type="button" (click)="toggleForm()" [attr.aria-expanded]="showForm()">
-    {{ showForm() ? 'Cancelar' : '+ Nuevo agente' }}
-  </button>
+  <div class="head-acts">
+    <button class="btn-ghost mini" type="button" (click)="ayuda.set(!ayuda())" [attr.aria-expanded]="ayuda()">¿Cómo funciona?</button>
+    <button class="btn-grad small" type="button" (click)="toggleForm()" [attr.aria-expanded]="showForm()">
+      {{ showForm() ? 'Cancelar' : '+ Nuevo agente' }}
+    </button>
+  </div>
 </div>
 
-<ol class="steps" aria-label="Cómo funciona">
-  <li><b>1</b> Crea o elige un agente: ya trae su Inicio listo.</li>
-  <li><b>2</b> Arrastra bloques al lienzo y únelos (punto de salida → bloque siguiente).</li>
-  <li><b>3</b> Pulsa <i>Probar flujo</i> para conversar con él en un chat simulado.</li>
-  <li><b>4</b> Guarda. Si no hay errores queda <i>Listo</i>.</li>
-</ol>
-
-<section class="presets" aria-labelledby="presets-t">
-  <div class="presets-head">
-    <h2 id="presets-t">Plantillas preestablecidas</h2>
-    <p class="muted">Flujos listos para usar. Elige una, revisa qué trae y agrégala a un agente (o crea uno nuevo con ella).</p>
-  </div>
-  @if (!loading() && !plantillas().length) { <p class="muted">Aún no hay plantillas. Ejecuta la siembra de plantillas o guarda un flujo como plantilla desde el editor.</p> }
-  <div class="preset-grid">
-    @for (p of plantillas(); track p.id) {
-      <button type="button" class="preset" (click)="abrirDetalle(p)" [attr.aria-label]="'Ver la plantilla ' + p.nombre">
-        <span class="ch" aria-hidden="true"><ph-icon [name]="canalIcon[p.canalTipo] ?? 'flow'" [size]="18" /></span>
-        <span class="pt">
-          <b>{{ p.nombre }}</b>
-          <small>{{ canalLabel[p.canalTipo] ?? p.canalTipo }} · {{ p.nodos }} nodos</small>
-          <em class="cat">{{ p.categoria }}</em>
-        </span>
-        @if (p.descripcion) { <span class="pd">{{ p.descripcion }}</span> }
-      </button>
-    }
-  </div>
-</section>
+@if (ayuda()) {
+  <aside class="help-panel" aria-label="Cómo funciona">
+    <ol>
+      <li><b>1</b> Crea o elige un agente: ya trae su Inicio listo.</li>
+      <li><b>2</b> Arrastra bloques al lienzo y únelos (punto de salida → bloque siguiente).</li>
+      <li><b>3</b> Pulsa <i>Probar flujo</i> para conversar con él en un chat simulado.</li>
+      <li><b>4</b> Guarda (queda como borrador) y, cuando no tenga errores, <i>Publica</i>.</li>
+    </ol>
+  </aside>
+}
 
 <div class="tabs" role="tablist" aria-label="Secciones de Desarrollo">
   <button type="button" role="tab" [attr.aria-selected]="tab() === 'agentes'" [class.on]="tab() === 'agentes'" (click)="setTab('agentes')">Agentes</button>
@@ -83,8 +67,10 @@
   </form>
 }
 
-@if (error()) { <p class="msg err" role="alert">{{ error() }}</p> }
-@if (loading()) { <p class="muted">Cargando…</p> }
+@if (error()) {
+  <div class="state err" role="alert">{{ error() }} <button type="button" class="btn-ghost mini" (click)="load()">Reintentar</button></div>
+}
+@if (loading()) { <p class="state">Cargando…</p> }
 
 @if (tab() === 'plantillas') {
   <p class="muted">Una plantilla es un flujo listo para copiar a un agente. Las del sistema no se pueden eliminar; las que guardas desde el editor, sí.</p>
@@ -103,6 +89,7 @@
           </header>
           @if (p.descripcion) { <p class="desc">{{ p.descripcion }}</p> }
           <footer>
+            <button class="btn-ghost mini" type="button" (click)="abrirDetalle(p)" [attr.aria-label]="'Ver la plantilla ' + p.nombre">Ver detalle</button>
             <button class="btn-ghost mini" type="button" (click)="abrirUsar(p)">Usar para un agente <ph-icon name="arrow" [size]="14" /></button>
             @if (p.propia) { <button class="btn-ghost mini danger" type="button" (click)="eliminar(p)" [attr.aria-label]="'Eliminar la plantilla ' + p.nombre">Eliminar</button> }
           </footer>
@@ -204,31 +191,58 @@
 }
 
 @if (tab() === 'agentes') {
+@if (!loading() && !error() && items().length) {
+  <section class="kpis" aria-label="Indicadores">
+    <button type="button" (click)="limpiarFiltros()"><b>{{ kpis().total }}</b><small>agentes registrados</small></button>
+    <button type="button" (click)="fEstado.set('borrador'); page.set(0)"><b>{{ kpis().borrador }}</b><small>en borrador</small></button>
+    <button type="button" (click)="fEstado.set('listo'); page.set(0)"><b>{{ kpis().listos }}</b><small>listos para publicar</small></button>
+    <button type="button" (click)="fEstado.set('publicado'); page.set(0)"><b class="ok">{{ kpis().publicados }}</b><small>con versión publicada</small></button>
+    <button type="button" (click)="fEstado.set('pendiente'); page.set(0)"><b class="warn">{{ kpis().pendientes }}</b><small>con cambios sin publicar</small></button>
+    <button type="button" (click)="setTab('plantillas')"><b>{{ kpis().plantillas }}</b><small>plantillas</small></button>
+  </section>
+  <div class="toolbar">
+    <input class="input" type="search" placeholder="Buscar por nombre, código, AGT o descripción…" aria-label="Buscar agente" [ngModel]="q()" (ngModelChange)="q.set($event); page.set(0)" name="q" />
+    <select class="input" aria-label="Estado de desarrollo" [ngModel]="fEstado()" (ngModelChange)="fEstado.set($event); page.set(0)" name="fe">
+      <option value="">Todos los estados</option>
+      <option value="sin_flujo">Sin flujo</option><option value="borrador">Borrador</option><option value="listo">Listo para publicar</option>
+      <option value="publicado">Publicado</option><option value="pendiente">Cambios sin publicar</option>
+    </select>
+    <select class="input" aria-label="Canal" [ngModel]="fCanal()" (ngModelChange)="fCanal.set($event); page.set(0)" name="fc">
+      <option value="">Todos los canales</option>
+      @for (c of canales(); track c) { <option [value]="c">{{ canalEs[c] ?? c }}</option> }
+      <option value="_none">Sin canal registrado</option>
+    </select>
+    <select class="input" aria-label="Orden" [ngModel]="orden()" (ngModelChange)="orden.set($event); page.set(0)" name="or">
+      <option value="nombre">Nombre (A-Z)</option><option value="reciente">Actualizados recientemente</option><option value="estado">Por estado</option>
+    </select>
+  </div>
+}
 <div class="grid-cards">
-  @for (it of items(); track it.agent.id) {
-    <article class="card" [class.susp]="it.agent.status !== 'ACTIVE'">
+  @for (it of pageRows(); track it.agent.id) {
+    @let ed = estadoDev(it);
+    <article class="card dev" [class.susp]="it.agent.status !== 'ACTIVE'" [attr.data-agent]="it.agent.code">
       <div class="body">
         <header>
-          <span class="ini" aria-hidden="true">{{ it.agent.name.charAt(0) }}</span>
-          <div>
-            <h3>{{ it.agent.name }} <span class="idref">{{ it.agent.ref }}</span></h3>
-            <small>{{ tipoLabel[it.agent.type] ?? it.agent.type }} · <span class="mono">{{ it.agent.code }}</span></small>
+          <span class="ini" aria-hidden="true">@if (cover(it.agent.id); as src) { <img [src]="src" alt="" /> } @else { {{ it.agent.name.charAt(0) }} }</span>
+          <div class="tt">
+            <h3 [title]="it.agent.name">{{ it.agent.name }} <span class="idref">{{ it.agent.ref }}</span></h3>
+            <small>{{ tipoLabel[it.agent.type] || it.agent.type }} · <span class="mono">{{ it.agent.code }}</span></small>
           </div>
-          @if (!it.hasFlow) { <span class="tag dim">Sin flujo</span> }
-          @else if (it.estado === 'LISTO') { <span class="tag tone-green">Listo</span> }
-          @else { <span class="tag tone-orange">Borrador</span> }
+          <span [class]="estadoInfo[ed].tone">{{ estadoInfo[ed].l }}</span>
         </header>
-        @if (it.agent.description) { <p class="desc">{{ it.agent.description }}</p> }
-        <div class="facts">
-          @if (it.hasFlow) {
-            <span>Versión <b>{{ it.version }}</b></span>
-            <span>Actualizado <b>{{ fecha(it.updatedAt) }}</b></span>
-          } @else {
-            <span>Aún no tiene pasos: al abrirlo verás su Inicio listo para que agregues la conversación.</span>
-          }
-        </div>
+        <p class="desc" [title]="it.agent.description || ''">{{ it.agent.description || 'Sin descripción.' }}</p>
+        <dl class="meta">
+          <div><dt>Canales</dt><dd>{{ canalesDe(it) }}</dd></div>
+          <div><dt>Estado operativo</dt><dd>{{ it.agent.status === 'ACTIVE' ? 'Activo' : 'Suspendido' }}</dd></div>
+          <div><dt>Borrador</dt><dd>{{ it.hasFlow ? 'v' + it.version : '—' }}</dd></div>
+          <div><dt>Publicada</dt><dd>{{ it.publicada ? 'v' + it.publicada.version : 'Sin publicar' }}</dd></div>
+        </dl>
+        <p class="who">
+          @if (it.hasFlow) { Actualizado {{ fecha(it.updatedAt) }}@if (it.updatedByName || it.updatedBy) { · {{ it.updatedByName || it.updatedBy }} } }
+          @else { Aún no tiene pasos: al abrirlo verás su Inicio listo. }
+        </p>
         <footer>
-          <button class="btn-ghost mini" type="button" (click)="open(it)" [attr.aria-label]="(it.hasFlow ? 'Editar flujo de ' : 'Diseñar flujo de ') + it.agent.name">
+          <button class="btn-grad mini go" type="button" (click)="open(it)" [attr.aria-label]="(it.hasFlow ? 'Editar flujo de ' : 'Diseñar flujo de ') + it.agent.name">
             {{ it.hasFlow ? 'Editar flujo' : 'Diseñar flujo' }} <ph-icon name="arrow" [size]="14" />
           </button>
         </footer>
@@ -236,5 +250,15 @@
     </article>
   }
 </div>
-@if (!loading() && !items().length && !error()) { <p class="muted">No hay agentes. Crea el primero con «Nuevo agente».</p> }
+@if (pages() > 1) {
+  <nav class="pager" aria-label="Paginación">
+    <button type="button" class="btn-ghost mini" [disabled]="page() === 0" (click)="page.set(page() - 1)">Anterior</button>
+    <span>Página {{ page() + 1 }} de {{ pages() }} · {{ filtrados().length }} agentes</span>
+    <button type="button" class="btn-ghost mini" [disabled]="page() >= pages() - 1" (click)="page.set(page() + 1)">Siguiente</button>
+  </nav>
+}
+@if (!loading() && !error()) {
+  @if (!items().length) { <p class="state">No hay agentes. Crea el primero con «Nuevo agente».</p> }
+  @else if (!filtrados().length) { <p class="state">Ningún agente coincide con la búsqueda o los filtros. <button type="button" class="btn-ghost mini" (click)="limpiarFiltros()">Limpiar filtros</button></p> }
+}
 }

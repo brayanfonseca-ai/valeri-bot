@@ -45,6 +45,32 @@ export class AgentAdminAccess {
     return a;
   }
 
+  /**
+   * Solo el aislamiento por empresa (sin exigir permiso de rol): para módulos con su propia puerta de acceso
+   * (Desarrollo). Sin administradoras registradas → permitido (transición).
+   */
+  async requireAgentScope(actorId: string | undefined, agentId: string, scope: AdminScopeCode): Promise<AdminActor> {
+    const a = await this.actor(actorId);
+    if (a.superadmin) return a;
+    const admins = await this.prisma.agentAdminCompany.findMany({ where: { agentId, status: 'ACTIVE' } });
+    if (!admins.length) return a;
+    const mine = admins.find((x) => x.companyId === a.homeCompanyId);
+    if (!mine || RANK[mine.scope as AdminScopeCode] < RANK[scope]) {
+      throw new ForbiddenException('Tu empresa no está autorizada para administrar este agente con ese alcance.');
+    }
+    return a;
+  }
+
+  /** Ids de agentes que el actor NO puede ver por aislamiento de empresa (tienen administradoras y la suya no está). */
+  async hiddenAgentIds(actorId: string | undefined): Promise<Set<string>> {
+    const a = await this.actor(actorId);
+    if (a.superadmin) return new Set();
+    const rows = await this.prisma.agentAdminCompany.findMany({ where: { status: 'ACTIVE' }, select: { agentId: true, companyId: true } });
+    const byAgent = new Map<string, string[]>();
+    for (const r of rows) byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r.companyId]);
+    return new Set([...byAgent].filter(([, cs]) => !a.homeCompanyId || !cs.includes(a.homeCompanyId)).map(([id]) => id));
+  }
+
   /** Solo el SUPERADMIN gestiona quién administra cada agente. */
   async requireSuperadmin(actorId?: string): Promise<AdminActor> {
     const a = await this.actor(actorId);

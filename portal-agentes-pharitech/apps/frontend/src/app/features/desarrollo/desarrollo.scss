@@ -90,3 +90,38 @@ footer { display: flex; justify-content: flex-end; margin-top: auto; padding-top
 .ini.sm { width: 30px; height: 30px; font-size: 14px; }
 .warn-box { margin-top: 10px; padding: 12px 14px; border-radius: var(--jan-radius-sm); background: #fffbeb; color: #78350f; border: 1px solid #fcd34d; }
 .warn-box p { margin: 6px 0 0; font-size: 12.5px; }
+
+/* ---- Fase 1: pantalla principal ---- */
+.head-acts { display: flex; gap: 8px; align-items: center; }
+.help-panel { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--jan-radius-md); background: var(--jan-surface); border: 1px solid var(--jan-border); }
+.help-panel ol { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: var(--jan-type-caption); }
+.help-panel li { display: flex; align-items: center; gap: 8px; }
+.help-panel b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; color: var(--jan-brand-gold); background: var(--jan-brand-navy); }
+.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 0 0 14px; }
+.kpis button { text-align: left; padding: 12px 14px; border-radius: var(--jan-radius-md); background: var(--jan-surface); border: 1px solid var(--jan-border); cursor: pointer; font: inherit; color: var(--jan-text); }
+.kpis button:hover { border-color: rgba(var(--accent-rgb), .5); }
+.kpis b { display: block; font-size: 22px; }
+.kpis b.ok { color: var(--ok-text); } .kpis b.warn { color: var(--warn-text, var(--warn)); }
+.kpis small { font-size: 11.5px; color: var(--jan-muted); }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+.toolbar .input { height: 36px; }
+.toolbar input { flex: 1; min-width: 240px; max-width: 420px; }
+.state { padding: 24px; text-align: center; color: var(--jan-muted); border: 1px dashed var(--jan-border); border-radius: var(--jan-radius-md); }
+.state.err { color: var(--bad-text); display: flex; gap: 10px; justify-content: center; align-items: center; }
+/* Tarjeta de altura fija: textos largos se recortan, no estiran la tarjeta. */
+.card.dev { height: 300px; }
+.card.dev .tt { flex: 1; min-width: 0; }
+.card.dev h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.dev .ini { overflow: hidden; flex: none; }
+.card.dev .ini img { width: 100%; height: 100%; object-fit: cover; }
+.card.dev .desc { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.9em; }
+.meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 0; font-size: var(--jan-type-caption); }
+.meta div { display: flex; flex-direction: column; min-width: 0; }
+.meta dt { color: var(--jan-muted); font-size: 11px; }
+.meta dd { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who { margin: 0; font-size: 11.5px; color: var(--jan-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.dev footer { margin-top: auto; }
+.card.dev .go { width: 100%; justify-content: center; }
+.pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 14px; font-size: 12.5px; color: var(--jan-muted); }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, 1fr); } .head-acts { flex-wrap: wrap; } }
