@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { agentGuard, authGuard, conversationsGuard, permGuard, superadminGuard } from './core/auth.guard';
+import { agentGuard, authGuard, conversationsGuard, fichaGuard, permGuard, superadminGuard } from './core/auth.guard';
 
 import { desarrolloGuard } from './features/desarrollo/desarrollo-access';
 export const routes: Routes = [
@@ -31,9 +31,9 @@ export const routes: Routes = [
           { path: '', title: 'Catálogo de agentes', loadComponent: () => import('./features/agents/agents-list').then((m) => m.AgentsList) },
           { path: 'valeri', title: 'Valeri', canActivate: [agentGuard], data: { agent: 'valeri' }, loadComponent: () => import('./features/agents/valeri-live').then((m) => m.ValeriLive) },
           { path: 'paula', title: 'Paula', canActivate: [agentGuard], data: { agent: 'paula' }, loadComponent: () => import('./features/agents/paula-live').then((m) => m.PaulaLive) },
-          // Ficha del catálogo (Resumen · Habilidades · Disponibilidad por empresa) de cualquier agente
-          { path: ':code/ficha', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
-          { path: ':code', title: 'Ficha del agente', canActivate: [agentGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
+          // Ficha del agente (5 pestañas): entra quien lo consume o quien lo administra
+          { path: ':code/ficha', title: 'Ficha del agente', canActivate: [fichaGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
+          { path: ':code', title: 'Ficha del agente', canActivate: [fichaGuard], loadComponent: () => import('./features/agents/agent-detail').then((m) => m.AgentDetail) },
         ],
       },
       {

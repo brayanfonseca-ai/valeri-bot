@@ -133,7 +133,7 @@ interface ApiCompany { id: string; ref: string; code: string; name: string; exte
 interface ApiAgent {
   id: string; ref: string; code: string; name: string; description: string | null; type: string; mode: string; status: string;
   /** Opcionales: solo existen cuando el backend los registra. */
-  environment?: string | null; channels?: string[] | null;
+  environment?: string | null; channels?: string[] | null; ownerCompanyId?: string | null;
   adminCompanies?: { companyId: string; scope: 'FULL' | 'OPERATE' | 'READ'; status: string }[];
   companies: { companyId: string; status: string }[];
   skills: { id: string; ref: string; code: string; name: string; type: string; riskLevel: string; status: string; toolRef: string | null }[];
@@ -260,7 +260,7 @@ export class GovernanceStore {
         .map((x) => ({ code: this.companyCode(x.companyId), scope: x.scope })).filter((x) => x.code),
       technology: '', environment: (ENV_ES[a.environment ?? ''] ?? '') as AgentInfo['environment'],
       status: a.status === 'ACTIVE' ? 'Activo' : 'Suspendido',
-      ownerCompany: '', functionalOwner: '', technicalOwner: '',
+      ownerCompany: a.ownerCompanyId ? this.companyCode(a.ownerCompanyId) : '', functionalOwner: '', technicalOwner: '',
       companies: a.companies.map((c) => this.companyCode(c.companyId)).filter(Boolean),
       skills: a.skills.map((s) => {
         const l = links.get(s.id);
@@ -346,6 +346,34 @@ export class GovernanceStore {
     const on = a.companies.includes(companyCode);
     return this.agentOp(() => this.api.patch(`/admin/agents/${a.id}/companies/${c.id}`, { enabled: !on }),
       on ? 'Retiró agente de empresa' : 'Habilitó agente en empresa', `${a.name} (${a.ref}) · ${c.name}`, c.ref);
+  }
+
+  /** Concede o cambia el alcance de una empresa ADMINISTRADORA del agente (solo SUPERADMIN; no da consumo). */
+  setAdminCompany(agentCode: string, companyCode: string, scope: 'FULL' | 'OPERATE' | 'READ'): Promise<Result> {
+    const a = agentByCode(agentCode);
+    const c = companyByCode(companyCode);
+    if (!a || !c) return Promise.resolve({ ok: false, reason: 'Agente o empresa no encontrados.' });
+    return this.agentOp(() => this.api.put(`/admin/agents/${a.id}/admin-companies/${c.id}`, { scope }),
+      `Asignó administración (${scope})`, `${a.name} (${a.ref}) · ${c.name}`, c.ref);
+  }
+
+  /** Retira una empresa administradora (no toca el consumo). */
+  removeAdminCompany(agentCode: string, companyCode: string): Promise<Result> {
+    const a = agentByCode(agentCode);
+    const c = companyByCode(companyCode);
+    if (!a || !c) return Promise.resolve({ ok: false, reason: 'Agente o empresa no encontrados.' });
+    return this.agentOp(() => this.api.delete(`/admin/agents/${a.id}/admin-companies/${c.id}`),
+      'Retiró administración', `${a.name} (${a.ref}) · ${c.name}`, c.ref);
+  }
+
+  /** Cambia la empresa propietaria ('' = sin propietaria). Solo SUPERADMIN. */
+  setOwnerCompany(agentCode: string, companyCode: string): Promise<Result> {
+    const a = agentByCode(agentCode);
+    if (!a) return Promise.resolve({ ok: false, reason: 'Agente no encontrado.' });
+    const c = companyCode ? companyByCode(companyCode) : undefined;
+    if (companyCode && !c) return Promise.resolve({ ok: false, reason: 'Empresa no encontrada.' });
+    return this.agentOp(() => this.api.patch(`/admin/agents/${a.id}`, { ownerCompanyId: c?.id ?? '' }),
+      'Cambió empresa propietaria', `${a.name} (${a.ref}) · ${c?.name ?? 'sin propietaria'}`, a.ref);
   }
 
   // ---------------- Agentes y habilidades (alta y vínculos) contra la API ----------------

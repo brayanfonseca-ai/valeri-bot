@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from './auth.service';
+import { agentByCode } from './catalog';
 import { CONSOLAS, ULTIMA_CONSOLA } from '../features/agents/agent-switcher';
 
 // Los guards son solo experiencia de usuario; la seguridad real se aplica en el backend.
@@ -47,6 +48,25 @@ export const conversationsGuard: CanActivateFn = async () => {
 };
 
 /** Bloquea la ficha de un agente si las politicas de acceso no lo conceden al usuario actual. */
+/**
+ * Ficha del agente: entra quien lo CONSUME (política de acceso) o quien lo ADMINISTRA.
+ * Administra: SUPERADMIN; o la empresa del usuario está entre las administradoras; o, si el agente
+ * aún no tiene administradoras, un rol con permiso de gestión de agentes. El backend vuelve a validar cada cambio.
+ */
+export const fichaGuard: CanActivateFn = async (route) => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  await auth.whenReady();
+  const code = route.paramMap.get('code') ?? '';
+  if (auth.agentAccess(code).allowed) return true;
+  const u = auth.user();
+  if (u?.role === 'SUPERADMIN') return true;
+  const admins = agentByCode(code)?.adminCompanies ?? [];
+  const gestiona = auth.can(['agents.update', 'agents.suspend', 'agents.delete']);
+  const administra = admins.length ? admins.some((x) => x.code === u?.company) && gestiona : gestiona;
+  return administra ? true : router.createUrlTree(['/agentes'], { queryParams: { denegado: code } });
+};
+
 export const agentGuard: CanActivateFn = async (route) => {
   const auth = inject(AuthService);
   const router = inject(Router);
