@@ -293,10 +293,9 @@ export class ValeriLive {
   }
 
   // ---------- Utilidades de presentación ----------
+  /** El teléfono se muestra COMPLETO (el backend ya lo envía legible: "+57 320 985 6416"). */
   protected maskPhone(p: string | null | undefined) {
-    if (p && p.includes('•')) return p; // el backend ya lo envía enmascarado ("••• ••• 1234")
-    const d = (p ?? '').replace(/\D/g, '');
-    return d.length > 4 ? `•••• ${d.slice(-4)}` : d ? '••••' : '—';
+    return p?.trim() || '—';
   }
   protected ago(iso: string | null | undefined) {
     if (!iso) return '—';

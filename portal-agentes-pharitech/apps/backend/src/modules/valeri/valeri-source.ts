@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { formatPhone } from '../../infrastructure/phone-format';
 
 /**
  * Lectura (SOLO LECTURA) de las conversaciones de Valeri en su propia base `valeri_bot`
@@ -234,9 +235,9 @@ const CLOSE_ES: Record<string, string> = {
   USER_FINISHED: 'Finalizada por el usuario', TIMEOUT: 'Cerrada por inactividad', SYSTEM: 'Cierre técnico', MANUAL: 'Cerrada por un asesor',
 };
 
-/** "573001234567" -> "••• ••• 4567" (el numero completo no sale del servidor). */
+/** Teléfono completo y legible para la consola ("+57 320 985 6416"). Antes se enmascaraba. */
 function mask(wa: string | null) {
-  return wa ? `••• ••• ${wa.slice(-4)}` : '—';
+  return wa ? formatPhone(wa) : '—';
 }
 
 function toConversation(r: ConvRow) {

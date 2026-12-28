@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDes
 import { Prisma, PrismaClient } from '@prisma/client';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { formatPhone } from '../../infrastructure/phone-format';
 
 /**
  * Acceso a la base de Paula (`paula`, PostgreSQL) con un PrismaClient aparte y SQL crudo
@@ -43,10 +44,9 @@ export const MENU_LABELS: Record<string, string> = {
 
 const MODE_LABEL: Record<string, string> = { AUTOMATIC: 'Paula (menú)', AGENT: 'Agente IA', MANUAL: 'Asesor' };
 
-/** "+573001234567" -> "••• ••• 4567". */
+/** Teléfono completo y legible para la consola ("+57 320 985 6416"). Antes se enmascaraba. */
 export function maskPhone(v: string | null | undefined) {
-  const d = (v ?? '').replace(/\D/g, '');
-  return d ? `••• ••• ${d.slice(-4)}` : '—';
+  return formatPhone(v);
 }
 
 /** NIT: solo los ultimos 4 visibles. */

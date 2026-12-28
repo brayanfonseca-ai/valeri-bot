@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { formatPhone } from '../../infrastructure/phone-format';
 import { PrismaService } from '../../infrastructure/prisma.service';
 
 /** Agentes con fuente propia (su propia base): no usan las tablas agent_*. */
@@ -10,9 +11,8 @@ export const AGENTES_CON_FUENTE_PROPIA = ['valeri', 'paula'];
  * (correo, id) tambien deja los ultimos 4 caracteres. Con 4 o menos caracteres no se muestra nada.
  */
 export function maskUser(v: string | null | undefined): string {
-  const t = (v ?? '').trim();
-  if (!t) return '—';
-  return t.length > 4 ? `••• ••• ${t.slice(-4)}` : '••••';
+  // Ahora se muestra completo (teléfono legible o el identificador tal cual): los asesores necesitan verlo.
+  return formatPhone(v);
 }
 
 type ConvRow = {
