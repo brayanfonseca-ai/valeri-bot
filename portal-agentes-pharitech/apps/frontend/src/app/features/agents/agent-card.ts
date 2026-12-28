@@ -64,6 +64,7 @@ export type AgentCardAction = 'edit' | 'image' | 'simulation' | 'toggle' | 'arch
         <li><b>{{ a.companies.length }}</b><span>Empresas consumidoras</span></li>
       </ul>
 
+      <p class="rel" [title]="admins().full"><span>Administración</span> {{ admins().short }}</p>
       <p class="rel" [title]="consumers().full"><span>Consumo</span> {{ consumers().short }}</p>
 
       <p class="access" [class.no]="!allowed()" [title]="reason()">
@@ -102,6 +103,14 @@ export class AgentCard {
     if (!names.length) return { short: 'Ninguna empresa', full: 'Ninguna empresa consume este agente' };
     const short = names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '');
     return { short, full: names.join(', ') };
+  });
+
+  /** Administradoras registradas; sin registro se administra por rol (transición), y así se dice. */
+  protected readonly admins = computed(() => {
+    const SC: Record<string, string> = { FULL: 'Completa', OPERATE: 'Operar', READ: 'Solo lectura' };
+    const list = (this.agent().adminCompanies ?? []).map((x) => `${this.companyName()(x.code)} (${SC[x.scope] ?? x.scope})`);
+    if (!list.length) return { short: 'Por rol del portal', full: 'Sin empresas administradoras registradas: lo administran los roles con permiso' };
+    return { short: list.slice(0, 2).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : ''), full: list.join(', ') };
   });
 
   protected toggleMenu(ev: Event) {

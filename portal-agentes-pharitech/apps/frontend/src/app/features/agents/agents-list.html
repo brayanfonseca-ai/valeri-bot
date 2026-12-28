@@ -77,6 +77,17 @@
           <select class="input" name="em" [ngModel]="e.mode" (ngModelChange)="editField('mode', $event)">@for (m of modes; track m) { <option>{{ m }}</option> }</select>
         </label>
       </div>
+      <label>Entorno
+        <select class="input" name="ee" [ngModel]="e.environment" (ngModelChange)="editField('environment', $event)">
+          @for (v of envs; track v) { <option [value]="v">{{ v || 'Sin registrar' }}</option> }
+        </select>
+      </label>
+      <fieldset class="chans">
+        <legend>Canales</legend>
+        @for (ch of channelOpts; track ch) {
+          <label class="chk"><input type="checkbox" [checked]="e.channels.includes(ch)" (change)="toggleChannel(ch)" /> {{ ch }}</label>
+        }
+      </fieldset>
       @if (editMsg()) { <p class="msg err" role="alert">{{ editMsg() }}</p> }
       <div class="actions">
         <span class="grow"></span>

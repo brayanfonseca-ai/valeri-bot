@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
 
 /** Body de PATCH /admin/agents/:id/companies/:companyId. Sin DTO, "false" (texto) se evaluaba como verdadero. */
 export class ToggleAgentCompanyDto {
@@ -9,6 +9,8 @@ export class ToggleAgentCompanyDto {
 const AGENT_TYPES = ['BOT', 'AI_AGENT', 'AUTOMATION', 'MULTI_AGENT'] as const;
 const AGENT_MODES = ['AUTONOMOUS', 'ASSISTED', 'HYBRID'] as const;
 const STATUSES = ['PENDING', 'ACTIVE', 'SUSPENDED', 'INACTIVE'] as const;
+export const ENVIRONMENTS = ['DEVELOPMENT', 'QA', 'PRODUCTION'] as const;
+export const CHANNELS = ['WHATSAPP', 'TEAMS', 'TELEGRAM', 'WEB', 'API', 'AGENTCORE'] as const;
 
 export class CreateAgentDto {
   @IsString() @IsNotEmpty() @MaxLength(80)
@@ -43,4 +45,22 @@ export class UpdateAgentDto {
 
   @IsOptional() @IsIn(STATUSES)
   status?: (typeof STATUSES)[number];
+
+  /** Entorno real del agente; null o '' lo deja «Sin registrar». */
+  @IsOptional() @IsIn([...ENVIRONMENTS, ''])
+  environment?: (typeof ENVIRONMENTS)[number] | '';
+
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @IsIn(CHANNELS, { each: true })
+  channels?: (typeof CHANNELS)[number][];
+
+  /** Empresa propietaria (propiedad). '' la quita. */
+  @IsOptional() @ValidateIf((o: UpdateAgentDto) => o.ownerCompanyId !== '') @IsUUID('4')
+  ownerCompanyId?: string;
+}
+
+export const ADMIN_SCOPES = ['FULL', 'OPERATE', 'READ'] as const;
+/** Body de PUT /admin/agents/:id/admin-companies/:companyId. */
+export class SetAdminCompanyDto {
+  @IsIn(ADMIN_SCOPES, { message: "scope debe ser 'FULL', 'OPERATE' o 'READ'." })
+  scope!: (typeof ADMIN_SCOPES)[number];
 }

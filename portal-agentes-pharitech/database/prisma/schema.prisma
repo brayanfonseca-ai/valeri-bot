@@ -85,6 +85,7 @@ model Company {
   agentCompanies    AgentCompany[]
   companyAgentSkill CompanyAgentSkill[]
   homeUsers         User[]              @relation("UserHomeCompany")
+  adminAgents       AgentAdminCompany[]
   accessPolicies    AccessPolicySimple[]
 
   @@unique([source, externalId])
@@ -175,6 +176,11 @@ model Agent {
   mode           AgentMode
   status         EntityStatus @default(ACTIVE)
   ownerCompanyId String?      @map("owner_company_id") @db.Uuid
+  // Entorno y canales reales (opcionales). Vacío = «Sin registrar»; nunca se asumen.
+  environment    String?      @db.VarChar(20)
+  channels       String[]     @default([])
+  // Empresas autorizadas para ADMINISTRAR (independiente del consumo en agent_companies).
+  adminCompanies AgentAdminCompany[]
   // Archivo (borrado lógico): no se elimina, se oculta. Solo el SUPERADMIN lo ve y lo restaura.
   archivedAt     DateTime?    @map("archived_at")
   archivedBy     String?      @map("archived_by") @db.VarChar(16)
@@ -257,6 +263,29 @@ model Skill {
   @@unique([agentId, code])
   @@unique([id, agentId])
   @@map("skills")
+}
+
+/// Alcance administrativo de una empresa sobre un agente: FULL (Completa), OPERATE (Operar), READ (Solo lectura).
+enum AdminScope {
+  FULL
+  OPERATE
+  READ
+}
+
+/// Empresas que ADMINISTRAN un agente. Independiente del consumo (agent_companies):
+/// administrar no concede consumo y consumir no concede administración.
+model AgentAdminCompany {
+  agentId   String       @map("agent_id") @db.Uuid
+  companyId String       @map("company_id") @db.Uuid
+  scope     AdminScope   @default(READ)
+  status    EntityStatus @default(ACTIVE)
+  createdBy String       @map("created_by") @db.VarChar(16)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  agent   Agent   @relation(fields: [agentId], references: [id])
+  company Company @relation(fields: [companyId], references: [id])
+  @@id([agentId, companyId])
+  @@index([companyId])
+  @@map("agent_admin_companies")
 }
 
 model CompanyAgentSkill {

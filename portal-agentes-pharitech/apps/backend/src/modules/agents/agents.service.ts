@@ -27,6 +27,7 @@ export class AgentsService {
       include: {
         companies: { include: { skills: { where: { enabled: true, skill: { archivedAt: null } }, select: { skillId: true } } } },
         skills: { where: { archivedAt: null } },
+        adminCompanies: { select: { companyId: true, scope: true, status: true } },
       },
     });
     return agents.map((a) => ({
@@ -75,11 +76,58 @@ export class AgentsService {
           ...(dto.type && { type: dto.type }),
           ...(dto.mode && { mode: dto.mode }),
           ...(dto.status && { status: dto.status }),
+          ...(dto.environment !== undefined && { environment: dto.environment || null }),
+          ...(dto.channels !== undefined && { channels: [...new Set(dto.channels)] }),
+          ...(dto.ownerCompanyId !== undefined && { ownerCompanyId: dto.ownerCompanyId || null }),
         },
       });
       await this.audit.record({ actorRef, eventType: 'UPDATE_AGENT', agentId: id, resourceRef: agent.ref, before, after: agent }, tx);
       return agent;
     });
+  }
+
+  // ---------------------------------------------------------------- Administración (no es consumo)
+
+  async adminCompanies(agentId: string) {
+    await this.get(agentId);
+    const rows = await this.prisma.agentAdminCompany.findMany({
+      where: { agentId }, include: { company: { select: { id: true, ref: true, code: true, name: true, status: true } } }, orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((r) => ({ companyId: r.companyId, scope: r.scope, status: r.status, createdBy: r.createdBy, createdAt: r.createdAt, company: r.company }));
+  }
+
+  /** Concede o cambia el alcance administrativo. NO toca agent_companies (consumo). */
+  async setAdminCompany(agentId: string, companyId: string, scope: 'FULL' | 'OPERATE' | 'READ', actorRef: string) {
+    const agent = await this.get(agentId);
+    const company = await this.prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) throw new BadRequestException('Empresa no encontrada.');
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.agentAdminCompany.findUnique({ where: { agentId_companyId: { agentId, companyId } } });
+      await tx.agentAdminCompany.upsert({
+        where: { agentId_companyId: { agentId, companyId } },
+        create: { agentId, companyId, scope, status: 'ACTIVE', createdBy: actorRef.slice(0, 16) },
+        update: { scope, status: 'ACTIVE' },
+      });
+      await this.audit.record({
+        actorRef, eventType: before ? 'UPDATE_AGENT_ADMIN_COMPANY' : 'GRANT_AGENT_ADMIN_COMPANY', agentId, companyId, resourceRef: agent.ref,
+        before: before ? { company: company.code, scope: before.scope } : undefined, after: { company: company.code, scope },
+      }, tx);
+    });
+    return this.adminCompanies(agentId);
+  }
+
+  async removeAdminCompany(agentId: string, companyId: string, actorRef: string) {
+    const agent = await this.get(agentId);
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.agentAdminCompany.findUnique({ where: { agentId_companyId: { agentId, companyId } }, include: { company: true } });
+      if (!before) throw new NotFoundException('Esa empresa no administra este agente.');
+      await tx.agentAdminCompany.delete({ where: { agentId_companyId: { agentId, companyId } } });
+      await this.audit.record({
+        actorRef, eventType: 'REVOKE_AGENT_ADMIN_COMPANY', agentId, companyId, resourceRef: agent.ref,
+        before: { company: before.company.code, scope: before.scope },
+      }, tx);
+    });
+    return this.adminCompanies(agentId);
   }
 
   /**

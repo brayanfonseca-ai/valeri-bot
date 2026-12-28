@@ -57,6 +57,7 @@ import { ForbiddenAuditFilter } from './common/forbidden-audit.filter';
 import { AuditController, AuditReadService } from './modules/audit/audit.controller';
 import { NotificationsController } from './modules/notifications/notifications.controller';
 import { ReportesController } from './modules/reportes/reportes.controller';
+import { AgentAdminAccess } from './modules/agents/agent-admin.access';
 
 @Module({
   controllers: [
@@ -93,6 +94,7 @@ import { ReportesController } from './modules/reportes/reportes.controller';
     { provide: APP_FILTER, useClass: ForbiddenAuditFilter },
     RefNamesService,
     NotificationsService,
+    AgentAdminAccess,
     AuditReadService,
     AuthService,
     PrismaService,

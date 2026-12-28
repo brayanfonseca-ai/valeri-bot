@@ -55,7 +55,9 @@ export interface AgentInfo extends Ids {
   ownerCompany: string;
   functionalOwner: string;
   technicalOwner: string;
-  companies: string[]; // empresas habilitadas
+  companies: string[]; // empresas CONSUMIDORAS (agent_companies)
+  /** Empresas que ADMINISTRAN el agente, con su alcance. Independiente del consumo. */
+  adminCompanies?: { code: string; scope: 'FULL' | 'OPERATE' | 'READ' }[];
   skills: Skill[];
   hue: 'a' | 'b' | 'c';
   simulation: boolean; // tiene pantalla de simulacion propia

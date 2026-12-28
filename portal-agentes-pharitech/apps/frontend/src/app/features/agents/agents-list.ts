@@ -6,7 +6,7 @@ import { AgentCoversService, CoverFit, CoverPosition } from '../../core/agent-co
 import { AGENTS, AgentKind, AgentMode, COMPANIES, agentByCode, companyName, slug } from '../../core/catalog';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
-import { GovernanceStore } from '../config/governance.store';
+import { CHANNEL_ES, GovernanceStore } from '../config/governance.store';
 import { DesarrolloAccessService } from '../desarrollo/desarrollo-access';
 import { AgentCard, AgentCardAction, AgentCardPerms } from './agent-card';
 import { Router } from '@angular/router';
@@ -58,16 +58,21 @@ export class AgentsList implements OnDestroy {
   }
 
   // ----- editar información -----
-  protected readonly editing = signal<{ code: string; name: string; tagline: string; kind: AgentKind; mode: AgentMode } | null>(null);
+  protected readonly editing = signal<{ code: string; name: string; tagline: string; kind: AgentKind; mode: AgentMode; environment: string; channels: string[] } | null>(null);
+  protected readonly envs = ['', 'Desarrollo', 'QA', 'Producción'];
+  protected readonly channelOpts = Object.values(CHANNEL_ES);
+  protected toggleChannel(c: string) {
+    this.editing.update((e) => (e ? { ...e, channels: e.channels.includes(c) ? e.channels.filter((x) => x !== c) : [...e.channels, c] } : e));
+  }
   protected readonly editBusy = signal(false);
   protected readonly editMsg = signal('');
   private openEdit(code: string) {
     const a = agentByCode(code);
     if (!a) return;
     this.editMsg.set('');
-    this.editing.set({ code, name: a.name, tagline: a.tagline, kind: a.kind, mode: a.mode });
+    this.editing.set({ code, name: a.name, tagline: a.tagline, kind: a.kind, mode: a.mode, environment: a.environment, channels: [...a.channels] });
   }
-  protected editField(k: 'name' | 'tagline' | 'kind' | 'mode', v: string) {
+  protected editField(k: 'name' | 'tagline' | 'kind' | 'mode' | 'environment', v: string) {
     this.editing.update((e) => (e ? { ...e, [k]: v } : e));
   }
   protected async saveEdit() {

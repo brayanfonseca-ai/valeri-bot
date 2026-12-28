@@ -134,6 +134,7 @@ interface ApiAgent {
   id: string; ref: string; code: string; name: string; description: string | null; type: string; mode: string; status: string;
   /** Opcionales: solo existen cuando el backend los registra. */
   environment?: string | null; channels?: string[] | null;
+  adminCompanies?: { companyId: string; scope: 'FULL' | 'OPERATE' | 'READ'; status: string }[];
   companies: { companyId: string; status: string }[];
   skills: { id: string; ref: string; code: string; name: string; type: string; riskLevel: string; status: string; toolRef: string | null }[];
 }
@@ -147,6 +148,10 @@ const KIND_API: Record<string, string> = { 'Agente IA': 'AI_AGENT', 'Bot': 'BOT'
 const KIND_ES: Record<string, AgentInfo['kind']> = { AI_AGENT: 'Agente IA', BOT: 'Bot', AUTOMATION: 'Automatización', MULTI_AGENT: 'Multiagente' };
 const MODE_API: Record<string, string> = { 'Autónoma': 'AUTONOMOUS', 'Asistida': 'ASSISTED', 'Híbrida': 'HYBRID' };
 const MODE_ES: Record<string, AgentInfo['mode']> = { AUTONOMOUS: 'Autónoma', ASSISTED: 'Asistida', HYBRID: 'Híbrida' };
+/** Canales del backend → texto visible. */
+export const CHANNEL_ES: Record<string, string> = { WHATSAPP: 'WhatsApp', TEAMS: 'Microsoft Teams', TELEGRAM: 'Telegram', WEB: 'Web', API: 'API REST', AGENTCORE: 'AgentCore' };
+export const CHANNEL_API = Object.fromEntries(Object.entries(CHANNEL_ES).map(([k, v]) => [v, k])) as Record<string, string>;
+export const ENV_API: Record<string, string> = { Desarrollo: 'DEVELOPMENT', QA: 'QA', Producción: 'PRODUCTION' };
 const ENV_ES: Record<string, string> = { DEVELOPMENT: 'Desarrollo', QA: 'QA', PRODUCTION: 'Producción', Desarrollo: 'Desarrollo', Producción: 'Producción' };
 const RISK_API: Record<string, string> = { 'Bajo': 'LOW', 'Medio': 'MEDIUM', 'Alto': 'HIGH' };
 interface ApiRole { id: string; ref: string; code: string; name: string; roleType: string; status: string; permissions: { permissionId: string; permission?: { code: string } }[]; _count: { users: number }; }
@@ -250,7 +255,9 @@ export class GovernanceStore {
       id: a.id, ref: a.ref, code: a.code, name: a.name, tagline: a.description ?? '',
       kind, mode, type: `${kind} · ${mode === 'Autónoma' ? 'Autónomo' : mode === 'Asistida' ? 'Asistido' : 'Híbrido'}`,
       // Entorno y canal: solo el valor real del backend (vacío = «Sin registrar»); nunca valores fijos.
-      channel: (a.channels ?? [])[0] ?? '', channels: a.channels ?? [],
+      channel: CHANNEL_ES[(a.channels ?? [])[0] ?? ''] ?? '', channels: (a.channels ?? []).map((c) => CHANNEL_ES[c] ?? c),
+      adminCompanies: (a.adminCompanies ?? []).filter((x) => x.status === 'ACTIVE')
+        .map((x) => ({ code: this.companyCode(x.companyId), scope: x.scope })).filter((x) => x.code),
       technology: '', environment: (ENV_ES[a.environment ?? ''] ?? '') as AgentInfo['environment'],
       status: a.status === 'ACTIVE' ? 'Activo' : 'Suspendido',
       ownerCompany: '', functionalOwner: '', technicalOwner: '',
@@ -418,13 +425,15 @@ export class GovernanceStore {
   }
 
   /** Edita la información general del agente EN LA BASE (PATCH /admin/agents/:id, mismo DTO de siempre). */
-  updateAgent(code: string, input: { name: string; tagline: string; kind: AgentInfo['kind']; mode: AgentInfo['mode'] }): Promise<Result> {
+  updateAgent(code: string, input: { name: string; tagline: string; kind: AgentInfo['kind']; mode: AgentInfo['mode']; environment?: string; channels?: string[] }): Promise<Result> {
     const a = agentByCode(code);
     if (!a) return Promise.resolve({ ok: false, reason: 'Agente no encontrado.' });
     if (!input.name.trim()) return Promise.resolve({ ok: false, reason: 'El nombre es obligatorio.' });
     return this.agentOp(
       () => this.api.patch(`/admin/agents/${a.id}`, {
         name: input.name.trim(), description: input.tagline.trim(), type: KIND_API[input.kind] ?? 'AI_AGENT', mode: MODE_API[input.mode] ?? 'ASSISTED',
+        ...(input.environment !== undefined && { environment: ENV_API[input.environment] ?? '' }),
+        ...(input.channels !== undefined && { channels: input.channels.map((c) => CHANNEL_API[c] ?? c) }),
       }),
       'Editó información del agente', input.name.trim(), a.ref,
     );
