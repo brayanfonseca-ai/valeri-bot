@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, HttpStatus, Param, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, HttpStatus, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConexionesService } from '../conexiones/conexiones.service';
 import type { Request } from 'express';
 import { AgentAdminAccess } from '../agents/agent-admin.access';
@@ -6,7 +6,7 @@ import { DesarrolloAccess, DesarrolloGuard } from './desarrollo.guard';
 import { DesarrolloService } from './desarrollo.service';
 import { AgentcoreService } from './agentcore.service';
 import { ProbarAgentcoreDto } from './dto/agentcore.dto';
-import { SaveFlowDto } from './dto/save-flow.dto';
+import { ImportTemplateDto, SaveFlowDto } from './dto/save-flow.dto';
 import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 
 type Req_ = Request & { sessionUser?: { id: string } };
@@ -69,6 +69,29 @@ export class DesarrolloController {
   async publicar(@Param('agentId', ParseUUIDPipe) agentId: string, @Req() req: Req_) {
     const a = await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'FULL');
     return this.service.publicar(agentId, a.ref, a.id).then((data) => ({ data }));
+  }
+
+  // ---- Historial de versiones (inmutable) ----
+  @Get('flujos/:agentId/versiones')
+  @UseGuards(DesarrolloGuard)
+  async versiones(@Param('agentId', ParseUUIDPipe) agentId: string, @Req() req: Req_) {
+    await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'READ');
+    return this.service.versiones(agentId).then((data) => ({ data }));
+  }
+
+  @Get('flujos/:agentId/versiones/:numero')
+  @UseGuards(DesarrolloGuard)
+  async version(@Param('agentId', ParseUUIDPipe) agentId: string, @Param('numero', ParseIntPipe) numero: number, @Req() req: Req_) {
+    await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'READ');
+    return this.service.version(agentId, numero).then((data) => ({ data }));
+  }
+
+  @Post('flujos/:agentId/versiones/:numero/restaurar')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard)
+  async restaurar(@Param('agentId', ParseUUIDPipe) agentId: string, @Param('numero', ParseIntPipe) numero: number, @Req() req: Req_) {
+    const a = await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'FULL');
+    return this.service.restaurar(agentId, numero, a.ref, a.id).then((data) => ({ data }));
   }
 
   /** Conexiones ACTIVE visibles para el usuario (módulo Conexiones), sin secretos. Para la paleta del editor. */
@@ -135,10 +158,30 @@ export class DesarrolloController {
     return this.service.upsertPlantillaSistema(dto, a.ref).then((data) => ({ data }));
   }
 
+  @Post('plantillas/importar')
+  @UseGuards(DesarrolloGuard)
+  async importarPlantilla(@Body() dto: ImportTemplateDto, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.importarPlantilla(dto, a.ref).then((data) => ({ data }));
+  }
+
   @Get('plantillas/:id')
   @UseGuards(DesarrolloGuard)
   plantilla(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.obtenerPlantilla(id).then((data) => ({ data }));
+  }
+
+  @Get('plantillas/:id/exportar')
+  @UseGuards(DesarrolloGuard)
+  exportarPlantilla(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.exportarPlantilla(id).then((data) => ({ data }));
+  }
+
+  @Post('plantillas/:id/duplicar')
+  @UseGuards(DesarrolloGuard)
+  async duplicarPlantilla(@Param('id', ParseUUIDPipe) id: string, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.duplicarPlantilla(id, a.ref).then((data) => ({ data }));
   }
 
   @Post('plantillas')

@@ -361,22 +361,82 @@ export class Desarrollo implements OnInit {
     }
   }
 
+  /** Archiva (no borra): deja de listarse y se conserva en la base para trazabilidad. */
   async eliminar(p: PlantillaResumen) {
     const ok = await this.dlg().ask({
-      title: 'Eliminar plantilla',
-      message: `Vas a eliminar la plantilla «${p.nombre}».`,
-      detail: 'Acción irreversible. Los agentes que ya la usaron no se afectan.',
-      confirmLabel: 'Eliminar definitivamente',
+      title: 'Archivar plantilla',
+      message: `¿Archivar la plantilla «${p.nombre}»?`,
+      detail: 'Deja de aparecer en la biblioteca. No se borra y los agentes que ya la usaron no se afectan.',
+      confirmLabel: 'Archivar',
       danger: true,
-      requireText: p.nombre,
     });
     if (!ok) return;
     try {
       await this.api.delete(`/admin/desarrollo/plantillas/${p.id}`);
       this.plantillas.set(this.plantillas().filter((x) => x.id !== p.id));
-      this.tplMsg.set({ ok: true, text: 'Plantilla eliminada.' });
+      this.tplMsg.set({ ok: true, text: 'Plantilla archivada.' });
     } catch (e) {
-      this.tplMsg.set({ ok: false, text: msgOf(e, 'No se pudo eliminar la plantilla.') });
+      this.tplMsg.set({ ok: false, text: msgOf(e, 'No se pudo archivar la plantilla.') });
+    }
+  }
+
+  // ---- Biblioteca de plantillas: búsqueda, categorías, duplicar, exportar, importar ----
+  protected readonly tq = signal('');
+  protected readonly tCat = signal('');
+  protected readonly categorias = computed(() => [...new Set(this.plantillas().map((p) => p.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')));
+  protected readonly plantillasFiltradas = computed(() => {
+    const q = this.tq().trim().toLowerCase();
+    const c = this.tCat();
+    return this.plantillas().filter((p) => (!c || p.categoria === c) && (!q || `${p.nombre} ${p.descripcion} ${p.categoria}`.toLowerCase().includes(q)));
+  });
+
+  async duplicar(p: PlantillaResumen) {
+    try {
+      const r = await this.api.post<{ data: PlantillaResumen }>(`/admin/desarrollo/plantillas/${p.id}/duplicar`, {});
+      this.plantillas.set([...this.plantillas(), r.data]);
+      this.tplMsg.set({ ok: true, text: `Plantilla duplicada como «${r.data.nombre}».` });
+    } catch (e) {
+      this.tplMsg.set({ ok: false, text: msgOf(e, 'No se pudo duplicar la plantilla.') });
+    }
+  }
+
+  /** Descarga un .json portable (nebula.flujo/1) sin ids de agentes ni de conexiones. */
+  async exportar(p: PlantillaResumen) {
+    try {
+      const r = await this.api.get<{ data: unknown }>(`/admin/desarrollo/plantillas/${p.id}/exportar`);
+      const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slugCode(p.nombre) || 'plantilla'}.nebula.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      this.tplMsg.set({ ok: false, text: msgOf(e, 'No se pudo exportar la plantilla.') });
+    }
+  }
+
+  /** Importa un .json nebula.flujo/1. El servidor valida forma, tamaño y que no traiga secretos. */
+  async importar(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 600 * 1024) { this.tplMsg.set({ ok: false, text: 'El archivo es demasiado grande (máximo 512 KB de flujo).' }); return; }
+    try {
+      const data = JSON.parse(await file.text()) as { esquema?: string; nombre?: string; descripcion?: string; categoria?: string; definicion?: unknown };
+      if (data.esquema !== 'nebula.flujo/1' || !data.definicion || typeof data.definicion !== 'object') {
+        this.tplMsg.set({ ok: false, text: 'El archivo no es una plantilla de Nébula (esquema nebula.flujo/1).' });
+        return;
+      }
+      const r = await this.api.post<{ data: PlantillaResumen }>('/admin/desarrollo/plantillas/importar', {
+        esquema: data.esquema, nombre: (data.nombre || file.name.replace(/\.json$/i, '')).slice(0, 120),
+        descripcion: data.descripcion?.slice(0, 500), categoria: data.categoria?.slice(0, 60), definicion: data.definicion,
+      });
+      this.plantillas.set([...this.plantillas(), r.data]);
+      this.tplMsg.set({ ok: true, text: `Plantilla «${r.data.nombre}» importada.` });
+    } catch (e) {
+      this.tplMsg.set({ ok: false, text: e instanceof SyntaxError ? 'El archivo no es un JSON válido.' : msgOf(e, 'No se pudo importar la plantilla.') });
     }
   }
 

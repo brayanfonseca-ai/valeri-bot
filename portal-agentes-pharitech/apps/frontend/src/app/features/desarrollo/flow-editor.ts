@@ -15,6 +15,10 @@ interface ChatMsg { from: 'bot' | 'user' | 'sys'; text: string; }
 interface SkillInfo { codigo: string; nombre: string; estado: string; ref: string; origen: string; }
 interface PubItem { codigo: string; nombre: string; ref: string; estado?: string; }
 interface PubResult { creadas: PubItem[]; actualizadas: PubItem[]; sinCambios: PubItem[]; huerfanas: PubItem[]; version: number; }
+interface VersionResumen { id: string; numero: number; tipo: string; nombre: string; nota: string; nodos: number; autor: string; autorNombre: string | null; fecha: string; }
+const TIPO_VERSION: Record<string, string | undefined> = {
+  MIGRACION: 'Inicial', GUARDADO: 'Guardado', PUBLICADA: 'Publicada', COPIA_PREVIA: 'Copia de seguridad', PLANTILLA: 'Desde plantilla', RESTAURADA: 'Restaurada',
+};
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
   | { kind: 'node'; id: string; ox: number; oy: number; moved: boolean }
@@ -620,16 +624,84 @@ export class FlowEditor implements OnInit {
         nombre: this.nombre().trim() || `Flujo de ${a.name}`,
         definicion: { nodes: d.nodes, connections: d.connections, view: d.view },
         estado,
+        // Versión que se cargó: si otra persona guardó entre tanto, el servidor responde 409 y no sobrescribe.
+        baseVersion: this.version(),
       });
       this.version.set(r.data.version);
       this.dirty.set(false);
+      this.conflicto.set(false);
       this.notice.set({ ok: true, text: `Guardado (versión ${r.data.version}). Estado: ${estado === 'LISTO' ? 'Listo' : 'Borrador, hay errores por corregir'}.` });
+      if (this.historialAbierto()) void this.cargarHistorial();
     } catch (e) {
+      const status = (e as { status?: number })?.status;
+      if (status === 409) this.conflicto.set(true);
       this.notice.set({ ok: false, text: msgOf(e, 'No se pudo guardar.') });
     } finally {
       this.saving.set(false);
     }
   }
+  // ---------- conflicto de edición e historial de versiones ----------
+  /** El último guardado chocó con otro (409): se ofrece recargar o guardar una copia. */
+  protected readonly conflicto = signal(false);
+  protected readonly historialAbierto = signal(false);
+  protected readonly historial = signal<VersionResumen[]>([]);
+  protected readonly historialCarga = signal(false);
+  protected readonly tipoVersion = TIPO_VERSION;
+
+  /** Descarta lo local y trae la versión del servidor (tras confirmar si hay cambios). */
+  protected async recargarServidor() {
+    if (this.dirty() && !(await this.dlg().ask({ title: 'Recargar el flujo', message: 'Se descartan tus cambios sin guardar y se carga la última versión guardada.', detail: 'Si quieres conservarlos, primero descarga una copia como plantilla.', confirmLabel: 'Recargar y descartar', danger: true }))) return;
+    this.dirty.set(false);
+    this.conflicto.set(false);
+    await this.load();
+  }
+
+  protected async toggleHistorial() {
+    this.historialAbierto.set(!this.historialAbierto());
+    if (this.historialAbierto()) await this.cargarHistorial();
+  }
+
+  protected async cargarHistorial() {
+    const a = this.agent();
+    if (!a) return;
+    this.historialCarga.set(true);
+    try {
+      const r = await this.api.get<{ data: VersionResumen[] }>(`/admin/desarrollo/flujos/${a.id}/versiones`);
+      this.historial.set(r.data);
+    } catch (e) {
+      this.notice.set({ ok: false, text: msgOf(e, 'No se pudo cargar el historial.') });
+    } finally {
+      this.historialCarga.set(false);
+    }
+  }
+
+  /** Restaura una versión como borrador (el servidor guarda antes una copia del borrador actual). */
+  protected async restaurarVersion(v: VersionResumen) {
+    const a = this.agent();
+    if (!a) return;
+    const ok = await this.dlg().ask({
+      title: `Restaurar la versión ${v.numero}`,
+      message: `El borrador pasa a ser la versión ${v.numero} (${TIPO_VERSION[v.tipo] ?? v.tipo}, ${v.nodos} nodos).`,
+      detail: `Antes se guarda una copia del borrador actual en el historial. La versión publicada y las habilidades no cambian.${this.dirty() ? ' Tus cambios sin guardar se descartan.' : ''}`,
+      confirmLabel: 'Restaurar como borrador',
+    });
+    if (!ok) return;
+    try {
+      await this.api.post(`/admin/desarrollo/flujos/${a.id}/versiones/${v.numero}/restaurar`, {});
+      this.dirty.set(false);
+      this.conflicto.set(false);
+      await this.load();
+      await this.cargarHistorial();
+      this.notice.set({ ok: true, text: `Versión ${v.numero} restaurada como borrador. Revísala y guarda o publica cuando esté lista.` });
+    } catch (e) {
+      this.notice.set({ ok: false, text: msgOf(e, 'No se pudo restaurar la versión.') });
+    }
+  }
+
+  protected fechaCorta(d: string) {
+    return new Date(d).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' });
+  }
+
   /** Enlace de salida: con cambios sin guardar se cancela la navegación y se pregunta con el diálogo del portal. */
   protected back(ev: Event) {
     if (!this.dirty()) return;

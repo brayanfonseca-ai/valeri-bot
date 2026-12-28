@@ -73,10 +73,22 @@
 @if (loading()) { <p class="state">Cargando…</p> }
 
 @if (tab() === 'plantillas') {
-  <p class="muted">Una plantilla es un flujo listo para copiar a un agente. Las del sistema no se pueden eliminar; las que guardas desde el editor, sí.</p>
+  <div class="tpl-head">
+    <p class="muted">Una plantilla es un flujo listo para copiar a un agente. Las del sistema no se archivan; las tuyas sí (no se borran, dejan de listarse).</p>
+    <label class="btn-ghost mini imp">Importar plantilla (.json)
+      <input type="file" accept="application/json,.json" (change)="importar($event)" hidden />
+    </label>
+  </div>
+  <div class="toolbar">
+    <input class="input" type="search" placeholder="Buscar plantilla…" aria-label="Buscar plantilla" [ngModel]="tq()" (ngModelChange)="tq.set($event)" name="tq" />
+    <select class="input" aria-label="Categoría" [ngModel]="tCat()" (ngModelChange)="tCat.set($event)" name="tc">
+      <option value="">Todas las categorías</option>
+      @for (c of categorias(); track c) { <option [value]="c">{{ c }}</option> }
+    </select>
+  </div>
   @if (tplMsg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
   <div class="grid-cards">
-    @for (p of plantillas(); track p.id) {
+    @for (p of plantillasFiltradas(); track p.id) {
       <article class="card">
         <div class="body">
           <header>
@@ -91,7 +103,9 @@
           <footer>
             <button class="btn-ghost mini" type="button" (click)="abrirDetalle(p)" [attr.aria-label]="'Ver la plantilla ' + p.nombre">Ver detalle</button>
             <button class="btn-ghost mini" type="button" (click)="abrirUsar(p)">Usar para un agente <ph-icon name="arrow" [size]="14" /></button>
-            @if (p.propia) { <button class="btn-ghost mini danger" type="button" (click)="eliminar(p)" [attr.aria-label]="'Eliminar la plantilla ' + p.nombre">Eliminar</button> }
+            <button class="btn-ghost mini" type="button" (click)="duplicar(p)" [attr.aria-label]="'Duplicar la plantilla ' + p.nombre">Duplicar</button>
+            <button class="btn-ghost mini" type="button" (click)="exportar(p)" [attr.aria-label]="'Exportar la plantilla ' + p.nombre">Exportar</button>
+            @if (p.propia) { <button class="btn-ghost mini danger" type="button" (click)="eliminar(p)" [attr.aria-label]="'Archivar la plantilla ' + p.nombre">Archivar</button> }
           </footer>
         </div>
       </article>

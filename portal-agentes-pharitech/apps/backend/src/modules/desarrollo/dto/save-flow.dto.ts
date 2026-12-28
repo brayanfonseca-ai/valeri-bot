@@ -1,4 +1,4 @@
-import { IsIn, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
 /** Body de PUT /admin/desarrollo/flujos/:agentId. La forma interna de `definicion` se valida en el servicio. */
 export class SaveFlowDto {
@@ -11,4 +11,29 @@ export class SaveFlowDto {
 
   @IsOptional() @IsIn(['BORRADOR', 'LISTO'])
   estado?: 'BORRADOR' | 'LISTO';
+
+  /**
+   * Versión del borrador que el editor cargó. Si en el servidor ya hay otra (alguien guardó entre tanto),
+   * se responde 409 y no se sobrescribe. Opcional para no romper clientes antiguos.
+   */
+  @IsOptional() @IsInt() @Min(0)
+  baseVersion?: number;
+}
+
+/** Body de POST /admin/desarrollo/plantillas/importar (esquema nebula.flujo/1). */
+export class ImportTemplateDto {
+  @IsString() @IsIn(['nebula.flujo/1'])
+  esquema!: string;
+
+  @IsString() @IsNotEmpty() @MaxLength(120)
+  nombre!: string;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  descripcion?: string;
+
+  @IsOptional() @IsString() @MaxLength(60)
+  categoria?: string;
+
+  @IsObject()
+  definicion!: Record<string, unknown>;
 }

@@ -23,6 +23,7 @@
       </button>
       <button class="btn-ghost mini" type="button" (click)="startTest()"><ph-icon name="play" [size]="14" /> Probar flujo</button>
       <button class="btn-ghost mini" type="button" (click)="tecOpen.set(true)" title="Cómo conectar este agente: Meta, canales, agentes de IA, variables y API">ⓘ Detalle técnico</button>
+      <button class="btn-ghost mini" type="button" (click)="toggleHistorial()" [attr.aria-expanded]="historialAbierto()" title="Versiones guardadas, publicadas y copias de seguridad">Historial</button>
       <button class="btn-ghost mini" type="button" (click)="openTemplate()" title="Guarda este flujo como plantilla reutilizable">Guardar como plantilla</button>
       <button class="btn-ghost mini" type="button" (click)="openPublish()" [disabled]="errors().length > 0" title="Crea en el portal las habilidades que declara el flujo">
         <ph-icon name="bolt" [size]="14" /> Publicar@if (publicada()) { <span class="tag dim">v{{ publicada() }}</span> }
@@ -30,6 +31,31 @@
       <button class="btn-grad small" type="button" (click)="save()" [disabled]="saving()"><ph-icon name="save" [size]="14" /> {{ saving() ? 'Guardando…' : 'Guardar' }}</button>
     </header>
     @if (notice(); as n) { <p class="msg" [class.err]="!n.ok" [class.okm]="n.ok" role="status">{{ n.text }}</p> }
+    @if (conflicto()) {
+      <div class="conflict" role="alert">
+        <b>Conflicto de edición.</b> Otra persona guardó este flujo mientras lo editabas; tu guardado no se aplicó.
+        <button type="button" class="btn-ghost mini" (click)="recargarServidor()">Recargar la versión del servidor</button>
+        <button type="button" class="btn-ghost mini" (click)="openTemplate()">Conservar mis cambios como plantilla</button>
+        <button type="button" class="btn-ghost mini" (click)="toggleHistorial()">Ver historial</button>
+      </div>
+    }
+    @if (historialAbierto()) {
+      <section class="hist" aria-label="Historial de versiones">
+        <header><b>Historial de versiones</b> <small class="muted">Las versiones no se modifican ni se borran. Restaurar crea antes una copia del borrador.</small>
+          <button type="button" class="btn-ghost mini" (click)="historialAbierto.set(false)" aria-label="Cerrar historial">✕</button></header>
+        @if (historialCarga()) { <p class="muted">Cargando…</p> }
+        <ul>
+          @for (v of historial(); track v.id) {
+            <li>
+              <span class="num">#{{ v.numero }}</span>
+              <span class="tag" [class.tone-green]="v.tipo === 'PUBLICADA'" [class.tone-orange]="v.tipo === 'COPIA_PREVIA'" [class.dim]="v.tipo !== 'PUBLICADA' && v.tipo !== 'COPIA_PREVIA'">{{ tipoVersion[v.tipo] ?? v.tipo }}</span>
+              <span class="meta">{{ fechaCorta(v.fecha) }} · {{ v.autorNombre || v.autor }} · {{ v.nodos }} nodos@if (v.nota) { · {{ v.nota }} }</span>
+              <button type="button" class="btn-ghost mini" (click)="restaurarVersion(v)">Restaurar</button>
+            </li>
+          } @empty { @if (!historialCarga()) { <li class="muted">Aún no hay versiones registradas.</li> } }
+        </ul>
+      </section>
+    }
     @if (showIssues() && issues().length) {
       <ul class="issues" aria-label="Validación">
         @for (i of issues(); track $index) {

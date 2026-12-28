@@ -636,8 +636,28 @@ model AgentFlowTemplate {
   createdBy   String   @map("created_by") @db.VarChar(16)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  /// Archivada (no se borra): deja de listarse; se conserva para trazabilidad.
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz
 
   @@map("agent_flow_templates")
+}
+
+/// Historial INMUTABLE de versiones del flujo de un agente (un disparador impide UPDATE y DELETE).
+/// tipo: MIGRACION | GUARDADO | PUBLICADA | COPIA_PREVIA | PLANTILLA | RESTAURADA
+model AgentFlowVersion {
+  id         String   @id @default(uuid()) @db.Uuid
+  agentId    String   @map("agent_id") @db.Uuid
+  numero     Int
+  tipo       String   @db.VarChar(20)
+  nombre     String
+  definicion Json
+  nota       String   @default("")
+  createdBy  String   @map("created_by") @db.VarChar(16)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([agentId, numero])
+  @@index([agentId, createdAt])
+  @@map("agent_flow_versions")
 }
 /// Conexión de datos reutilizable (al estilo Qlik): Meta WhatsApp, AgentCore o AWS. Módulo «Conexiones» (aditivo).
 /// `config` guarda solo datos NO secretos; `secretos` guarda un JSON cifrado con AES-256-GCM (CONEXIONES_CLAVE).
