@@ -22,8 +22,11 @@ export const routes: Routes = [
       // Alias "Roles y permisos" -> pantalla existente
       { path: 'roles-permisos', pathMatch: 'full', redirectTo: 'configuracion/roles' },
       {
-        path: 'empresas', title: 'Empresas', canActivate: [permGuard], data: { perm: 'agents.read' },
-        loadComponent: () => import('./features/companies/companies').then((m) => m.Companies),
+        path: 'empresas', canActivate: [permGuard], data: { perm: 'agents.read' },
+        children: [
+          { path: '', title: 'Empresas', loadComponent: () => import('./features/companies/companies').then((m) => m.Companies) },
+          { path: ':code', title: 'Ficha de la empresa', loadComponent: () => import('./features/companies/company-detail').then((m) => m.CompanyDetail) },
+        ],
       },
       {
         path: 'agentes', canActivate: [permGuard], data: { perm: 'agents.read' },

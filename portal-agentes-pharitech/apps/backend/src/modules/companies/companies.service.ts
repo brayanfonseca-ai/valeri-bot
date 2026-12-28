@@ -69,15 +69,19 @@ export class CompaniesService {
   async remove(id: string, actorRef: string) {
     const company = await this.get(id);
 
-    const [homeUsers, linkedUsers, agents, policies] = await Promise.all([
+    const [homeUsers, linkedUsers, agents, policies, admins, owned] = await Promise.all([
       this.prisma.user.count({ where: { homeCompanyId: id } }),
       this.prisma.userCompany.count({ where: { companyId: id } }),
       this.prisma.agentCompany.count({ where: { companyId: id } }),
       this.prisma.accessPolicySimple.count({ where: { companyId: id } }),
+      this.prisma.agentAdminCompany.count({ where: { companyId: id } }),
+      this.prisma.agent.count({ where: { ownerCompanyId: id } }),
     ]);
     const users = homeUsers + linkedUsers;
     if (users > 0) throw new BadRequestException(`${company.name} tiene ${users} usuario(s) asignado(s). Reubícalos antes de eliminarla.`);
-    if (agents > 0) throw new BadRequestException(`${company.name} tiene ${agents} agente(s) habilitado(s). Retíralos antes de eliminarla.`);
+    if (agents > 0) throw new BadRequestException(`${company.name} consume ${agents} agente(s). Retira el consumo antes de eliminarla.`);
+    if (admins > 0) throw new BadRequestException(`${company.name} administra ${admins} agente(s). Retira la administración antes de eliminarla.`);
+    if (owned > 0) throw new BadRequestException(`${company.name} es propietaria de ${owned} agente(s). Cambia la propietaria antes de eliminarla.`);
     if (policies > 0) throw new BadRequestException(`${company.name} tiene ${policies} política(s) de acceso propias. Retíralas antes de eliminarla.`);
 
     await this.prisma.$transaction(async (tx) => {

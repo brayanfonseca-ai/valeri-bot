@@ -331,6 +331,13 @@ export class GovernanceStore {
       status === 'Activa' ? 'Reactivó empresa' : 'Suspendió empresa', c.name, c.ref);
   }
 
+  renameCompany(code: string, name: string): Promise<Result> {
+    const c = companyByCode(code);
+    if (!c) return Promise.resolve({ ok: false, reason: 'Empresa no encontrada.' });
+    if (!name.trim()) return Promise.resolve({ ok: false, reason: 'El nombre es obligatorio.' });
+    return this.catalogOp(() => this.api.patch(`/admin/companies/${c.id}`, { name: name.trim() }), 'Renombró empresa', `${c.name} → ${name.trim()}`, c.ref);
+  }
+
   /** Elimina la empresa en la base (el servidor exige que no tenga usuarios, agentes ni políticas). */
   deleteCompany(code: string): Promise<Result> {
     const c = companyByCode(code);
