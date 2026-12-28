@@ -182,7 +182,7 @@ const PAGE = 12;
     .grid-co { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); grid-auto-rows: 1fr; gap: 16px; }
     /* Altura FIJA: todo el texto va en una línea con recorte, así ninguna tarjeta crece (ni con 100 agentes). */
     .co {
-      height: 340px; box-sizing: border-box; overflow: hidden; min-width: 0;
+      height: 370px; box-sizing: border-box; overflow: hidden; min-width: 0;
       display: flex; flex-direction: column; gap: 12px; padding: var(--nebula-space-4, 16px) var(--nebula-space-5, 20px);
       border-radius: var(--nebula-radius-md, 8px); background: var(--nebula-surface, var(--panel)); border: 1px solid var(--nebula-border, var(--line));
       transition: border-color .15s, box-shadow .15s;
@@ -190,11 +190,11 @@ const PAGE = 12;
     .co:hover { border-color: var(--nebula-control-border, var(--line-strong)); box-shadow: 0 4px 14px rgba(12, 37, 69, .08); }
     .co.off { border-style: dashed; }
     .co.off .ico { filter: grayscale(1); opacity: .8; }
-    header { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+    header { display: flex; align-items: center; gap: 14px; min-height: 72px; }
     .tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
     h3 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .tt .idref { align-self: flex-start; }
-    .ico { flex: none; width: 44px; height: 44px; border-radius: var(--nebula-radius-sm, 8px); overflow: hidden; display: grid; place-items: center; font-weight: 700; font-size: 16px; background: var(--nebula-brand-navy, var(--navy)); color: var(--nebula-brand-gold, var(--accent-text)); }
+    .ico { flex: none; width: 72px; height: 72px; border-radius: var(--nebula-radius-md, 10px); overflow: hidden; display: grid; place-items: center; font-weight: 700; font-size: 24px; box-shadow: 0 0 0 1px var(--nebula-border, var(--line)); background: var(--nebula-brand-navy, var(--navy)); color: var(--nebula-brand-gold, var(--accent-text)); }
     .ico img { width: 100%; height: 100%; object-fit: cover; }
     .st-dot { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; font-weight: 700; color: var(--nebula-danger-text, var(--bad-text)); }
     .st-dot i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }

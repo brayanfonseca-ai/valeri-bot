@@ -10,12 +10,13 @@
 
 header { display: flex; align-items: center; gap: 12px; }
 .avatar {
-  flex: none; width: 44px; height: 44px; border-radius: var(--nebula-radius-sm); overflow: hidden; display: grid; place-items: center;
-  font-weight: 700; font-size: 19px; color: var(--nebula-brand-gold); background: var(--nebula-brand-navy);
+  flex: none; width: 72px; height: 72px; border-radius: var(--nebula-radius-md); overflow: hidden; display: grid; place-items: center;
+  font-weight: 700; font-size: 28px; color: var(--nebula-brand-gold); background: var(--nebula-brand-navy);
+  box-shadow: 0 0 0 1px var(--nebula-border);
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--nebula-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+h3 { margin: 0; font-size: 17px; font-weight: 700; color: var(--nebula-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .idref { align-self: flex-start; font: 700 11px/1.4 ui-monospace, Consolas, monospace; color: var(--nebula-muted); }
 .state { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: var(--nebula-type-caption); font-weight: 700; color: var(--nebula-warning-text); }
 .state i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
