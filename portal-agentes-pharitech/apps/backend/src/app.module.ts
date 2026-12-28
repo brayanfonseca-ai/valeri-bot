@@ -39,6 +39,7 @@ import { TemplatesController } from './modules/templates/templates.controller';
 import { TemplatesService } from './modules/templates/templates.service';
 import { MetaWhatsappClient } from './modules/templates/meta-whatsapp.client';
 import { AgentCoversController } from './modules/agents/agent-covers.controller';
+import { CompanyLogosController } from './modules/companies/company-logos.controller';
 import { DashboardController } from './modules/dashboard/dashboard.controller';
 import { PaulaController } from './modules/paula/paula.controller';
 import { PaulaService } from './modules/paula/paula.service';
@@ -81,6 +82,7 @@ import { AgentAdminAccess } from './modules/agents/agent-admin.access';
     RuntimeSkillsController,
     TemplatesController,
     AgentCoversController,
+    CompanyLogosController,
     DashboardController,
     PaulaController,
     DesarrolloController,

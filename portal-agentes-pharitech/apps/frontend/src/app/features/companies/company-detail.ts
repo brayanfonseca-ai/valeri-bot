@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { AGENTS, COMPANIES } from '../../core/catalog';
+import { CompanyLogosService } from '../../core/company-logos.service';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { GovernanceStore } from '../config/governance.store';
@@ -25,7 +26,7 @@ const SCOPES: { v: Scope; l: string }[] = [{ v: 'FULL', l: 'Completa' }, { v: 'O
     @if (company(); as c) {
       @let s = stats();
       <header class="hd">
-        <span class="ico" aria-hidden="true">{{ initials(c.name) }}</span>
+        <span class="ico" aria-hidden="true">@if (logos.url(c.id); as src) { <img [src]="src" alt="" /> } @else { {{ initials(c.name) }} }</span>
         <div>
           <h1>{{ c.name }} <span class="idref" [title]="'UUID: ' + c.id">{{ c.ref }}</span></h1>
           <p class="mono">{{ c.code }} ·
@@ -146,6 +147,15 @@ const SCOPES: { v: Scope; l: string }[] = [{ v: 'FULL', l: 'Completa' }, { v: 'O
           <label>Nombre
             <input class="input" [ngModel]="fName()" (ngModelChange)="fName.set($event)" [disabled]="!canManage()" />
           </label>
+          <div class="logo-row">
+            <span class="ico" aria-hidden="true">@if (logos.url(c.id); as src) { <img [src]="src" alt="" /> } @else { {{ initials(c.name) }} }</span>
+            @if (logos.canEdit()) {
+              <label class="btn-ghost mini">{{ logos.url(c.id) ? 'Cambiar logo' : 'Subir logo' }}
+                <input type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="subirLogo($event)" /></label>
+              @if (logos.url(c.id)) { <button type="button" class="btn-ghost mini" (click)="quitarLogo()">Quitar logo</button> }
+              <small class="muted">PNG, JPG o WebP, máximo 2 MB.</small>
+            }
+          </div>
           <dl>
             <dt>Código</dt><dd class="mono">{{ c.code }}</dd>
             <dt>Fuente maestra</dt><dd>{{ pendingSource(c.source) ? 'Pendiente de validar' : c.source }}</dd>
@@ -216,6 +226,10 @@ const SCOPES: { v: Scope; l: string }[] = [{ v: 'FULL', l: 'Completa' }, { v: 'O
     .btn-ghost[disabled] { opacity: .5; cursor: default; }
     .btn-ghost.danger { color: var(--bad-text); }
     .mini { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; border-radius: 8px; }
+    .ico { overflow: hidden; flex: none; }
+    .ico img { width: 100%; height: 100%; object-fit: cover; }
+    .logo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .logo-row label { cursor: pointer; display: inline-flex; align-items: center; }
     .cfg { max-width: 560px; display: flex; flex-direction: column; gap: 12px; }
     .cfg label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
     .cfg dl { margin: 0; display: grid; grid-template-columns: 140px 1fr; gap: 6px; font-size: 13px; }
@@ -274,10 +288,27 @@ export class CompanyDetail {
       if ((TABS as string[]).includes(t)) this.tab.set(t as Tab);
     });
     effect(() => this.fName.set(this.company()?.name ?? ''));
+    void this.logos.load();
   }
 
   protected initials(name: string) {
     return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  }
+  protected readonly logos = inject(CompanyLogosService);
+  protected async subirLogo(ev: Event) {
+    const c = this.company();
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!c || !file) return;
+    const r = await this.logos.upload(c.id, file);
+    this.msg.set(r.ok ? { ok: true, text: 'Logo actualizado.' } : { ok: false, text: r.reason ?? 'No se pudo subir el logo.' });
+  }
+  protected async quitarLogo() {
+    const c = this.company();
+    if (!c) return;
+    const r = await this.logos.remove(c.id);
+    this.msg.set(r.ok ? { ok: true, text: 'Logo quitado.' } : { ok: false, text: r.reason ?? 'No se pudo quitar el logo.' });
   }
   protected scopeLabel(s: string) { return SCOPES.find((x) => x.v === s)?.l ?? s; }
   protected roleName(code: string) { return this.store.roleByCode(code)?.name ?? code; }

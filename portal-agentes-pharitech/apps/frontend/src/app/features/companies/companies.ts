@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { AGENTS, COMPANIES } from '../../core/catalog';
+import { CompanyLogosService } from '../../core/company-logos.service';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { Icon } from '../../shared/icon';
 import { GovernanceStore } from '../config/governance.store';
@@ -79,18 +80,21 @@ const PAGE = 12;
           @let s = stats(c.code);
           <article class="co" [class.off]="c.status !== 'Activa'" [attr.data-company]="c.code">
             <header>
-              <span class="ico" aria-hidden="true">{{ initials(c.name) }}</span>
+              <span class="ico" aria-hidden="true">@if (logo(c.id); as src) { <img [src]="src" alt="" /> } @else { {{ initials(c.name) }} }</span>
               <div class="tt">
                 <h3 [title]="c.name">{{ c.name }}</h3>
-                <small class="mono"><span class="idref" [title]="'UUID: ' + c.id">{{ c.ref }}</span> {{ c.code }}</small>
+                <span class="idref" [title]="'UUID: ' + c.id">{{ c.ref }}</span>
               </div>
-              <span class="tag" [class]="c.status === 'Activa' ? 'tag tone-green' : 'tag tone-red'">{{ c.status }}</span>
-              @if (hasMenu()) {
+              <span class="st-dot" [class.on]="c.status === 'Activa'"><i></i>{{ c.status }}</span>
+              @if (hasMenu() || logos.canEdit()) {
                 <div class="menu-w">
                   <button type="button" class="kebab" [attr.aria-label]="'Acciones de ' + c.name" aria-haspopup="menu" [attr.aria-expanded]="menu() === c.code" (click)="toggleMenu(c.code)">⋮</button>
                   @if (menu() === c.code) {
                     <div class="menu" role="menu">
                       <button type="button" role="menuitem" (click)="open(c.code, 'configuracion')">Editar información</button>
+                      @if (logos.canEdit()) {
+                        <label class="mi" role="menuitem">Cambiar logo<input type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="subirLogo(c.id, c.name, $event)" /></label>
+                      }
                       @if (canCreate()) {
                         @if (c.status === 'Activa') { <button type="button" role="menuitem" (click)="suspendCompany(c.code, c.name)">Suspender</button> }
                         @else { <button type="button" role="menuitem" (click)="reactivate(c.code, c.name)">Reactivar</button> }
@@ -101,16 +105,19 @@ const PAGE = 12;
                 </div>
               }
             </header>
-            <p class="src">
-              @if (pendingSource(c.source)) { <span class="src-pending" title="Aún no se ha cruzado con la fuente maestra (ERP / Buk).">Pendiente de validar con la fuente maestra</span> }
-              @else { <span class="src-ok" title="Fuente maestra">{{ c.source }} · {{ c.externalId }}</span> }
-            </p>
-            <div class="nums">
-              <div><b>{{ s.consumo }}</b><small>agentes en consumo</small></div>
-              <div><b>{{ s.admin }}</b><small>agentes administrados</small></div>
-              <div><b>{{ s.usuarios }}</b><small>usuarios del portal</small></div>
-            </div>
-            <a class="btn-grad go" [routerLink]="['/empresas', c.code]">Gestionar empresa <ph-icon name="arrow" [size]="14" /></a>
+            <dl class="meta">
+              <div><dt>Código</dt><dd class="mono">{{ c.code }}</dd></div>
+              <div><dt>Ref. externa</dt><dd class="mono" [class.empty]="!c.externalId">{{ c.externalId || 'Sin registrar' }}</dd></div>
+              <div><dt>Fuente maestra</dt><dd [class.warn]="pendingSource(c.source)" [title]="pendingSource(c.source) ? 'Aún no se ha cruzado con la fuente maestra (ERP / Buk).' : c.source">{{ pendingSource(c.source) ? 'Pendiente' : c.source }}</dd></div>
+            </dl>
+            <ul class="nums">
+              <li><b>{{ s.consumo }}</b><span>Agentes en consumo</span></li>
+              <li><b>{{ s.admin }}</b><span>Agentes administrados</span></li>
+              <li><b>{{ s.usuarios }}</b><span>Usuarios del portal</span></li>
+            </ul>
+            <p class="rel"><span>Consume</span>{{ consumeTxt(c.code) }}</p>
+            <p class="rel"><span>Administra</span>{{ administraTxt(c.code) }}</p>
+            <footer><a class="btn-grad go" [routerLink]="['/empresas', c.code]">Gestionar empresa <ph-icon name="arrow" [size]="14" /></a></footer>
           </article>
         }
       </div>
@@ -171,28 +178,49 @@ const PAGE = 12;
     .views button { border: 0; background: var(--panel); color: var(--muted); padding: 0 12px; height: 34px; font: inherit; font-size: 12.5px; cursor: pointer; }
     .views button.on { background: rgba(var(--accent-rgb), .12); color: var(--text); font-weight: 600; }
     .state { padding: 28px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; }
-    .grid-co { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: stretch; }
-    /* Altura fija: no depende del número de agentes (no hay listas dentro de la tarjeta). */
-    .co { height: 250px; padding: 16px 18px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
-    .co.off { opacity: .7; border-style: dashed; }
-    header { display: flex; align-items: center; gap: 10px; }
-    .tt { flex: 1; min-width: 0; }
-    h3 { margin: 0; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    header small { color: var(--muted); font-size: 10.5px; }
-    .ico { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; flex: none; font-weight: 700; font-size: 14px; background: var(--jan-brand-navy, var(--navy)); color: var(--jan-brand-gold, var(--accent-text)); }
-    .src { margin: 0; font-size: 11.5px; min-height: 20px; }
-    .src-ok { color: var(--muted); }
+    /* Misma grilla y proporciones que las tarjetas del Catálogo de agentes. */
+    .grid-co { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); grid-auto-rows: 1fr; gap: 16px; }
+    /* Altura FIJA: todo el texto va en una línea con recorte, así ninguna tarjeta crece (ni con 100 agentes). */
+    .co {
+      height: 340px; box-sizing: border-box; overflow: hidden; min-width: 0;
+      display: flex; flex-direction: column; gap: 12px; padding: var(--nebula-space-4, 16px) var(--nebula-space-5, 20px);
+      border-radius: var(--nebula-radius-md, 8px); background: var(--nebula-surface, var(--panel)); border: 1px solid var(--nebula-border, var(--line));
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .co:hover { border-color: var(--nebula-control-border, var(--line-strong)); box-shadow: 0 4px 14px rgba(12, 37, 69, .08); }
+    .co.off { border-style: dashed; }
+    .co.off .ico { filter: grayscale(1); opacity: .8; }
+    header { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+    .tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    h3 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tt .idref { align-self: flex-start; }
+    .ico { flex: none; width: 44px; height: 44px; border-radius: var(--nebula-radius-sm, 8px); overflow: hidden; display: grid; place-items: center; font-weight: 700; font-size: 16px; background: var(--nebula-brand-navy, var(--navy)); color: var(--nebula-brand-gold, var(--accent-text)); }
+    .ico img { width: 100%; height: 100%; object-fit: cover; }
+    .st-dot { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12px; font-weight: 700; color: var(--nebula-danger-text, var(--bad-text)); }
+    .st-dot i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .st-dot.on { color: var(--nebula-success-text, var(--ok-text)); }
+    .meta { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .meta div { min-width: 0; }
+    .meta dt { font-size: 11px; color: var(--muted); }
+    .meta dd { margin: 2px 0 0; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta dd.empty { font-weight: 400; font-style: italic; color: var(--muted); }
+    .meta dd.warn { color: var(--warn-text, var(--warn)); }
+    .nums { list-style: none; margin: 0; padding: 10px 0; display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--nebula-border, var(--line)); }
+    .nums li { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; min-width: 0; }
+    .nums li + li { border-left: 1px solid var(--nebula-border, var(--line)); }
+    .nums b { font-size: 18px; }
+    .nums span { font-size: 11px; color: var(--muted); line-height: 1.25; height: 2.5em; overflow: hidden; }
     .src-pending { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; color: var(--warn-text, var(--warn)); background: color-mix(in srgb, var(--warn) 14%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
-    .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .nums div { padding: 8px 10px; border-radius: 8px; background: var(--bg-1); }
-    .nums b { display: block; font-size: 18px; }
-    .nums small { font-size: 10.5px; color: var(--muted); }
-    .go { margin-top: auto; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; border-radius: 8px; }
-    .menu-w { position: relative; }
-    .kebab { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; font-size: 16px; line-height: 1; }
-    .menu { position: absolute; right: 0; top: 34px; z-index: 5; min-width: 180px; padding: 6px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; }
-    .menu button { text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
-    .menu button:hover { background: rgba(var(--accent-rgb), .08); }
+    .rel { margin: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rel span { margin-right: 6px; color: var(--muted); }
+    footer { margin-top: auto; display: flex; justify-content: flex-end; }
+    .go { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; text-decoration: none; padding: 8px 16px; font-size: 13px; border-radius: 8px; }
+    .menu-w { position: relative; flex: none; }
+    .kebab { width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+    .kebab:hover, .kebab[aria-expanded='true'] { background: var(--nebula-surface-alt, var(--bg-1)); border-color: var(--line); color: var(--text); }
+    .menu { position: absolute; right: 0; top: 36px; z-index: 20; min-width: 200px; padding: 6px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 10px 28px rgba(12, 37, 69, .18); display: flex; flex-direction: column; }
+    .menu button, .menu .mi { display: flex; align-items: center; min-height: 36px; text-align: left; border: 0; background: none; padding: 0 10px; border-radius: 6px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+    .menu button:hover, .menu .mi:hover { background: rgba(var(--accent-rgb), .08); }
     .menu button.danger { color: var(--bad-text); }
     .table { border-radius: 8px; border: 1px solid var(--line); background: var(--panel); overflow-x: auto; }
     .tr { display: grid; grid-template-columns: 80px 1.5fr 110px 1.2fr 110px 80px 90px 80px 110px; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); align-items: center; font-size: 13px; min-width: 960px; }
@@ -278,6 +306,31 @@ export class Companies {
   protected initials(name: string) {
     return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   }
+
+  // ---- Logo y líneas de relación (una sola línea, nunca una lista) ----
+  protected readonly logos = inject(CompanyLogosService);
+  protected logo(id: string) { return this.logos.url(id); }
+  private resumen(names: string[], vacio: string) {
+    if (!names.length) return vacio;
+    return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} y ${names.length - 3} más`;
+  }
+  protected consumeTxt(code: string) {
+    return this.resumen(AGENTS().filter((a) => a.companies.includes(code)).map((a) => a.name), 'Ningún agente');
+  }
+  protected administraTxt(code: string) {
+    return this.resumen(AGENTS().filter((a) => (a.adminCompanies ?? []).some((x) => x.code === code)).map((a) => a.name), 'Ningún agente');
+  }
+  protected async subirLogo(id: string, name: string, ev: Event) {
+    this.menu.set('');
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const r = await this.logos.upload(id, file);
+    this.delMsg.set(r.ok ? { ok: true, text: `Logo de ${name} actualizado.` } : { ok: false, text: r.reason ?? 'No se pudo subir el logo.' });
+  }
+
+  constructor() { void this.logos.load(); }
 
   protected toggleMenu(code: string) {
     this.menu.set(this.menu() === code ? '' : code);
