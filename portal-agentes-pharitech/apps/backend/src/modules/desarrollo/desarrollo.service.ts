@@ -15,6 +15,8 @@ type TipoVersion = 'MIGRACION' | 'GUARDADO' | 'PUBLICADA' | 'COPIA_PREVIA' | 'PL
 export const MAX_BYTES = 512 * 1024;
 export const MAX_NODOS = 200;
 const MAX_CONEXIONES = 1000;
+/** Igual que MAX_CASOS del editor (features/desarrollo/flow-casos.ts). */
+const MAX_CASOS = 30;
 /** Marca de origen en `skills.tool_ref` para las habilidades creadas al publicar un flujo. */
 export const MARCA_ORIGEN = 'desarrollo:';
 
@@ -477,7 +479,11 @@ export class DesarrolloService {
         throw new BadRequestException('Cada nodo necesita "id" y "type" de texto.');
       }
     }
-    const h = buscarSecreto(nodes) ?? buscarSecreto(connections, 'connections');
+    const casos = def['casos'] ?? [];
+    if (!Array.isArray(casos) || casos.length > MAX_CASOS || casos.some((c) => !c || typeof c !== 'object' || Array.isArray(c))) {
+      throw new BadRequestException(`"casos" debe ser una lista de hasta ${MAX_CASOS} casos de prueba.`);
+    }
+    const h = buscarSecreto(nodes) ?? buscarSecreto(connections, 'connections') ?? buscarSecreto(casos, 'casos');
     if (h) throw new BadRequestException(mensajeSecreto(h, nodes));
   }
 }

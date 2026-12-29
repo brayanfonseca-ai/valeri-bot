@@ -10,6 +10,8 @@ import {
   extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, esSoloAgente, slugCodigo, uid, validate,
 } from './flow-model';
 import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
+import { CasoPrueba, MAX_CASOS, OpcionesCaso, PasoCaso, ResultadoCaso, ejecutarCaso, nuevoCaso, varsDePrueba } from './flow-casos';
+import { COMPANIES } from '../../core/catalog';
 
 interface ChatMsg { from: 'bot' | 'user' | 'sys'; text: string; }
 interface SkillInfo { codigo: string; nombre: string; estado: string; ref: string; origen: string; }
@@ -124,6 +126,21 @@ export class FlowEditor implements OnInit {
   protected readonly simServicio = signal<SimResultado>('ok');
   protected readonly simAutorizado = signal(false);
   protected readonly simVars = signal('');
+  /** Quién prueba: empresa, usuario y rol de prueba (llegan al flujo como variables empresa, usuario y rol). */
+  protected readonly simEmpresa = signal('');
+  protected readonly simUsuario = signal('');
+  protected readonly simRol = signal('');
+  protected readonly empresas = computed(() => COMPANIES().map((c) => ({ code: c.code, name: c.name })));
+  /** Casos de prueba guardados en el flujo. */
+  protected readonly casos = computed(() => (this.def().casos ?? []) as unknown as CasoPrueba[]);
+  protected readonly casoNombre = signal('');
+  protected readonly casoMsg = signal<{ ok: boolean; text: string } | null>(null);
+  protected readonly resultados = signal<Record<string, ResultadoCaso>>({});
+  /** Acciones del cliente en la prueba en curso (para guardarla como caso). */
+  private pasos: PasoCaso[] = [];
+  private opcionesInicio: OpcionesCaso | null = null;
+  /** En la prueba en curso respondió el agente real: no se puede guardar como caso (no es repetible). */
+  private usoAgenteReal = false;
   protected readonly canIdle = signal(false);
   protected readonly otpHint = CODIGO_OTP_SIMULADO;
   /** «Respuesta real del agente (AgentCore)»: consulta el agente en AWS en vez de simularlo. */
@@ -776,15 +793,20 @@ export class FlowEditor implements OnInit {
   protected startTest() {
     if (this.soloAgente()) { this.startDirecto(); return; }
     this.directo.set(false);
-    const vars: Record<string, string> = {};
-    for (const par of this.simVars().split(',')) {
-      const [k, ...v] = par.split('=');
-      if (k?.trim() && v.length) vars[k.trim()] = v.join('=').trim();
-    }
+    const contexto = this.contextoPrueba();
+    const vars = varsDePrueba(this.simVars(), contexto);
     this.testing.set(true);
     this.answer.set('');
     this.agentSession = null;
     this.pensando.set(false);
+    this.pasos = [];
+    this.usoAgenteReal = false;
+    this.casoMsg.set(null);
+    // Se anota antes de crear el simulador: el constructor consume la marca de reactivación.
+    this.opcionesInicio = {
+      servicio: this.simServicio(), autorizado: this.simAutorizado(), vars: this.simVars(),
+      ...(contexto ? { contexto } : {}), verificado: this.memoria.autenticado, reactivada: !!this.memoria.reactivable, intentosOtp: this.memoria.intentosOtp,
+    };
     this.sim = new FlowSim(this.def(), { vars, servicio: this.simServicio(), autorizado: this.simAutorizado(), memoria: this.memoria });
     this.sim.setAgenteReal(this.agenteReal());
     this.sim.start();
@@ -899,22 +921,78 @@ export class FlowEditor implements OnInit {
   }
   protected waitNode() { const w = this.waiting(); return w ? this.def().nodes.find((n) => n.id === w.nodeId) ?? null : null; }
   protected visibleOptions(n: FlowNode) { return this.sim ? this.sim.opcionesVisibles(n) : this.options(n); }
-  protected pickOption(optId: string) { this.sim?.pickOption(optId); this.sync(); }
+  protected pickOption(optId: string) { if (this.sim) this.pasos.push({ t: 'opcion', id: optId }); this.sim?.pickOption(optId); this.sync(); }
   protected sendAnswer() {
     const text = this.answer().trim();
     if (!text || this.pensando()) return;
     this.answer.set('');
     if (this.directo()) { void this.enviarDirecto(text); return; }
+    if (this.sim) this.pasos.push({ t: 'texto', v: text });
     this.sim?.answer(text);
     const p = this.sim?.pendienteAgente ?? null;
     this.sync();
-    if (p) void this.consultarAgente(p);
+    if (p) { this.usoAgenteReal = true; void this.consultarAgente(p); }
   }
   protected quickAnswer(text: string) { this.answer.set(text); this.sendAnswer(); }
-  protected expirarOtp() { this.sim?.expirarOtp(); this.sync(); }
-  protected elegirFecha() { this.sim?.elegirFecha(); this.sync(); }
-  protected asesorTermina() { this.sim?.asesorTermina(); this.sync(); }
-  protected inactividad() { this.sim?.inactividad(); this.sync(); }
+  protected expirarOtp() { if (this.sim) this.pasos.push({ t: 'otp_vencido' }); this.sim?.expirarOtp(); this.sync(); }
+  protected elegirFecha() { if (this.sim) this.pasos.push({ t: 'fecha' }); this.sim?.elegirFecha(); this.sync(); }
+  protected asesorTermina() { if (this.sim) this.pasos.push({ t: 'asesor_fin' }); this.sim?.asesorTermina(); this.sync(); }
+  protected inactividad() { if (this.sim) this.pasos.push({ t: 'inactividad' }); this.sim?.inactividad(); this.sync(); }
+
+  // ---------- Casos de prueba guardados ----------
+  private contextoPrueba() {
+    const empresa = this.simEmpresa();
+    const usuario = this.simUsuario().trim().slice(0, 80);
+    const rol = this.simRol().trim().slice(0, 60);
+    if (!empresa && !usuario && !rol) return undefined;
+    return { ...(empresa ? { empresa, empresaNombre: this.empresas().find((e) => e.code === empresa)?.name ?? empresa } : {}), ...(usuario ? { usuario } : {}), ...(rol ? { rol } : {}) };
+  }
+  protected puedeGuardarCaso() { return !!this.sim && !this.directo() && this.pasos.length > 0 && !this.usoAgenteReal; }
+  protected motivoNoGuardar() {
+    if (this.usoAgenteReal) return 'Esta prueba usó la respuesta real del agente: no es repetible. Apaga «Respuesta real» para grabar casos.';
+    if (!this.pasos.length) return 'Conversa con el flujo (elige opciones o escribe) y luego guarda la prueba como caso.';
+    return '';
+  }
+  /** Guarda la prueba en curso como caso (queda en el flujo; hace falta Guardar para que persista). */
+  protected guardarCaso() {
+    const s = this.sim;
+    if (!s || !this.opcionesInicio || !this.puedeGuardarCaso()) return;
+    if (this.casos().length >= MAX_CASOS) { this.casoMsg.set({ ok: false, text: `Máximo ${MAX_CASOS} casos por flujo: borra alguno.` }); return; }
+    const nombre = this.casoNombre().trim() || `Caso ${this.casos().length + 1}`;
+    const caso = nuevoCaso(nombre, this.opcionesInicio, this.pasos, s.msgs);
+    this.touch({ ...this.def(), casos: [...this.casos(), caso] as unknown as Array<Record<string, unknown>> });
+    this.casoNombre.set('');
+    this.resultados.update((r) => ({ ...r, [caso.id]: { ok: true, obtenido: caso.esperado, diferencia: null, pasoFallido: null } }));
+    this.casoMsg.set({ ok: true, text: `Caso «${caso.nombre}» guardado en el flujo. Pulsa Guardar para conservarlo.` });
+  }
+  protected ejecutarUno(c: CasoPrueba) {
+    this.resultados.update((r) => ({ ...r, [c.id]: ejecutarCaso(this.def(), c) }));
+  }
+  protected ejecutarTodos() {
+    const r: Record<string, ResultadoCaso> = {};
+    for (const c of this.casos()) r[c.id] = ejecutarCaso(this.def(), c);
+    this.resultados.set(r);
+    const mal = Object.values(r).filter((x) => !x.ok).length;
+    this.casoMsg.set(mal ? { ok: false, text: `${mal} de ${this.casos().length} casos ya no responden igual.` } : { ok: true, text: `Los ${this.casos().length} casos responden igual.` });
+  }
+  protected async borrarCaso(c: CasoPrueba) {
+    if (!(await this.dlg().ask({ title: 'Borrar caso de prueba', message: `Se borra el caso «${c.nombre}» del flujo.`, confirmLabel: 'Borrar', danger: true }))) return;
+    this.touch({ ...this.def(), casos: this.casos().filter((x) => x.id !== c.id) as unknown as Array<Record<string, unknown>> });
+    this.resultados.update((r) => { const n = { ...r }; delete n[c.id]; return n; });
+  }
+  /** Actualiza lo esperado con lo que responde hoy el flujo (cuando el cambio fue intencional). */
+  protected aceptarCaso(c: CasoPrueba) {
+    const r = ejecutarCaso(this.def(), c);
+    if (r.pasoFallido) return;
+    this.touch({ ...this.def(), casos: this.casos().map((x) => (x.id === c.id ? { ...x, esperado: r.obtenido } : x)) as unknown as Array<Record<string, unknown>> });
+    this.resultados.update((m) => ({ ...m, [c.id]: { ...r, ok: true, diferencia: null } }));
+  }
+  protected contextoTxt(c: CasoPrueba) {
+    const x = c.opciones.contexto;
+    const partes = [x?.empresaNombre, x?.usuario, x?.rol ? `rol ${x.rol}` : '', c.opciones.autorizado ? 'número autorizado' : '',
+      c.opciones.servicio !== 'ok' ? (c.opciones.servicio === 'error' ? 'servicios con error' : 'servicios sin datos') : ''];
+    return partes.filter(Boolean).join(' · ') || 'Sin contexto';
+  }
 }
 
 function curve(x1: number, y1: number, x2: number, y2: number) {

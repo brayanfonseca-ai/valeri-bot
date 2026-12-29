@@ -31,7 +31,11 @@ export type NodeData = { [key: string]: any; options?: MenuOption[] };
 export interface FlowConn { id: string; from: string; out: string; to: string; }
 export interface FlowView { x: number; y: number; zoom: number; }
 export interface Publicacion { version: number; at: string; by: string; habilidades: { codigo: string; origen: 'creada' | 'existente' }[]; }
-export interface FlowDef { nodes: FlowNode[]; connections: FlowConn[]; view: FlowView; /** Solo la escribe el servidor al Publicar. */ publicacion?: Publicacion; }
+export interface FlowDef {
+  nodes: FlowNode[]; connections: FlowConn[]; view: FlowView;
+  /** Solo la escribe el servidor al Publicar. */ publicacion?: Publicacion;
+  /** Casos de prueba guardados (forma en flow-casos.ts: CasoPrueba). */ casos?: Array<Record<string, unknown>>;
+}
 
 export interface FieldDef {
   key: string;

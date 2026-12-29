@@ -111,6 +111,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .reply { max-height: 40%; border-top: 0; }
   .ask .input { font-size: 15px; padding: 10px 12px; } }
 .chat .simopts { padding: 6px 10px; border-top: 1px solid var(--jan-border); font-size: 12px; label { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; } summary { cursor: pointer; font-weight: 600; } .input { width: 100%; box-sizing: border-box; } }
+/* Abiertas no se comen el chat: scroll propio. */
+.chat .simopts[open] { max-height: 42vh; overflow-y: auto; flex-shrink: 0; }
+.chat .simopts small { display: block; color: var(--jan-muted); line-height: 1.4; margin: 4px 0; }
+.chat .simopts .ctx { border: 1px solid var(--jan-border); border-radius: 8px; padding: 4px 8px 6px; margin: 6px 0; legend { padding: 0 4px; font-weight: 600; } label small { display: inline; margin: 0; } }
+.chat .casos .caso-nuevo { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.chat .casos .caso-lista { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.chat .casos .caso-lista li { border: 1px solid var(--jan-border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.chat .casos .caso-lista li.ok { border-color: color-mix(in srgb, var(--jan-success-text, #15803d) 45%, transparent); }
+.chat .casos .caso-lista li.mal { border-color: color-mix(in srgb, var(--jan-danger-text, #b91c1c) 55%, transparent); }
+.chat .casos .caso-fila { display: flex; align-items: center; gap: 6px; min-width: 0; b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .x { position: static; } }
+.chat .casos .caso-estado { width: 16px; text-align: center; font-weight: 700; }
+.chat .casos li.ok .caso-estado, .chat .casos .caso-ok { color: var(--jan-success-text, #15803d); }
+.chat .casos li.mal .caso-estado, .chat .casos .caso-dif { color: var(--jan-danger-text, #b91c1c); overflow-wrap: anywhere; }
 
 /* ---- Fase 1: habilidades, diálogos ---- */
 .badge-new, .badge-ok, .badge-none { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-left: 6px; }

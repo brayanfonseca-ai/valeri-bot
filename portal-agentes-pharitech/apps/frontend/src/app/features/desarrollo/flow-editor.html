@@ -477,12 +477,61 @@
           </select>
         </label>
         <label class="chk"><input type="checkbox" [ngModel]="simAutorizado()" (ngModelChange)="simAutorizado.set($event)" /> Soy un número autorizado</label>
+        <fieldset class="ctx">
+          <legend>Quién prueba (llega al flujo como variables)</legend>
+          <label>Empresa de prueba <small>(empresa, empresa_nombre)</small>
+            <select class="input" [ngModel]="simEmpresa()" (ngModelChange)="simEmpresa.set($event)">
+              <option value="">Ninguna</option>
+              @for (e of empresas(); track e.code) { <option [value]="e.code">{{ e.name }}</option> }
+            </select>
+          </label>
+          <label>Usuario de prueba <small>(usuario, nombre)</small>
+            <input class="input" maxlength="80" [ngModel]="simUsuario()" (ngModelChange)="simUsuario.set($event)" placeholder="Ana Pérez" />
+          </label>
+          <label>Rol de prueba <small>(rol)</small>
+            <input class="input" maxlength="60" [ngModel]="simRol()" (ngModelChange)="simRol.set($event)" placeholder="conductor" />
+          </label>
+        </fieldset>
         <label>Variables de prueba (a=b, c=d)
           <input class="input" [ngModel]="simVars()" (ngModelChange)="simVars.set($event)" placeholder="con_asesor=si" />
         </label>
         @if (memoriaTxt()) { <small>{{ memoriaTxt() }}</small> }
         <button type="button" class="btn-ghost mini" (click)="olvidarMemoria()">Olvidar verificación y reiniciar</button>
         <small>Cambia las opciones y pulsa ↻ para aplicarlas.</small>
+      </details>
+      <details class="simopts casos">
+        <summary>Casos de prueba guardados ({{ casos().length }})</summary>
+        <div class="caso-nuevo">
+          <input class="input" maxlength="80" [ngModel]="casoNombre()" (ngModelChange)="casoNombre.set($event)" placeholder="Nombre del caso (p. ej. Certificado sin datos)" aria-label="Nombre del caso" />
+          <button type="button" class="btn-ghost mini" (click)="guardarCaso()" [disabled]="!puedeGuardarCaso()">Guardar esta prueba como caso</button>
+        </div>
+        @if (motivoNoGuardar(); as m) { <small>{{ m }}</small> }
+        @if (casos().length) {
+          <button type="button" class="btn-ghost mini" (click)="ejecutarTodos()"><ph-icon name="play" [size]="13" /> Ejecutar todos</button>
+          <ul class="caso-lista">
+            @for (c of casos(); track c.id) {
+              @let r = resultados()[c.id];
+              <li [class.ok]="r?.ok" [class.mal]="r && !r.ok">
+                <div class="caso-fila">
+                  <span class="caso-estado" [attr.aria-label]="!r ? 'Sin ejecutar' : r.ok ? 'Responde igual' : 'Cambió'">{{ !r ? '•' : r.ok ? '✓' : '✗' }}</span>
+                  <b [title]="c.nombre">{{ c.nombre }}</b>
+                  <button type="button" class="x" (click)="ejecutarUno(c)" [attr.aria-label]="'Ejecutar ' + c.nombre" title="Ejecutar"><ph-icon name="play" [size]="13" /></button>
+                  <button type="button" class="x" (click)="borrarCaso(c)" [attr.aria-label]="'Borrar ' + c.nombre" title="Borrar"><ph-icon name="close" [size]="13" /></button>
+                </div>
+                <small>{{ contextoTxt(c) }} · {{ c.pasos.length }} pasos</small>
+                @if (r && !r.ok) {
+                  @if (r.pasoFallido) { <small class="caso-dif">El flujo ya no permite: {{ r.pasoFallido }}.</small> }
+                  @if (r.diferencia; as d) {
+                    <small class="caso-dif">Mensaje {{ d.indice + 1 }}. Esperado: «{{ d.esperado }}». Ahora: «{{ d.obtenido }}».</small>
+                    @if (!r.pasoFallido) { <button type="button" class="btn-ghost mini" (click)="aceptarCaso(c)">El cambio es correcto: actualizar lo esperado</button> }
+                  }
+                }
+              </li>
+            }
+          </ul>
+        }
+        @if (casoMsg(); as m) { <small [class.caso-ok]="m.ok" [class.caso-dif]="!m.ok" role="status">{{ m.text }}</small> }
+        <small>Los casos se guardan con el flujo y se repiten con servicios simulados, sin enviar nada a WhatsApp.</small>
       </details>
       }
     </div>

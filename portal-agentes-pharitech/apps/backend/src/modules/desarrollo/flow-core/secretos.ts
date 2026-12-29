@@ -61,7 +61,7 @@ export function buscarSecreto(valor: unknown, ruta = '', profundidad = 0): Halla
 
 /** Mensaje para el usuario: dice dónde está y qué hacer, sin repetir el valor. */
 export function mensajeSecreto(h: HallazgoSecreto, nodos?: unknown[]): string {
-  let donde = h.ruta;
+  let donde = h.ruta.startsWith('casos') ? 'un caso de prueba guardado' : h.ruta;
   const m = /^\[(\d+)\]/.exec(h.ruta) ?? /^nodes\[(\d+)\]/.exec(h.ruta);
   if (m && nodos) {
     const n = nodos[Number(m[1])] as { id?: string; data?: { etiqueta?: string } } | undefined;
