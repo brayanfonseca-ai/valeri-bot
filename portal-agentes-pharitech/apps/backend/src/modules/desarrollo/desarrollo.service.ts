@@ -7,6 +7,7 @@ import { SaveFlowDto } from './dto/save-flow.dto';
 import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 import { extraerCapacidades, validarParaPublicar } from './flow-rules';
 import { validarFlujo } from './flow-core/validar-flujo';
+import { buscarSecreto, mensajeSecreto } from './flow-core/secretos';
 import { ConexionesService } from '../conexiones/conexiones.service';
 
 type TipoVersion = 'MIGRACION' | 'GUARDADO' | 'PUBLICADA' | 'COPIA_PREVIA' | 'PLANTILLA' | 'RESTAURADA';
@@ -17,13 +18,6 @@ const MAX_CONEXIONES = 1000;
 /** Marca de origen en `skills.tool_ref` para las habilidades creadas al publicar un flujo. */
 export const MARCA_ORIGEN = 'desarrollo:';
 
-/** Nombres de campo que indican un secreto (coincidencia exacta, sin distinguir mayúsculas). */
-const CLAVE_SECRETA = /^(token|secret|password|passwd|apikey|api_key|accesstoken|access_token|clientsecret|client_secret|authorization)$/i;
-/** Valores con forma de credencial real (token de Meta "EAA…", JWT "eyJ….….…", clave AWS "AKIA…"). */
-const VALOR_SECRETO = /^(EAA[A-Za-z0-9]{40,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|AKIA[0-9A-Z]{16})$/;
-
-const MENSAJE_SECRETOS =
-  'Los secretos no se guardan en el flujo. Quita los campos token/secret/password y guarda solo el nombre de la variable de entorno (por ejemplo META_TOKEN_JEFE_IA); el valor se configura en el servidor.';
 
 @Injectable()
 export class DesarrolloService {
@@ -483,19 +477,12 @@ export class DesarrolloService {
         throw new BadRequestException('Cada nodo necesita "id" y "type" de texto.');
       }
     }
-    if (contieneSecreto(nodes)) throw new BadRequestException(MENSAJE_SECRETOS);
+    const h = buscarSecreto(nodes) ?? buscarSecreto(connections, 'connections');
+    if (h) throw new BadRequestException(mensajeSecreto(h, nodes));
   }
 }
 
-/** Busca recursivamente claves tipo secreto o valores con forma de credencial. */
-export function contieneSecreto(valor: unknown, profundidad = 0): boolean {
-  if (profundidad > 12) return false;
-  if (typeof valor === 'string') return VALOR_SECRETO.test(valor.trim());
-  if (Array.isArray(valor)) return valor.some((v) => contieneSecreto(v, profundidad + 1));
-  if (valor && typeof valor === 'object') {
-    return Object.entries(valor as Record<string, unknown>).some(
-      ([k, v]) => CLAVE_SECRETA.test(k) || contieneSecreto(v, profundidad + 1),
-    );
-  }
-  return false;
+/** Compatibilidad: true si el valor trae un secreto (ver flow-core/secretos.ts). */
+export function contieneSecreto(valor: unknown): boolean {
+  return buscarSecreto(valor) !== null;
 }

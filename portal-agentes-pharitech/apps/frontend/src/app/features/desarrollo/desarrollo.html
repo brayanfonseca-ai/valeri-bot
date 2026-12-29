@@ -237,7 +237,7 @@
     <article class="card dev" [class.susp]="it.agent.status !== 'ACTIVE'" [attr.data-agent]="it.agent.code">
       <!-- Misma portada que el Catálogo: a lo ancho, con el ajuste y la posición guardados para la imagen. -->
       <div class="dev-cover ini" [class.empty]="!cover(it.agent.id)" aria-hidden="true">
-        @if (cover(it.agent.id); as src) { <img [src]="src" alt="" style="object-fit: cover; object-position: center top" /> }
+        @if (cover(it.agent.id); as src) { <img [src]="src" alt="" style="object-fit: contain; object-position: center center" /> }
         @else { <span class="dev-ini">{{ it.agent.name.charAt(0) }}</span> }
       </div>
       <div class="body">
