@@ -16,7 +16,8 @@ header { display: flex; align-items: center; gap: 12px; }
   border-radius: var(--nebula-radius-md) var(--nebula-radius-md) 0 0; overflow: hidden; display: grid; place-items: center;
   background: linear-gradient(135deg, var(--nebula-brand-navy), color-mix(in srgb, var(--nebula-brand-navy) 70%, #000));
 }
-.cover img { width: 100%; height: 100%; display: block; background: var(--nebula-surface-alt); }
+.cover:has(img) { background: #fff; }
+.cover img { width: 100%; height: 100%; display: block; background: #fff; }
 .cover-ini { font-size: 72px; font-weight: 800; line-height: 1; color: var(--nebula-brand-gold); }
 .card.susp .cover, .card.locked .cover { filter: grayscale(1); opacity: .8; }
 .id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

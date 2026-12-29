@@ -20,7 +20,7 @@ export type AgentCardAction = 'edit' | 'image' | 'simulation' | 'toggle' | 'arch
     <article class="card" [class.susp]="a.status !== 'Activo'" [class.locked]="!allowed()" [attr.aria-label]="'Agente ' + a.name">
       <!-- Portada a lo ancho: usa el ajuste (rellenar / imagen completa) y la posición elegidos al subir la imagen. -->
       <div class="cover" [class.empty]="!cover()" aria-hidden="true">
-        @if (cover(); as src) { <img [src]="src" alt="" style="object-fit: cover" [style.object-position]="'center ' + (coverPos() === 'center' ? 'top' : coverPos())" /> }
+        @if (cover(); as src) { <img [src]="src" alt="" style="object-fit: contain; object-position: center center" /> }
         @else { <span class="cover-ini">{{ a.name.charAt(0) }}</span> }
       </div>
       <header>
