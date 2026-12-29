@@ -18,10 +18,12 @@ export type AgentCardAction = 'edit' | 'image' | 'simulation' | 'toggle' | 'arch
   template: `
     @let a = agent();
     <article class="card" [class.susp]="a.status !== 'Activo'" [class.locked]="!allowed()" [attr.aria-label]="'Agente ' + a.name">
+      <!-- Portada a lo ancho: usa el ajuste (rellenar / imagen completa) y la posición elegidos al subir la imagen. -->
+      <div class="cover" [class.empty]="!cover()" aria-hidden="true">
+        @if (cover(); as src) { <img [src]="src" alt="" [style.object-fit]="coverFit()" [style.object-position]="'center ' + coverPos()" /> }
+        @else { <span class="cover-ini">{{ a.name.charAt(0) }}</span> }
+      </div>
       <header>
-        <span class="avatar" aria-hidden="true">
-          @if (cover(); as src) { <img [src]="src" alt="" /> } @else { {{ a.name.charAt(0) }} }
-        </span>
         <div class="id">
           <h3 [title]="a.name">{{ a.name }}</h3>
           <span class="idref">{{ a.ref }}</span>
@@ -86,6 +88,9 @@ export class AgentCard {
   readonly allowed = input(false);
   readonly reason = input('');
   readonly cover = input<string | null>(null);
+  /** Ajuste de la portada guardado con la imagen: rellenar (cover) o imagen completa (contain), y posición vertical. */
+  readonly coverFit = input<'cover' | 'contain'>('cover');
+  readonly coverPos = input<'top' | 'center' | 'bottom'>('center');
   readonly perms = input<AgentCardPerms>({ edit: false, image: false, suspend: false, archive: false });
   /** Nombre visible de cada empresa (código → nombre). */
   readonly companyName = input<(code: string) => string>((c) => c);

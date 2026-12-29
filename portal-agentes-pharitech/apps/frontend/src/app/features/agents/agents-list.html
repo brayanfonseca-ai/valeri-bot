@@ -56,6 +56,7 @@
 <div class="grid-cards">
   @for (c of cards(); track c.agent.code) {
     <ph-agent-card [agent]="c.agent" [allowed]="c.access.allowed" [reason]="c.access.reason" [cover]="covers.url(c.agent.id)"
+            [coverFit]="covers.covers()[c.agent.id]?.fit ?? 'cover'" [coverPos]="covers.covers()[c.agent.id]?.position ?? 'center'"
       [perms]="perms()" [companyName]="companyName" (action)="onAction(c.agent.code, $event)" />
   }
 </div>
