@@ -12,7 +12,7 @@
 header { display: flex; align-items: center; gap: 12px; }
 /* Portada a lo ancho de la tarjeta (sangra hasta los bordes del padding). Altura fija: todas las tarjetas iguales. */
 .cover {
-  flex: none; height: 190px; margin: calc(-1 * var(--nebula-space-4)) calc(-1 * var(--nebula-space-5)) 0;
+  flex: none; height: 260px; margin: calc(-1 * var(--nebula-space-4)) calc(-1 * var(--nebula-space-5)) 0;
   border-radius: var(--nebula-radius-md) var(--nebula-radius-md) 0 0; overflow: hidden; display: grid; place-items: center;
   background: linear-gradient(135deg, var(--nebula-brand-navy), color-mix(in srgb, var(--nebula-brand-navy) 70%, #000));
 }
