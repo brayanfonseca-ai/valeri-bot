@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AgentCoversService } from '../../core/agent-covers.service';
@@ -72,7 +73,12 @@ const PAGE = 12;
 export interface PlantillaResumen {
   id: string; nombre: string; descripcion: string; categoria: string; canalTipo: string; sistema: boolean;
   nodos: number; propia: boolean; createdAt: string;
+  /** Versión actual y si el usuario puede cambiarla (servidor: dueña o Superadministrador para las del sistema). */
+  version?: number; editable?: boolean; updatedAt?: string;
 }
+/** Fila del historial de una plantilla (GET plantillas/:id/versiones). */
+export interface VersionPlantilla { id: string; numero: number; tipo: string; nombre: string; nota: string; nodos: number; autor: string; autorNombre: string | null; fecha: string; }
+const TIPO_VERSION_PLANTILLA: Record<string, string> = { MIGRACION: 'Inicial', CREADA: 'Creada', ACTUALIZADA: 'Actualizada', RESTAURADA: 'Restaurada' };
 
 const TIPOS = [
   { value: 'AI_AGENT', label: 'Agente IA' },
@@ -86,7 +92,7 @@ const CANAL_LABEL: Record<string, string | undefined> = Object.fromEntries(CANAL
 /** Pantalla 1 del estudio: pestañas Agentes y Plantillas; alta de agentes (en blanco o desde plantilla). */
 @Component({
   selector: 'ph-desarrollo',
-  imports: [FormsModule, Icon, ConfirmDialog],
+  imports: [FormsModule, Icon, ConfirmDialog, DatePipe],
   templateUrl: './desarrollo.html',
   styleUrl: './desarrollo.scss',
 })
@@ -339,7 +345,112 @@ export class Desarrollo implements OnInit {
     }
   }
 
-  protected cerrarDetalle() { this.detalle.set(null); this.detalleMsg.set(null); this.elegido.set(null); }
+  protected cerrarDetalle() { this.detalle.set(null); this.detalleMsg.set(null); this.elegido.set(null); this.fichaTab.set('resumen'); this.verVersion.set(null); }
+
+  // ---- Ficha de plantilla (Fase 2): Resumen · Versiones · Editar ----
+  protected readonly tipoVersion = TIPO_VERSION_PLANTILLA;
+  protected readonly fichaTab = signal<'resumen' | 'versiones' | 'editar'>('resumen');
+  protected readonly versionesP = signal<VersionPlantilla[]>([]);
+  protected readonly versionesCarga = signal(false);
+  /** Versión anterior abierta para mirar (miniatura y bloques). */
+  protected readonly verVersion = signal<{ numero: number; vista: VistaPrevia; nodos: number; nombre: string } | null>(null);
+  protected readonly ed = signal({ nombre: '', descripcion: '', categoria: '', agentId: '', nota: '' });
+  protected readonly agentesConFlujo = computed(() => this.items().filter((i) => i.hasFlow));
+  protected setEd(k: 'nombre' | 'descripcion' | 'categoria' | 'agentId' | 'nota', v: string) { this.ed.set({ ...this.ed(), [k]: v }); }
+
+  protected async setFichaTab(t: 'resumen' | 'versiones' | 'editar') {
+    this.fichaTab.set(t);
+    this.detalleMsg.set(null);
+    const d = this.detalle();
+    if (!d) return;
+    if (t === 'versiones') await this.cargarVersiones(d.id);
+    if (t === 'editar') this.ed.set({ nombre: d.nombre, descripcion: d.descripcion, categoria: d.categoria, agentId: '', nota: '' });
+  }
+
+  private async cargarVersiones(id: string) {
+    this.versionesCarga.set(true);
+    this.verVersion.set(null);
+    try {
+      const r = await this.api.get<{ data: VersionPlantilla[] }>(`/admin/desarrollo/plantillas/${id}/versiones`);
+      this.versionesP.set(r.data);
+    } catch (e) {
+      this.detalleMsg.set({ ok: false, text: msgOf(e, 'No se pudo cargar el historial de la plantilla.') });
+    } finally {
+      this.versionesCarga.set(false);
+    }
+  }
+
+  protected async mirarVersion(v: VersionPlantilla) {
+    const d = this.detalle();
+    if (!d) return;
+    try {
+      const r = await this.api.get<{ data: { numero: number; nombre: string; definicion: FlowDef } }>(`/admin/desarrollo/plantillas/${d.id}/versiones/${v.numero}`);
+      const def = normalizeFlow(r.data.definicion);
+      this.verVersion.set({ numero: v.numero, vista: vistaPrevia(def), nodos: def.nodes.length, nombre: r.data.nombre });
+    } catch (e) {
+      this.detalleMsg.set({ ok: false, text: msgOf(e, 'No se pudo abrir esa versión.') });
+    }
+  }
+
+  /** Recarga la ficha y la lista tras un cambio (la versión nueva viene del servidor). */
+  private async refrescarFicha(id: string, msg: string) {
+    await this.load();
+    const p = this.plantillas().find((x) => x.id === id);
+    if (p) await this.abrirDetalle(p);
+    this.detalleMsg.set({ ok: true, text: msg });
+  }
+
+  protected async restaurarVersion(v: VersionPlantilla) {
+    const d = this.detalle();
+    if (!d) return;
+    const ok = await this.dlg().ask({
+      title: `Restaurar la versión ${v.numero}`,
+      message: `La plantilla «${d.nombre}» vuelve al contenido y los datos de la versión ${v.numero}.`,
+      detail: `Se crea la versión ${(d.version ?? 1) + 1}; ninguna versión se borra. Los agentes que ya usaron la plantilla no cambian.`,
+      confirmLabel: 'Restaurar',
+    });
+    if (!ok) return;
+    this.busy.set(true);
+    try {
+      await this.api.post(`/admin/desarrollo/plantillas/${d.id}/versiones/${v.numero}/restaurar`, {});
+      await this.refrescarFicha(d.id, `Restaurada: la versión ${v.numero} es ahora la versión ${(d.version ?? 1) + 1}.`);
+    } catch (e) {
+      this.detalleMsg.set({ ok: false, text: msgOf(e, 'No se pudo restaurar la versión.') });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async guardarFicha() {
+    const d = this.detalle();
+    if (!d) return;
+    const e = this.ed();
+    if (e.nombre.trim().length < 3) { this.detalleMsg.set({ ok: false, text: 'El nombre necesita al menos 3 caracteres.' }); return; }
+    if (e.agentId) {
+      const ag = this.items().find((i) => i.agent.id === e.agentId);
+      const ok = await this.dlg().ask({
+        title: 'Reemplazar el contenido de la plantilla',
+        message: `El contenido de «${d.nombre}» se reemplaza por el flujo guardado de ${ag?.agent.name ?? 'ese agente'}.`,
+        detail: 'Se crea una versión nueva y la anterior queda en el historial (se puede restaurar). Las conexiones del agente no se copian.',
+        confirmLabel: 'Reemplazar',
+      });
+      if (!ok) return;
+    }
+    this.busy.set(true);
+    this.detalleMsg.set(null);
+    try {
+      await this.api.patch(`/admin/desarrollo/plantillas/${d.id}`, {
+        nombre: e.nombre.trim(), descripcion: e.descripcion.trim(), categoria: e.categoria.trim() || undefined,
+        ...(e.agentId ? { agentId: e.agentId } : {}), ...(e.nota.trim() ? { nota: e.nota.trim() } : {}), baseVersion: d.version ?? 1,
+      });
+      this.fichaTab.set('resumen');
+      await this.refrescarFicha(d.id, `Guardado: la plantilla va en la versión ${(d.version ?? 1) + 1}.`);
+    } catch (err) {
+      this.detalleMsg.set({ ok: false, text: msgOf(err, 'No se pudo guardar la plantilla.') });
+    } finally {
+      this.busy.set(false);
+    }
+  }
 
   protected irAAgentes() { this.paso.set('agentes'); this.busca.set(''); this.detalleMsg.set(null); }
 

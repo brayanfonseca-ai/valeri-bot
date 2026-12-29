@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, HttpStatus, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, HttpStatus, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConexionesService } from '../conexiones/conexiones.service';
 import type { Request } from 'express';
 import { AgentAdminAccess } from '../agents/agent-admin.access';
@@ -7,7 +7,7 @@ import { DesarrolloService } from './desarrollo.service';
 import { AgentcoreService } from './agentcore.service';
 import { ProbarAgentcoreDto } from './dto/agentcore.dto';
 import { ImportTemplateDto, SaveFlowDto, ValidateFlowDto } from './dto/save-flow.dto';
-import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
+import { CreateTemplateDto, UpdateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 
 type Req_ = Request & { sessionUser?: { id: string } };
 
@@ -155,7 +155,7 @@ export class DesarrolloController {
   @UseGuards(DesarrolloGuard)
   async plantillas(@Req() req: Req_) {
     const a = await this.adminAccess.actor(req.sessionUser?.id);
-    return this.service.listarPlantillas(a.ref).then((data) => ({ data }));
+    return this.service.listarPlantillas(a.ref, a.superadmin).then((data) => ({ data }));
   }
 
   // Ruta fija antes de ':id'. Solo SUPERADMIN publica plantillas del sistema.
@@ -176,8 +176,39 @@ export class DesarrolloController {
 
   @Get('plantillas/:id')
   @UseGuards(DesarrolloGuard)
-  plantilla(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.obtenerPlantilla(id).then((data) => ({ data }));
+  async plantilla(@Param('id', ParseUUIDPipe) id: string, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.obtenerPlantilla(id, a.ref, a.superadmin).then((data) => ({ data }));
+  }
+
+  /** Cambia datos y/o contenido de la plantilla: crea una versión nueva. Propias: quien las creó; sistema: Superadministrador. */
+  @Patch('plantillas/:id')
+  @UseGuards(DesarrolloGuard)
+  async actualizarPlantilla(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTemplateDto, @Req() req: Req_) {
+    // Copiar el flujo de un agente exige poder verlo (aislamiento por empresa).
+    if (dto.agentId) await this.adminAccess.requireAgentScope(req.sessionUser?.id, dto.agentId, 'READ');
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.actualizarPlantilla(id, dto, a.ref, a.superadmin).then((data) => ({ data }));
+  }
+
+  @Get('plantillas/:id/versiones')
+  @UseGuards(DesarrolloGuard)
+  versionesPlantilla(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.versionesPlantilla(id).then((data) => ({ data }));
+  }
+
+  @Get('plantillas/:id/versiones/:numero')
+  @UseGuards(DesarrolloGuard)
+  versionPlantilla(@Param('id', ParseUUIDPipe) id: string, @Param('numero', ParseIntPipe) numero: number) {
+    return this.service.versionPlantilla(id, numero).then((data) => ({ data }));
+  }
+
+  @Post('plantillas/:id/versiones/:numero/restaurar')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard)
+  async restaurarPlantilla(@Param('id', ParseUUIDPipe) id: string, @Param('numero', ParseIntPipe) numero: number, @Req() req: Req_) {
+    const a = await this.adminAccess.actor(req.sessionUser?.id);
+    return this.service.restaurarPlantilla(id, numero, a.ref, a.superadmin).then((data) => ({ data }));
   }
 
   @Get('plantillas/:id/exportar')
@@ -196,6 +227,7 @@ export class DesarrolloController {
   @Post('plantillas')
   @UseGuards(DesarrolloGuard)
   async crearPlantilla(@Body() dto: CreateTemplateDto, @Req() req: Req_) {
+    await this.adminAccess.requireAgentScope(req.sessionUser?.id, dto.agentId, 'READ');
     const a = await this.adminAccess.actor(req.sessionUser?.id);
     return this.service.crearPlantilla(dto, a.ref).then((data) => ({ data }));
   }

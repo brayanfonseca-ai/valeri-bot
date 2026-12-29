@@ -112,7 +112,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .ask .input { font-size: 15px; padding: 10px 12px; } }
 .chat .simopts { padding: 6px 10px; border-top: 1px solid var(--jan-border); font-size: 12px; label { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; } summary { cursor: pointer; font-weight: 600; } .input { width: 100%; box-sizing: border-box; } }
 /* Abiertas no se comen el chat: scroll propio. */
-.chat .simopts[open] { max-height: 42vh; overflow-y: auto; flex-shrink: 0; }
+/* Abiertas no se comen el chat: scroll propio y la conversación conserva un alto mínimo. */
+.chat .simopts[open] { max-height: 28vh; overflow-y: auto; flex-shrink: 0; }
+.chat.full .simopts[open] { max-height: 34vh; }
+.chat .msgs { min-height: 120px; }
+.chat .simopts label.chk { flex-direction: row; align-items: center; gap: 8px; }
 .chat .simopts small { display: block; color: var(--jan-muted); line-height: 1.4; margin: 4px 0; }
 .chat .simopts .ctx { border: 1px solid var(--jan-border); border-radius: 8px; padding: 4px 8px 6px; margin: 6px 0; legend { padding: 0 4px; font-weight: 600; } label small { display: inline; margin: 0; } }
 .chat .casos .caso-nuevo { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }

@@ -638,8 +638,30 @@ model AgentFlowTemplate {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
   /// Archivada (no se borra): deja de listarse; se conserva para trazabilidad.
   archivedAt  DateTime? @map("archived_at") @db.Timestamptz
+  /// Versión actual (sube con cada cambio de contenido o datos). El historial está en AgentFlowTemplateVersion.
+  version     Int      @default(1)
 
   @@map("agent_flow_templates")
+}
+
+/// Historial INMUTABLE de versiones de una plantilla (un disparador impide UPDATE y DELETE).
+/// tipo: MIGRACION | CREADA | ACTUALIZADA | RESTAURADA
+model AgentFlowTemplateVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  templateId  String   @map("template_id") @db.Uuid
+  numero      Int
+  tipo        String   @db.VarChar(20)
+  nombre      String
+  descripcion String   @default("")
+  categoria   String   @default("General")
+  definicion  Json
+  nota        String   @default("")
+  createdBy   String   @map("created_by") @db.VarChar(16)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([templateId, numero])
+  @@index([templateId, createdAt])
+  @@map("agent_flow_template_versions")
 }
 
 /// Historial INMUTABLE de versiones del flujo de un agente (un disparador impide UPDATE y DELETE).

@@ -19,6 +19,20 @@
 .hint { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; font-size: 12.5px; color: var(--jan-muted); }
 .hint.warn { color: var(--jan-warning-text, #b45309); }
 
+/* Ficha de plantilla: pestañas, historial y edición */
+.ficha-tabs { display: flex; gap: 4px; margin: 4px 0 12px; border-bottom: 1px solid var(--jan-border); flex-wrap: wrap; }
+.ficha-tabs button { border: 0; background: none; padding: 8px 12px; font: inherit; font-size: 13px; font-weight: 600; color: var(--jan-muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.ficha-tabs button.on { color: var(--jan-text); border-bottom-color: var(--jan-brand-gold, #f0b43c); }
+.ver-lista { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; }
+.ver-lista li { border: 1px solid var(--jan-border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ver-lista li.actual { border-color: color-mix(in srgb, var(--jan-success-text, #15803d) 50%, transparent); }
+.ver-fila { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ver-fila .ver-nota { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.ver-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.ver-lista .mini-canvas { width: 100%; max-height: 220px; }
+.ficha-ed { grid-template-columns: repeat(2, 1fr); }
+.ficha-ed .wide { grid-column: 1 / -1; }
+
 /* Asistente «Nuevo agente» */
 .wiz-pasos { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 16px; padding: 0; font-size: 12.5px; color: var(--jan-muted); }
 .wiz-pasos li { display: flex; align-items: center; gap: 6px; }

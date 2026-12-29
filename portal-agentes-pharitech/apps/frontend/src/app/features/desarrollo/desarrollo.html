@@ -176,12 +176,77 @@
         <span class="ch" aria-hidden="true"><ph-icon [name]="canalIcon[d.canalTipo] ?? 'flow'" [size]="20" /></span>
         <div>
           <h3>{{ d.nombre }}</h3>
-          <small class="muted">{{ d.categoria }} · {{ canalLabel[d.canalTipo] ?? d.canalTipo }} · {{ d.nodos }} nodos</small>
+          <small class="muted">{{ d.categoria }} · {{ canalLabel[d.canalTipo] ?? d.canalTipo }} · {{ d.nodos }} nodos · versión {{ d.version ?? 1 }}{{ d.sistema ? ' · del sistema' : '' }}</small>
         </div>
         <button type="button" class="x" (click)="cerrarDetalle()" aria-label="Cerrar"><ph-icon name="close" [size]="16" /></button>
       </div>
 
       @if (paso() === 'detalle') {
+        <div class="ficha-tabs" role="tablist" aria-label="Secciones de la plantilla">
+          <button type="button" role="tab" [attr.aria-selected]="fichaTab() === 'resumen'" [class.on]="fichaTab() === 'resumen'" (click)="setFichaTab('resumen')">Resumen</button>
+          <button type="button" role="tab" [attr.aria-selected]="fichaTab() === 'versiones'" [class.on]="fichaTab() === 'versiones'" (click)="setFichaTab('versiones')">Versiones</button>
+          @if (d.editable) { <button type="button" role="tab" [attr.aria-selected]="fichaTab() === 'editar'" [class.on]="fichaTab() === 'editar'" (click)="setFichaTab('editar')">Editar</button> }
+        </div>
+      }
+
+      @if (paso() === 'detalle' && fichaTab() === 'versiones') {
+        @if (versionesCarga()) { <p class="muted">Cargando el historial…</p> }
+        <ol class="ver-lista">
+          @for (v of versionesP(); track v.id) {
+            <li [class.actual]="v.numero === (d.version ?? 1)">
+              <div class="ver-fila">
+                <b>v{{ v.numero }}</b>
+                <span class="tag" [class.tone-green]="v.numero === (d.version ?? 1)" [class.dim]="v.numero !== (d.version ?? 1)">{{ v.numero === (d.version ?? 1) ? 'Actual' : (tipoVersion[v.tipo] || v.tipo) }}</span>
+                <span class="ver-nota" [title]="v.nota">{{ v.nota || v.nombre }}</span>
+              </div>
+              <small class="muted">{{ v.autorNombre || v.autor }} · {{ v.fecha | date: 'd MMM y, h:mm a' }} · {{ v.nodos }} nodos</small>
+              <div class="ver-acts">
+                <button type="button" class="btn-ghost mini" (click)="mirarVersion(v)" [attr.aria-label]="'Ver la versión ' + v.numero">Ver</button>
+                @if (d.editable && v.numero !== (d.version ?? 1)) {
+                  <button type="button" class="btn-ghost mini" (click)="restaurarVersion(v)" [disabled]="busy()" [attr.aria-label]="'Restaurar la versión ' + v.numero">Restaurar</button>
+                }
+              </div>
+              @if (verVersion(); as vv) {
+                @if (vv.numero === v.numero) {
+                  <svg class="mini-canvas" [attr.viewBox]="vv.vista.vb" preserveAspectRatio="xMidYMid meet" role="img" [attr.aria-label]="'Miniatura de la versión ' + v.numero">
+                    @for (c of vv.vista.paths; track $index) { <path [attr.d]="c" fill="none" stroke="#94a3b8" stroke-width="3" /> }
+                    @for (r of vv.vista.rects; track $index) {
+                      @if (r.nota) { <rect [attr.x]="r.x" [attr.y]="r.y" [attr.width]="r.w" [attr.height]="r.h" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-dasharray="8 6" stroke-width="3" /> }
+                      @else { <rect [attr.x]="r.x" [attr.y]="r.y" [attr.width]="r.w" [attr.height]="r.h" rx="10" fill="#fff" stroke="#cbd5e1" stroke-width="3" /><rect [attr.x]="r.x" [attr.y]="r.y" [attr.width]="r.w" height="40" rx="10" [attr.fill]="r.color" /> }
+                    }
+                  </svg>
+                }
+              }
+            </li>
+          }
+        </ol>
+        @if (!versionesCarga() && !versionesP().length) { <p class="muted">Aún no hay historial para esta plantilla.</p> }
+        @if (detalleMsg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+        <div class="actions"><button type="button" class="btn-ghost mini" (click)="cerrarDetalle()">Cerrar</button></div>
+      }
+
+      @if (paso() === 'detalle' && fichaTab() === 'editar' && d.editable) {
+        <div class="grid ficha-ed">
+          <label>Nombre<input class="input" name="ed-n" maxlength="120" [ngModel]="ed().nombre" (ngModelChange)="setEd('nombre', $event)" /></label>
+          <label>Categoría<input class="input" name="ed-c" maxlength="60" [ngModel]="ed().categoria" (ngModelChange)="setEd('categoria', $event)" /></label>
+          <label class="wide">Descripción<input class="input" name="ed-d" maxlength="400" [ngModel]="ed().descripcion" (ngModelChange)="setEd('descripcion', $event)" /></label>
+          <label class="wide">Reemplazar el contenido con el flujo guardado de <small class="muted">(opcional)</small>
+            <select class="input" name="ed-a" [ngModel]="ed().agentId" (ngModelChange)="setEd('agentId', $event)">
+              <option value="">— dejar el contenido como está —</option>
+              @for (i of agentesConFlujo(); track i.agent.id) { <option [value]="i.agent.id">{{ i.agent.name }} ({{ i.agent.ref }}) · v{{ i.version }}</option> }
+            </select>
+          </label>
+          <label class="wide">Qué cambió <small class="muted">(queda en el historial)</small><input class="input" name="ed-nota" maxlength="300" [ngModel]="ed().nota" (ngModelChange)="setEd('nota', $event)" placeholder="Ej.: se agregó la opción de PQR al menú" /></label>
+        </div>
+        <p class="hint"><ph-icon name="shield" [size]="13" /> Cada cambio crea la versión {{ (d.version ?? 1) + 1 }}; las anteriores no se borran. Los agentes que ya usaron la plantilla no cambian.</p>
+        @if (detalleMsg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
+        <div class="actions">
+          <button type="button" class="btn-ghost mini" (click)="setFichaTab('resumen')" [disabled]="busy()">Cancelar</button>
+          <button type="button" class="btn-grad small" (click)="guardarFicha()" [disabled]="busy()">{{ busy() ? 'Guardando…' : 'Guardar versión nueva' }}</button>
+        </div>
+      }
+
+      @if (paso() === 'detalle' && fichaTab() === 'resumen') {
         @if (d.descripcion) { <p class="desc">{{ d.descripcion }}</p> }
         @if (detalleCarga()) { <p class="muted">Cargando el detalle…</p> }
         @if (vista(); as v) {
@@ -200,7 +265,7 @@
             @for (b of bloques(); track b.tipo) { <li><i [style.background]="b.color"></i>{{ b.label }} <b>× {{ b.n }}</b></li> }
           </ul>
         }
-        @if (detalleMsg(); as m) { <p class="msg err" role="alert">{{ m.text }}</p> }
+        @if (detalleMsg(); as m) { <p class="msg" [class.err]="!m.ok" role="status">{{ m.text }}</p> }
         <div class="actions">
           <button type="button" class="btn-ghost mini" (click)="cerrarDetalle()">Cerrar</button>
           <button type="button" class="btn-grad small" (click)="irAAgentes()" [disabled]="detalleCarga()">Agregar plantilla a… <ph-icon name="arrow" [size]="14" /></button>
