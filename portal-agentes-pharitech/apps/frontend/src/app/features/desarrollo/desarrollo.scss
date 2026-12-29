@@ -108,12 +108,19 @@ footer { display: flex; justify-content: flex-end; margin-top: auto; padding-top
 .toolbar input { flex: 1; min-width: 240px; max-width: 420px; }
 .state { padding: 24px; text-align: center; color: var(--jan-muted); border: 1px dashed var(--jan-border); border-radius: var(--jan-radius-md); }
 .state.err { color: var(--bad-text); display: flex; gap: 10px; justify-content: center; align-items: center; }
-/* Tarjeta de altura fija: textos largos se recortan, no estiran la tarjeta. */
-.card.dev { height: 300px; }
+/* Tarjetas iguales SIN recortar contenido: la grilla iguala alturas por fila y ningún bloque se encoge.
+   Los textos largos van en una línea (o dos en la descripción) con puntos suspensivos. */
+.grid-cards { grid-auto-rows: 1fr; }
+.card.dev { min-height: 470px; height: 100%; }
+.card.dev > .body { min-height: 0; }
+.card.dev > .body > * { flex-shrink: 0; }
 .card.dev .tt { flex: 1; min-width: 0; }
 .card.dev h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.card.dev .ini { overflow: hidden; flex: none; }
-.card.dev .ini img { width: 100%; height: 100%; object-fit: cover; }
+/* Portada grande a lo ancho, igual que en el Catálogo. */
+.card.dev .dev-cover { flex: none; width: 100%; height: 170px; border-radius: 0; overflow: hidden; display: grid; place-items: center; font-size: 0;
+  background: linear-gradient(135deg, var(--jan-brand-navy), color-mix(in srgb, var(--jan-brand-navy) 70%, #000)); }
+.card.dev .dev-cover img { width: 100%; height: 100%; display: block; background: var(--jan-surface-alt, #f1f5f9); }
+.card.dev .dev-ini { font-size: 64px; font-weight: 800; line-height: 1; color: var(--jan-brand-gold); }
 .card.dev .desc { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.9em; }
 .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 0; font-size: var(--jan-type-caption); }
 .meta div { display: flex; flex-direction: column; min-width: 0; }

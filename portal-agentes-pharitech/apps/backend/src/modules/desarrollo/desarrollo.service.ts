@@ -6,6 +6,7 @@ import { SkillsService } from '../skills/skills.service';
 import { SaveFlowDto } from './dto/save-flow.dto';
 import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 import { extraerCapacidades, validarParaPublicar } from './flow-rules';
+import { validarFlujo } from './flow-core/validar-flujo';
 import { ConexionesService } from '../conexiones/conexiones.service';
 
 type TipoVersion = 'MIGRACION' | 'GUARDADO' | 'PUBLICADA' | 'COPIA_PREVIA' | 'PLANTILLA' | 'RESTAURADA';
@@ -95,7 +96,9 @@ export class DesarrolloService {
     const { definicion: vinculada } = await this.conexiones.aplicarAFlujo(dto.definicion, userId);
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true } });
     if (!agent) throw new NotFoundException('Agente no encontrado.');
-    const estado = dto.estado ?? 'BORRADOR';
+    // El ESTADO lo decide el servidor con las mismas reglas del editor; se ignora el que envíe el cliente.
+    const validacion = validarFlujo(vinculada);
+    const estado = validacion.errores.length ? 'BORRADOR' : 'LISTO';
 
     const actor = (actorRef || 'desconocido').slice(0, 16);
 
@@ -137,9 +140,40 @@ export class DesarrolloService {
         tx,
       );
       await this.registrarVersion(tx, agentId, 'GUARDADO', flow.nombre, definicion, actor);
-      return { id: flow.id, nombre: flow.nombre, version: flow.version, estado: flow.estado, updatedAt: flow.updatedAt };
+      return {
+        id: flow.id, nombre: flow.nombre, version: flow.version, estado: flow.estado, updatedAt: flow.updatedAt,
+        validacion: { errores: validacion.errores.length, avisos: validacion.avisos.length },
+      };
     });
     return resultado;
+  }
+
+  /**
+   * Valida en el SERVIDOR con las mismas reglas del editor. Sin `definicion` valida el borrador guardado.
+   * No guarda nada. Devuelve el detalle para que el editor pueda ir a cada nodo.
+   */
+  async validar(agentId: string, definicion?: Record<string, unknown>) {
+    let def = definicion;
+    let version: number | null = null;
+    if (!def) {
+      const flow = await this.prisma.agentFlow.findUnique({ where: { agentId }, select: { definicion: true, version: true } });
+      if (!flow) throw new NotFoundException('El agente aún no tiene un flujo guardado.');
+      def = flow.definicion as Record<string, unknown>;
+      version = flow.version;
+    } else {
+      this.validarDefinicion(def);
+    }
+    const v = validarFlujo(def);
+    // Además de las reglas del editor, las del servidor para publicar (habilidades, códigos, etc.).
+    const publicar = validarParaPublicar(def);
+    return {
+      version,
+      estado: v.errores.length ? 'BORRADOR' : 'LISTO',
+      listoParaPublicar: v.errores.length === 0 && publicar.length === 0,
+      errores: v.errores, avisos: v.avisos,
+      erroresPublicacion: publicar,
+      validadoEn: new Date().toISOString(),
+    };
   }
 
   // ---------------------------------------------------------------- Historial de versiones (inmutable)
@@ -222,7 +256,8 @@ export class DesarrolloService {
     if (!flow) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: ['El agente aún no tiene un flujo guardado. Guárdalo antes de publicar.'] });
     // Se vuelven a aplicar las conexiones vigentes (acceso, estado y valores actuales) antes de validar.
     const { definicion: def } = await this.conexiones.aplicarAFlujo(flow.definicion as Record<string, unknown>, userId);
-    const errores = validarParaPublicar(def);
+    // Primero las reglas completas del editor (mismo código que en el navegador) y luego las propias de publicar.
+    const errores = [...validarFlujo(def).errores.map((i) => i.text), ...validarParaPublicar(def)];
     if (errores.length) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: errores, errores });
 
     const capacidades = extraerCapacidades(def);

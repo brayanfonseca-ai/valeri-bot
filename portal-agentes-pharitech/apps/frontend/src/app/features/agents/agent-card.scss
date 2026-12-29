@@ -4,6 +4,7 @@
   border-radius: var(--nebula-radius-md); background: var(--nebula-surface); border: 1px solid var(--nebula-border);
   transition: border-color .15s, box-shadow .15s;
 }
+.card > * { flex-shrink: 0; }
 .card:hover { border-color: var(--nebula-control-border); box-shadow: 0 4px 14px rgba(12, 37, 69, .08); }
 .card.susp { border-style: dashed; }
 

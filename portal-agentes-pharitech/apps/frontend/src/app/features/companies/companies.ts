@@ -184,11 +184,13 @@ const PAGE = 12;
     .grid-co { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); grid-auto-rows: 1fr; gap: 16px; }
     /* Altura FIJA: todo el texto va en una línea con recorte, así ninguna tarjeta crece (ni con 100 agentes). */
     .co {
-      height: 450px; box-sizing: border-box; overflow: hidden; min-width: 0;
+      /* Sin altura fija: la grilla (grid-auto-rows: 1fr) iguala las tarjetas y NINGÚN bloque se encoge ni se recorta. */
+      min-height: 450px; height: 100%; box-sizing: border-box; overflow: hidden; min-width: 0;
       display: flex; flex-direction: column; gap: 12px; padding: var(--nebula-space-4, 16px) var(--nebula-space-5, 20px);
       border-radius: var(--nebula-radius-md, 8px); background: var(--nebula-surface, var(--panel)); border: 1px solid var(--nebula-border, var(--line));
       transition: border-color .15s, box-shadow .15s;
     }
+    .co > * { flex-shrink: 0; }
     .co:hover { border-color: var(--nebula-control-border, var(--line-strong)); box-shadow: 0 4px 14px rgba(12, 37, 69, .08); }
     .co.off { border-style: dashed; }
     .co.off .ico { filter: grayscale(1); opacity: .8; }

@@ -184,6 +184,8 @@ export class Desarrollo implements OnInit {
     return this.filtrados().slice(p * PAGE, p * PAGE + PAGE);
   });
   protected cover(id: string) { return this.covers.url(id); }
+  protected coverFit(id: string) { return this.covers.covers()[id]?.fit ?? 'cover'; }
+  protected coverPos(id: string) { return this.covers.covers()[id]?.position ?? 'center'; }
   protected canalesDe(it: FlowSummary) {
     const c = it.agent.channels ?? [];
     return c.length ? c.map((x) => CHANNEL_ES[x] ?? x).join(', ') : 'Sin registrar';

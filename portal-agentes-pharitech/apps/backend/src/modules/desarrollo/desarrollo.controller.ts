@@ -6,7 +6,7 @@ import { DesarrolloAccess, DesarrolloGuard } from './desarrollo.guard';
 import { DesarrolloService } from './desarrollo.service';
 import { AgentcoreService } from './agentcore.service';
 import { ProbarAgentcoreDto } from './dto/agentcore.dto';
-import { ImportTemplateDto, SaveFlowDto } from './dto/save-flow.dto';
+import { ImportTemplateDto, SaveFlowDto, ValidateFlowDto } from './dto/save-flow.dto';
 import { CreateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 
 type Req_ = Request & { sessionUser?: { id: string } };
@@ -69,6 +69,15 @@ export class DesarrolloController {
   async publicar(@Param('agentId', ParseUUIDPipe) agentId: string, @Req() req: Req_) {
     const a = await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'FULL');
     return this.service.publicar(agentId, a.ref, a.id).then((data) => ({ data }));
+  }
+
+  /** Validación en el servidor con las mismas reglas del editor (no guarda nada). */
+  @Post('flujos/:agentId/validar')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard)
+  async validar(@Param('agentId', ParseUUIDPipe) agentId: string, @Body() dto: ValidateFlowDto, @Req() req: Req_) {
+    await this.adminAccess.requireAgentScope(req.sessionUser?.id, agentId, 'READ');
+    return this.service.validar(agentId, dto.definicion).then((data) => ({ data }));
   }
 
   // ---- Historial de versiones (inmutable) ----

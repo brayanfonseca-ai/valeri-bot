@@ -320,7 +320,7 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
 /** Título visible del nodo: el nombre que le puso la persona (data.etiqueta) o el del tipo. */
 export function nodeTitle(n: FlowNode): string {
   const e = (n.data['etiqueta'] ?? '').toString().trim();
-  return e || NODE_SPECS[n.type].label;
+  return e || NODE_SPECS[n.type]?.label || String(n.type);
 }
 
 export const PALETTE_GROUPS: NodeSpec['group'][] = ['Conexión', 'Conversación', 'Lógica', 'Seguridad y datos', 'Inteligencia', 'Cierre', 'Anotación'];
@@ -514,8 +514,12 @@ export function refrescarConexiones(def: FlowDef, disponibles: ConexionDisponibl
 }
 
 export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[] {
-  const def = normalizeFlow(entrada);
+  const normal = normalizeFlow(entrada);
   const out: Issue[] = [];
+  // Bloques de un tipo desconocido (flujo antiguo o importado): se reportan y se validan los demás sin ellos.
+  const desconocidos = normal.nodes.filter((n) => !NODE_SPECS[n.type]);
+  for (const n of desconocidos) out.push({ level: 'error', nodeId: n.id, text: `Bloque «${n.id}»: tipo «${String(n.type)}» desconocido. Elimínalo o reemplázalo.` });
+  const def: FlowDef = desconocidos.length ? { ...normal, nodes: normal.nodes.filter((n) => NODE_SPECS[n.type]) } : normal;
   const byId = new Map(def.nodes.map((n) => [n.id, n]));
   const name = (n: FlowNode) => `«${nodeTitle(n)}»`;
 

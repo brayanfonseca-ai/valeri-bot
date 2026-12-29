@@ -20,6 +20,12 @@ export class SaveFlowDto {
   baseVersion?: number;
 }
 
+/** Body de POST /admin/desarrollo/flujos/:agentId/validar. Sin definicion se valida el borrador guardado. */
+export class ValidateFlowDto {
+  @IsOptional() @IsObject()
+  definicion?: Record<string, unknown>;
+}
+
 /** Body de POST /admin/desarrollo/plantillas/importar (esquema nebula.flujo/1). */
 export class ImportTemplateDto {
   @IsString() @IsIn(['nebula.flujo/1'])

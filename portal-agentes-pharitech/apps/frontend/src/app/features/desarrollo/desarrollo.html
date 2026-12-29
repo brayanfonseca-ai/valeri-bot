@@ -235,9 +235,13 @@
   @for (it of pageRows(); track it.agent.id) {
     @let ed = estadoDev(it);
     <article class="card dev" [class.susp]="it.agent.status !== 'ACTIVE'" [attr.data-agent]="it.agent.code">
+      <!-- Misma portada que el Catálogo: a lo ancho, con el ajuste y la posición guardados para la imagen. -->
+      <div class="dev-cover ini" [class.empty]="!cover(it.agent.id)" aria-hidden="true">
+        @if (cover(it.agent.id); as src) { <img [src]="src" alt="" [style.object-fit]="coverFit(it.agent.id)" [style.object-position]="'center ' + coverPos(it.agent.id)" /> }
+        @else { <span class="dev-ini">{{ it.agent.name.charAt(0) }}</span> }
+      </div>
       <div class="body">
         <header>
-          <span class="ini" aria-hidden="true">@if (cover(it.agent.id); as src) { <img [src]="src" alt="" /> } @else { {{ it.agent.name.charAt(0) }} }</span>
           <div class="tt">
             <h3 [title]="it.agent.name">{{ it.agent.name }} <span class="idref">{{ it.agent.ref }}</span></h3>
             <small>{{ tipoLabel[it.agent.type] || it.agent.type }} · <span class="mono">{{ it.agent.code }}</span></small>
