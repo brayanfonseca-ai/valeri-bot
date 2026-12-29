@@ -29,41 +29,77 @@
 </div>
 
 @if (showForm()) {
-  <form class="form" id="form-nuevo-agente" (ngSubmit)="create()">
-    <h3>Nuevo agente</h3>
-    <div class="origen" role="radiogroup" aria-label="Cómo empezar">
-      <label><input type="radio" name="o" [checked]="origen() === 'blanco'" (change)="origen.set('blanco')" /> Empezar desde cero (solo el Inicio, tú agregas los pasos)</label>
-      <label><input type="radio" name="o" [checked]="origen() === 'plantilla'" (change)="origen.set('plantilla')" /> Usar una plantilla lista</label>
-    </div>
-    @if (origen() === 'blanco') {
-      <div class="origen" role="radiogroup" aria-label="Cómo conversa el agente">
-        <label><input type="radio" name="m" [checked]="modo() === 'whatsapp'" (change)="modo.set('whatsapp')" /> Conversa por WhatsApp (flujo con mensajes y menús)</label>
-        <label><input type="radio" name="m" [checked]="modo() === 'agentcore'" (change)="modo.set('agentcore')" /> Solo un agente de AgentCore (se prueba como un chat directo)</label>
+  <form class="form wiz" id="form-nuevo-agente" (ngSubmit)="wizSiguiente()" aria-labelledby="wiz-titulo">
+    <h3 id="wiz-titulo">Nuevo agente</h3>
+    <ol class="wiz-pasos" aria-label="Pasos">
+      @for (s of wizPasos; track s.n) {
+        <li [class.on]="wizPaso() === s.n" [class.done]="wizPaso() > s.n" [attr.aria-current]="wizPaso() === s.n ? 'step' : null">
+          <span class="num">{{ wizPaso() > s.n ? '✓' : s.n }}</span> {{ s.label }}
+        </li>
+      }
+    </ol>
+
+    @if (wizPaso() === 1) {
+      <fieldset class="wiz-opciones">
+        <legend>¿Cómo quieres empezar?</legend>
+        <label class="opt" [class.sel]="inicio() === 'whatsapp'">
+          <input type="radio" name="inicio" value="whatsapp" [checked]="inicio() === 'whatsapp'" (change)="setInicio('whatsapp')" />
+          <span><b>Desde cero, por WhatsApp</b><small>Solo trae el Inicio de la conversación. Tú agregas mensajes, menús y pasos.</small></span>
+        </label>
+        <label class="opt" [class.sel]="inicio() === 'agentcore'">
+          <input type="radio" name="inicio" value="agentcore" [checked]="inicio() === 'agentcore'" (change)="setInicio('agentcore')" />
+          <span><b>Solo un agente de AgentCore</b><small>Inicio → Agente IA, sin canal ni menús. Se prueba como un chat directo.</small></span>
+        </label>
+        <label class="opt" [class.sel]="inicio() === 'plantilla'" [class.off]="!plantillas().length">
+          <input type="radio" name="inicio" value="plantilla" [checked]="inicio() === 'plantilla'" (change)="setInicio('plantilla')" [disabled]="!plantillas().length" />
+          <span><b>Desde una plantilla</b><small>{{ plantillas().length ? 'Copia un flujo listo y lo ajustas.' : 'Aún no hay plantillas.' }}</small></span>
+        </label>
+      </fieldset>
+      @if (inicio() === 'plantilla') {
+        <label class="wide">Plantilla
+          <select class="input" name="p" [ngModel]="plantillaId()" (ngModelChange)="plantillaId.set($event)">
+            <option value="">— elige una plantilla —</option>
+            @for (p of plantillas(); track p.id) { <option [value]="p.id">{{ p.nombre }} · {{ canalLabel[p.canalTipo] ?? p.canalTipo }}</option> }
+          </select>
+        </label>
+        @if (plantillaSel(); as ps) { <p class="hint"><b>{{ ps.categoria }}</b> · {{ canalLabel[ps.canalTipo] ?? ps.canalTipo }} · {{ ps.nodos }} nodos. {{ ps.descripcion }}</p> }
+      }
+    }
+
+    @if (wizPaso() === 2) {
+      <div class="grid">
+        <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="set('name', $event)" placeholder="Ej.: Jefe IA" required maxlength="80" autocomplete="off" /></label>
+        <label>Tipo
+          <select class="input" name="t" [ngModel]="f().type" (ngModelChange)="set('type', $event)">
+            @for (t of tipos; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+          </select>
+        </label>
+        <label class="wide">Descripción <small class="muted">(opcional)</small><input class="input" name="d" [ngModel]="f().description" (ngModelChange)="set('description', $event)" placeholder="Qué hace y para quién" maxlength="300" /></label>
+        <label>Código interno <small class="muted">(se llena solo)</small><input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="jefe_ia" required maxlength="40" autocomplete="off" /></label>
       </div>
+      @if (codigoAviso(); as a) { <p class="hint warn" role="status">{{ a }}</p> }
     }
-    @if (origen() === 'plantilla') {
-      <label class="wide">Plantilla
-        <select class="input" name="p" [ngModel]="plantillaId()" (ngModelChange)="plantillaId.set($event)">
-          <option value="">— elige una plantilla —</option>
-          @for (p of plantillas(); track p.id) { <option [value]="p.id">{{ p.nombre }} · {{ canalLabel[p.canalTipo] ?? p.canalTipo }}</option> }
-        </select>
-      </label>
-      @if (plantillaSel(); as ps) { <p class="hint"><b>{{ ps.categoria }}</b> · {{ canalLabel[ps.canalTipo] ?? ps.canalTipo }} · {{ ps.nodos }} nodos. {{ ps.descripcion }}</p> }
+
+    @if (wizPaso() === 3) {
+      <dl class="wiz-resumen">
+        <div><dt>Nombre</dt><dd>{{ f().name.trim() }}</dd></div>
+        <div><dt>Código</dt><dd class="mono">{{ f().code }}</dd></div>
+        <div><dt>Tipo</dt><dd>{{ tipoLabel[f().type] || f().type }}</dd></div>
+        <div><dt>Descripción</dt><dd>{{ f().description.trim() || 'Sin descripción' }}</dd></div>
+        <div class="wide"><dt>Empieza con</dt><dd>{{ inicioTxt() }}</dd></div>
+      </dl>
+      <p class="hint"><ph-icon name="shield" [size]="13" /> Queda en el Catálogo sin habilidades ni políticas: nadie más lo ve hasta que lo configures. El flujo queda como borrador hasta que lo publiques.</p>
     }
-    <div class="grid">
-      <label>Nombre<input class="input" name="n" [ngModel]="f().name" (ngModelChange)="set('name', $event)" placeholder="Ej.: Jefe IA" required maxlength="80" /></label>
-      <label>Tipo
-        <select class="input" name="t" [ngModel]="f().type" (ngModelChange)="set('type', $event)">
-          @for (t of tipos; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
-        </select>
-      </label>
-      <label class="wide">Descripción<input class="input" name="d" [ngModel]="f().description" (ngModelChange)="set('description', $event)" placeholder="Qué hace y para quién" maxlength="300" /></label>
-      <label>Código interno <small class="muted">(se llena solo)</small><input class="input mono" name="c" [ngModel]="f().code" (ngModelChange)="set('code', $event)" placeholder="jefe_ia" required maxlength="40" /></label>
-    </div>
-    <p class="hint"><ph-icon name="check" [size]="13" /> Nébula crea solo el <b>Inicio de la conversación</b> (la conexión que recibe los mensajes). Tú solo agregas los pasos.</p>
-    <p class="hint"><ph-icon name="shield" [size]="13" /> Queda en el Catálogo sin habilidades ni políticas: nadie más lo ve hasta que lo configures.</p>
+
     @if (formMsg()) { <p class="msg err" role="alert">{{ formMsg() }}</p> }
-    <button class="btn-grad small" type="submit" [disabled]="busy()">{{ busy() ? 'Creando…' : 'Crear y abrir el editor' }}</button>
+    <div class="wiz-acts">
+      @if (wizPaso() > 1) { <button class="btn-ghost mini" type="button" (click)="wizAtras()" [disabled]="busy()">← Atrás</button> }
+      <span class="sp"></span>
+      <button class="btn-ghost mini" type="button" (click)="toggleForm()" [disabled]="busy()">Cancelar</button>
+      <button class="btn-grad small" type="submit" [disabled]="busy()">
+        {{ wizPaso() < 3 ? 'Siguiente →' : busy() ? 'Creando…' : 'Crear y abrir el editor' }}
+      </button>
+    </div>
   </form>
 }
 

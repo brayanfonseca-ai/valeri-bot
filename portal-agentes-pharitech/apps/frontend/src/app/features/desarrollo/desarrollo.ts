@@ -228,6 +228,49 @@ export class Desarrollo implements OnInit {
   protected toggleForm() {
     this.showForm.set(!this.showForm());
     this.formMsg.set('');
+    this.wizPaso.set(1);
+  }
+
+  // ---- Asistente «Nuevo agente»: 1 cómo empezar → 2 datos → 3 revisar y crear ----
+  protected readonly wizPasos = [{ n: 1, label: 'Cómo empezar' }, { n: 2, label: 'Datos del agente' }, { n: 3, label: 'Revisar y crear' }] as const;
+  protected readonly wizPaso = signal<1 | 2 | 3>(1);
+  protected readonly inicio = computed<'whatsapp' | 'agentcore' | 'plantilla'>(() => (this.origen() === 'plantilla' ? 'plantilla' : this.modo()));
+  protected setInicio(v: 'whatsapp' | 'agentcore' | 'plantilla') {
+    if (v === 'plantilla') { this.origen.set('plantilla'); return; }
+    this.origen.set('blanco');
+    this.modo.set(v);
+  }
+  protected inicioTxt() {
+    const i = this.inicio();
+    if (i === 'plantilla') return `Plantilla «${this.plantillaSel()?.nombre ?? ''}»`;
+    return i === 'agentcore' ? 'Solo un agente de AgentCore (chat directo)' : 'Desde cero, por WhatsApp (solo el Inicio)';
+  }
+  /** Aviso del código: formato o ya usado por otro agente (el servidor también lo valida). */
+  protected readonly codigoAviso = computed(() => {
+    const c = this.f().code;
+    if (!c) return '';
+    if (!/^[a-z0-9_]{2,40}$/.test(c)) return 'El código usa de 2 a 40 caracteres: minúsculas, números o _.';
+    const otro = this.items().find((i) => i.agent.code === c);
+    return otro ? `Ya existe un agente con el código «${c}» (${otro.agent.name}). Cambia el nombre o el código.` : '';
+  });
+  protected wizAtras() { this.formMsg.set(''); this.wizPaso.update((p) => (p > 1 ? ((p - 1) as 1 | 2) : p)); }
+  protected wizSiguiente() {
+    this.formMsg.set('');
+    const p = this.wizPaso();
+    if (p === 1) {
+      if (this.inicio() === 'plantilla' && !this.plantillaId()) { this.formMsg.set('Elige una plantilla o cambia la forma de empezar.'); return; }
+      this.wizPaso.set(2);
+      return;
+    }
+    if (p === 2) {
+      const v = this.f();
+      if (!v.name.trim()) { this.formMsg.set('Escribe el nombre del agente.'); return; }
+      const aviso = this.codigoAviso();
+      if (!v.code || aviso) { this.formMsg.set(aviso || 'Escribe el código interno.'); return; }
+      this.wizPaso.set(3);
+      return;
+    }
+    void this.create();
   }
 
   async create() {
@@ -334,6 +377,7 @@ export class Desarrollo implements OnInit {
     this.origen.set('plantilla');
     this.plantillaId.set(p.id);
     this.showForm.set(true);
+    this.wizPaso.set(2);
     this.formMsg.set('');
     setTimeout(() => document.getElementById('form-nuevo-agente')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
