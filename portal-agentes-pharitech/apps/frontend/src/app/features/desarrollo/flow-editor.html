@@ -9,31 +9,41 @@
     <header class="bar">
       <button class="btn-ghost mini" type="button" (click)="goBack()" aria-label="Volver a la lista de agentes">← Agentes</button>
       <div class="who">
-        <b>{{ a.name }}</b> <span class="idref">{{ a.ref }}</span>
-        <input class="input fname" [ngModel]="nombre()" (ngModelChange)="nombre.set($event); dirty.set(true)" aria-label="Nombre del flujo" maxlength="120" />
-        @if (version()) { <span class="tag dim">v{{ version() }}</span> }
+        <b class="who-name" [title]="a.name">{{ a.name }}</b> <span class="idref">{{ a.ref }}</span>
+        <input class="input fname" [ngModel]="nombre()" (ngModelChange)="nombre.set($event); dirty.set(true)" aria-label="Nombre del flujo" maxlength="120" [title]="nombre()" />
+        @if (version()) { <span class="tag dim" title="Versión guardada">v{{ version() }}</span> }
         <!-- Un solo indicador: aparece si hay cambios pendientes o el flujo nunca se ha guardado -->
         @if (dirty() || !version()) { <span class="tag tone-orange">Sin guardar</span> }
       </div>
       <button type="button" class="status" [class.bad]="errors().length" [class.ok]="!errors().length" (click)="showIssues.set(!showIssues())"
-        [attr.aria-expanded]="showIssues()" aria-label="Ver validación del flujo">
+        [attr.aria-expanded]="showIssues()" aria-label="Ver validación del flujo"
+        [title]="errors().length ? errors().length + ' error(es) por corregir' : 'Flujo válido'">
         @if (errors().length) { ⚠ {{ errors().length }} error(es) }
-        @else { ✓ Flujo válido }
+        @else { ✓ Válido }
         @if (warns().length) { · {{ warns().length }} aviso(s) }
       </button>
       <span class="hist-btns" role="group" aria-label="Deshacer y rehacer">
-        <button class="btn-ghost mini" type="button" (click)="undo()" [disabled]="!canUndo()" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶ Deshacer</button>
-        <button class="btn-ghost mini" type="button" (click)="redo()" [disabled]="!canRedo()" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷ Rehacer</button>
-        <button class="btn-ghost mini" type="button" (click)="ayudaAbierta.set(!ayudaAbierta())" [attr.aria-expanded]="ayudaAbierta()" title="Atajos de teclado (?)" aria-label="Atajos de teclado">?</button>
+        <button class="btn-ghost mini ico-btn" type="button" (click)="undo()" [disabled]="!canUndo()" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><span aria-hidden="true">↶</span></button>
+        <button class="btn-ghost mini ico-btn" type="button" (click)="redo()" [disabled]="!canRedo()" title="Rehacer (Ctrl+Y)" aria-label="Rehacer"><span aria-hidden="true">↷</span></button>
+        <button class="btn-ghost mini ico-btn" type="button" (click)="ayudaAbierta.set(!ayudaAbierta())" [attr.aria-expanded]="ayudaAbierta()" title="Atajos de teclado (?)" aria-label="Atajos de teclado">?</button>
       </span>
-      <button class="btn-ghost mini" type="button" (click)="startTest()"><ph-icon name="play" [size]="14" /> Probar flujo</button>
-      <button class="btn-ghost mini" type="button" (click)="tecOpen.set(true)" title="Cómo conectar este agente: Meta, canales, agentes de IA, variables y API">ⓘ Detalle técnico</button>
-      <button class="btn-ghost mini" type="button" (click)="toggleHistorial()" [attr.aria-expanded]="historialAbierto()" title="Versiones guardadas, publicadas y copias de seguridad">Historial</button>
-      <button class="btn-ghost mini" type="button" (click)="openTemplate()" title="Guarda este flujo como plantilla reutilizable">Guardar como plantilla</button>
-      <button class="btn-ghost mini" type="button" (click)="openPublish()" [disabled]="errors().length > 0" title="Crea en el portal las habilidades que declara el flujo">
-        <ph-icon name="bolt" [size]="14" /> Publicar@if (publicada()) { <span class="tag dim">v{{ publicada() }}</span> }
-      </button>
-      <button class="btn-grad small" type="button" (click)="save()" [disabled]="saving()"><ph-icon name="save" [size]="14" /> {{ saving() ? 'Guardando…' : 'Guardar' }}</button>
+      <button class="btn-ghost mini" type="button" (click)="startTest()" title="Probar flujo (simulado, no envía nada)"><ph-icon name="play" [size]="14" /> Probar</button>
+      <div class="mas" (keydown.escape)="cerrarMas(true); $event.stopPropagation()">
+        <button #masBtn class="btn-ghost mini" type="button" (click)="toggleMas()" aria-haspopup="menu" [attr.aria-expanded]="masAbierto()" aria-controls="menu-mas" title="Más acciones">Más ▾</button>
+        @if (masAbierto()) {
+          <div class="mas-menu" id="menu-mas" role="menu" aria-label="Más acciones" (keydown)="masTecla($event)">
+            <button type="button" role="menuitem" (click)="cerrarMas(); tecOpen.set(true)" title="Cómo conectar este agente: Meta, canales, agentes de IA, variables y API">ⓘ Detalle técnico</button>
+            <button type="button" role="menuitem" (click)="cerrarMas(); toggleHistorial()" title="Versiones guardadas, publicadas y copias de seguridad">{{ historialAbierto() ? 'Ocultar historial' : 'Historial' }}</button>
+            <button type="button" role="menuitem" (click)="cerrarMas(); openTemplate()" title="Guarda este flujo como plantilla reutilizable">Guardar como plantilla</button>
+          </div>
+        }
+      </div>
+      <span class="bar-end">
+        <button class="btn-ghost mini" type="button" (click)="openPublish()" [disabled]="errors().length > 0" title="Crea en el portal las habilidades que declara el flujo">
+          <ph-icon name="bolt" [size]="14" /> Publicar@if (publicada()) { <span class="tag dim">v{{ publicada() }}</span> }
+        </button>
+        <button class="btn-grad small" type="button" (click)="save()" [disabled]="saving()"><ph-icon name="save" [size]="14" /> {{ saving() ? 'Guardando…' : 'Guardar' }}</button>
+      </span>
     </header>
     @if (notice(); as n) { <p class="msg" [class.err]="!n.ok" [class.okm]="n.ok" role="status">{{ n.text }}</p> }
     @if (conflicto()) {
@@ -166,18 +176,18 @@
         }
                 <!-- Minimapa -->
         @if (miniVisible()) {
-          <div class="minimapa" #miniEl role="group" aria-label="Minimapa del flujo: haz clic o arrastra para mover la vista" [style.width.px]="miniW" [style.height.px]="miniH"
+          <div class="minimapa" #miniEl role="group" aria-label="Minimapa del flujo: haz clic o arrastra para mover la vista" [style.width.px]="miniW()" [style.height.px]="miniH()"
             (pointerdown)="miniDown($event)" (wheel)="$event.stopPropagation()">
             @for (r of mini().nodes; track r.id) {
               <span class="mn" [class.sel]="esSel(r.id)" [style.left.px]="r.x" [style.top.px]="r.y" [style.width.px]="r.w" [style.height.px]="r.h" [style.--c]="r.c"></span>
             }
             <span class="mv" [style.left.px]="mini().vp.x" [style.top.px]="mini().vp.y" [style.width.px]="mini().vp.w" [style.height.px]="mini().vp.h"></span>
           </div>
-          <button type="button" class="mini-x" (click)="miniVisible.set(false); $event.stopPropagation()" (pointerdown)="$event.stopPropagation()" aria-label="Ocultar minimapa" title="Ocultar minimapa">×</button>
+          <button type="button" class="mini-x" [style.bottom.px]="miniH() + 2" (click)="miniVisible.set(false); $event.stopPropagation()" (pointerdown)="$event.stopPropagation()" aria-label="Ocultar minimapa" title="Ocultar minimapa">×</button>
         } @else {
           <button type="button" class="mini-show" (click)="miniVisible.set(true)" (pointerdown)="$event.stopPropagation()" title="Mostrar minimapa">Minimapa</button>
         }
-        <p class="canvas-hint">Rueda: zoom · Arrastra el fondo: mover · Mayús + arrastrar: seleccionar varios · Salida → entrada: conectar · Supr: borrar · ?: atajos</p>
+        <p class="canvas-hint" [style.right.px]="miniVisible() ? miniW() + 24 : 110" title="Rueda: zoom · Arrastra el fondo: mover · Mayús + arrastrar: seleccionar varios · Salida → entrada: conectar · Supr: borrar · ?: atajos">Rueda: zoom · Arrastra el fondo: mover · Mayús + arrastrar: seleccionar varios · Salida → entrada: conectar · Supr: borrar · ?: atajos</p>
       </section>
 
       <!-- Configuración -->
@@ -275,6 +285,22 @@
                       {{ skillState(val(n, f.key)) === 'existe' ? 'Ya existe' : 'Nueva: se creará al publicar' }}
                     </small>
                   }
+                }
+                @case ('plantilla') {
+                  <select class="input" [ngModel]="val(n, f.key)" (ngModelChange)="setPlantilla(n.id, $event)" [class.bad]="isEmptyReq(n, f)">
+                    <option value="">— elige una plantilla —</option>
+                    @if (val(n, f.key) && !versionVigente(n)) { <option [value]="val(n, f.key)">{{ val(n, 'plantillaNombre') || val(n, f.key) }} (no está en la lista)</option> }
+                    @for (t of plantillasLista(); track t.id) { <option [value]="t.id">{{ t.nombre }} · v{{ t.version }} ({{ t.categoria }})</option> }
+                  </select>
+                  @if (val(n, f.key)) {
+                    @if (plantillaDe(n); as p) {
+                      <small class="help">Usa «{{ p.nombre }}» versión {{ p.version }} ({{ p.definicion.nodes.length }} bloques).</small>
+                    }
+                    @if (versionVigente(n) && val(n, 'plantillaVersion') && versionVigente(n) !== versionFijada(n)) {
+                      <button type="button" class="btn-ghost mini" (click)="setPlantilla(n.id, val(n, f.key))">Usar la versión vigente (v{{ versionVigente(n) }})</button>
+                    }
+                  }
+                  @if (!plantillasLista().length) { <small class="help">No hay plantillas disponibles. Créalas con «Guardar como plantilla».</small> }
                 }
                 @case ('secretVar') {
                   <input class="input mono" [ngModel]="val(n, f.key)" (ngModelChange)="setField(n.id, f.key, $event)" [placeholder]="f.placeholder ?? ''" [class.bad]="isEmptyReq(n, f)" autocomplete="off" spellcheck="false" />

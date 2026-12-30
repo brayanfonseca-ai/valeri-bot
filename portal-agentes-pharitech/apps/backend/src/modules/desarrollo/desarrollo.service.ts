@@ -7,6 +7,7 @@ import { SaveFlowDto } from './dto/save-flow.dto';
 import { CreateTemplateDto, UpdateTemplateDto, UpsertSystemTemplateDto } from './dto/template.dto';
 import { extraerCapacidades, validarParaPublicar } from './flow-rules';
 import { validarFlujo } from './flow-core/validar-flujo';
+import { CatalogoSubflujos, MAX_PROFUNDIDAD_SUBFLUJO, PlantillaSubflujo, comoFlujo, subflujosPendientes } from './flow-core/flow-model';
 import { buscarSecreto, mensajeSecreto } from './flow-core/secretos';
 import { ConexionesService } from '../conexiones/conexiones.service';
 
@@ -93,7 +94,7 @@ export class DesarrolloService {
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true } });
     if (!agent) throw new NotFoundException('Agente no encontrado.');
     // El ESTADO lo decide el servidor con las mismas reglas del editor; se ignora el que envíe el cliente.
-    const validacion = validarFlujo(vinculada);
+    const validacion = validarFlujo(vinculada, await this.cargarSubflujos(vinculada));
     const estado = validacion.errores.length ? 'BORRADOR' : 'LISTO';
 
     const actor = (actorRef || 'desconocido').slice(0, 16);
@@ -159,7 +160,7 @@ export class DesarrolloService {
     } else {
       this.validarDefinicion(def);
     }
-    const v = validarFlujo(def);
+    const v = validarFlujo(def, await this.cargarSubflujos(def));
     // Además de las reglas del editor, las del servidor para publicar (habilidades, códigos, etc.).
     const publicar = validarParaPublicar(def);
     return {
@@ -170,6 +171,35 @@ export class DesarrolloService {
       erroresPublicacion: publicar,
       validadoEn: new Date().toISOString(),
     };
+  }
+
+  // ---------------------------------------------------------------- Subflujos
+
+  /**
+   * Plantillas que usan los nodos Subflujo del flujo (y las de sus subflujos, nivel a nivel), leídas de la base.
+   * Mismo recorrido que hace el editor con GET /plantillas/:id, para que la validación sea idéntica.
+   */
+  private async cargarSubflujos(def: Record<string, unknown>): Promise<CatalogoSubflujos> {
+    const catalogo: CatalogoSubflujos = {};
+    const raiz = comoFlujo(def);
+    for (let vuelta = 0; vuelta < MAX_PROFUNDIDAD_SUBFLUJO; vuelta++) {
+      const faltan = subflujosPendientes(raiz, catalogo);
+      if (!faltan.length) break;
+      for (const r of faltan) catalogo[r.clave] = await this.leerPlantillaSubflujo(r.id, r.version);
+    }
+    return catalogo;
+  }
+
+  /** Una plantilla (vigente o en la versión fijada) como subflujo; null si no existe. */
+  private async leerPlantillaSubflujo(id: string, version: string): Promise<PlantillaSubflujo | null> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+    const t = await this.prisma.agentFlowTemplate.findUnique({ where: { id }, select: { id: true, nombre: true, version: true, definicion: true } });
+    if (!t) return null;
+    const numero = Number(version);
+    if (!version || numero === t.version) return { id: t.id, nombre: t.nombre, version: t.version, definicion: comoFlujo(t.definicion) };
+    if (!Number.isInteger(numero) || numero < 1) return null;
+    const v = await this.prisma.agentFlowTemplateVersion.findUnique({ where: { templateId_numero: { templateId: id, numero } }, select: { numero: true, nombre: true, definicion: true } });
+    return v ? { id: t.id, nombre: v.nombre, version: v.numero, definicion: comoFlujo(v.definicion) } : null;
   }
 
   // ---------------------------------------------------------------- Historial de versiones (inmutable)
@@ -253,7 +283,7 @@ export class DesarrolloService {
     // Se vuelven a aplicar las conexiones vigentes (acceso, estado y valores actuales) antes de validar.
     const { definicion: def } = await this.conexiones.aplicarAFlujo(flow.definicion as Record<string, unknown>, userId);
     // Primero las reglas completas del editor (mismo código que en el navegador) y luego las propias de publicar.
-    const errores = [...validarFlujo(def).errores.map((i) => i.text), ...validarParaPublicar(def)];
+    const errores = [...validarFlujo(def, await this.cargarSubflujos(def)).errores.map((i) => i.text), ...validarParaPublicar(def)];
     if (errores.length) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', message: errores, errores });
 
     const capacidades = extraerCapacidades(def);

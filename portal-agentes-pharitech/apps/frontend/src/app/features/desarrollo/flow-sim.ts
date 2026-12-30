@@ -3,7 +3,10 @@
  * El editor lo usa para mostrar el chat; las pruebas de Node lo recorren sin navegador.
  * Nada se envía a WhatsApp: los servicios, documentos, fechas y códigos son simulados.
  */
-import { FlowDef, FlowNode, cumpleFormato, evalCondition, interpolate } from './flow-model';
+import { CatalogoSubflujos, FlowDef, FlowNode, MAX_PROFUNDIDAD_SUBFLUJO, comoFlujo, cumpleFormato, evalCondition, interpolate, refSubflujo } from './flow-model';
+
+/** Subflujo en curso: a qué flujo y a qué nodo Subflujo se vuelve cuando la plantilla llega a su Fin. */
+interface MarcoSubflujo { def: FlowDef; retorno: string; plantillaId: string; nombre: string; }
 
 export interface SimMsg { from: 'bot' | 'user' | 'sys'; text: string; }
 export type SimWaitKind = 'menu' | 'pregunta' | 'otp' | 'fecha' | 'agente' | 'asesor' | 'fin';
@@ -31,6 +34,8 @@ export interface SimOpciones {
   /** Fecha que devuelve el calendario simulado. */
   fecha?: string;
   memoria?: SimMemoria;
+  /** Plantillas ya cargadas que usan los nodos Subflujo (el simulador no hace llamadas de red). */
+  subflujos?: CatalogoSubflujos;
 }
 
 /** Mensaje que espera respuesta del agente real de AgentCore. */
@@ -53,8 +58,15 @@ export class FlowSim {
   private readonly preset: Record<string, string>;
   private agenteReal = false;
   private pendiente: AgentePendiente | null = null;
+  /** Flujo que se está recorriendo: el principal o la plantilla de un Subflujo. */
+  private actual: FlowDef;
+  private pila: MarcoSubflujo[] = [];
+
+  /** Subflujos abiertos (0 = flujo principal). */
+  get profundidad() { return this.pila.length; }
 
   constructor(private readonly def: FlowDef, private readonly opts: SimOpciones = {}) {
+    this.actual = def;
     this.memoria = opts.memoria ?? nuevaMemoria();
     this.preset = { ...(opts.vars ?? {}), ...(this.memoria.autenticado ? { autenticado: 'si' } : {}), ...(this.memoria.reactivable ? { reactivada: 'si' } : {}) };
     this.memoria.reactivable = false; // la reactivación se usa una sola vez
@@ -63,6 +75,8 @@ export class FlowSim {
   // ---------- entradas del usuario ----------
   start() {
     this.vars = { nombre: 'Cliente de prueba', mensaje: 'hola', ...this.preset };
+    this.actual = this.def;
+    this.pila = [];
     const wh = this.def.nodes.find((n) => n.type === 'webhook');
     if (!wh) { this.say('sys', 'Falta el Webhook disparador: no hay por dónde empezar.'); this.end(); return this; }
     this.say('sys', 'Conversación de prueba del flujo.');
@@ -73,6 +87,9 @@ export class FlowSim {
     this.run(wh.id);
     return this;
   }
+
+  /** Nodo en el que espera la conversación (puede ser de la plantilla de un subflujo). */
+  nodoEspera(): FlowNode | null { return this.waiting?.nodeId ? this.node(this.waiting.nodeId) ?? null : null; }
 
   /** Opciones visibles de un menú (las restringidas solo para números autorizados). */
   opcionesVisibles(n: FlowNode) {
@@ -222,16 +239,19 @@ export class FlowSim {
     this.memoria.reactivable = true; // si vuelve a escribir (≤ 24 h) se reactiva la misma conversación
     const auth = this.vars['autenticado'];
     this.vars = { nombre: this.vars['nombre'] ?? 'Cliente de prueba', ...(auth ? { autenticado: auth } : {}) };
+    // El temporizador es del flujo principal: si estaba dentro de un subflujo, se sale de él.
+    this.actual = this.def;
+    this.pila = [];
     this.visited.add(t.id);
     return this.go(t, 'vencio', 'El temporizador vence pero «Al vencer» no está conectado.');
   }
 
   // ---------- motor ----------
   private timer() { return this.def.nodes.find((n) => n.type === 'temporizador'); }
-  private node(id: string) { return this.def.nodes.find((n) => n.id === id); }
+  private node(id: string) { return this.actual.nodes.find((n) => n.id === id); }
   private str(n: FlowNode, k: string) { return ((n.data as Record<string, unknown>)[k] as string | undefined) ?? ''; }
   private say(from: SimMsg['from'], text: string) { this.msgs.push({ from, text }); }
-  private next(id: string, port: string) { return this.def.connections.find((c) => c.from === id && c.out === port)?.to ?? null; }
+  private next(id: string, port: string) { return this.actual.connections.find((c) => c.from === id && c.out === port)?.to ?? null; }
   private end() { this.waiting = { kind: 'fin', nodeId: '' }; }
   private go(n: FlowNode, port: string, sinConexion = 'El flujo termina aquí: la salida no está conectada.') {
     const to = this.next(n.id, port);
@@ -252,8 +272,9 @@ export class FlowSim {
     for (let guard = 0; id && guard < MAX_PASOS; guard++) {
       const n = this.node(id);
       if (!n) { this.say('sys', 'La conexión apunta a un nodo que no existe.'); this.end(); return; }
-      this.activeId = n.id;
-      this.visited.add(n.id);
+      // Dentro de un subflujo, en el lienzo se resalta el nodo Subflujo del flujo principal.
+      this.activeId = this.pila.length ? this.pila[0].retorno : n.id;
+      if (!this.pila.length) this.visited.add(n.id);
       const t = (k: string) => interpolate(this.str(n, k), this.vars);
       switch (n.type) {
         case 'webhook': case 'meta': case 'canal': id = this.next(n.id, 'out'); break;
@@ -296,7 +317,32 @@ export class FlowSim {
           return;
         case 'temporizador': id = this.next(n.id, 'vencio'); break;
         case 'nota': id = null; break;
-        case 'fin': this.say('bot', t('texto')); this.end(); return;
+        case 'subflujo': {
+          const r = refSubflujo(n);
+          const p = this.opts.subflujos?.[r.clave] ?? null;
+          if (this.pila.some((m) => m.plantillaId === r.id)) { this.say('sys', `Subflujo recursivo: la plantilla «${p?.nombre ?? r.id}» se incluye a sí misma.`); this.end(); return; }
+          if (this.pila.length >= MAX_PROFUNDIDAD_SUBFLUJO) { this.say('sys', `Hay más de ${MAX_PROFUNDIDAD_SUBFLUJO} subflujos anidados: se detiene la prueba.`); this.end(); return; }
+          if (!r.id || !p) { this.say('sys', `La plantilla del subflujo «${r.id || 'sin elegir'}» no existe o no está cargada.`); this.end(); return; }
+          const sub = comoFlujo(p.definicion);
+          const ini = sub.nodes.find((x) => x.type === 'webhook');
+          if (!ini) { this.say('sys', `La plantilla «${p.nombre}» no tiene Inicio: el subflujo no sabe por dónde empezar.`); this.end(); return; }
+          this.pila.push({ def: this.actual, retorno: n.id, plantillaId: r.id, nombre: p.nombre });
+          this.actual = sub;
+          this.say('sys', `↪ Entra al subflujo «${p.nombre}» (versión ${p.version}).`);
+          id = this.next(ini.id, 'out');
+          break;
+        }
+        case 'fin': {
+          const m = this.pila.pop();
+          if (m) {
+            // Fin de la plantilla: no se despide; vuelve al flujo que la llamó por «Al terminar».
+            this.actual = m.def;
+            this.say('sys', `↩ Termina el subflujo «${m.nombre}»: sigue el flujo por «Al terminar».`);
+            id = this.next(m.retorno, 'out');
+            break;
+          }
+          this.say('bot', t('texto')); this.end(); return;
+        }
         default: id = null;
       }
       if (!id) { this.say('sys', 'El flujo termina aquí: la salida no está conectada.'); this.end(); return; }

@@ -2,9 +2,24 @@
 .pad { padding: var(--jan-space-4, 16px); }
 .muted { color: var(--jan-muted); font-size: var(--jan-type-body, 14px); }
 .studio { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 96px); min-height: 520px; }
-.bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.who { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 240px; flex-wrap: wrap; }
-.fname { max-width: 260px; }
+/* Barra superior: una sola fila desde 1024 px; el bloque del nombre se encoge (elipsis) y Publicar/Guardar quedan a la derecha. */
+.bar { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0;
+  > * { flex-shrink: 0; }
+  .btn-ghost.mini, .btn-grad.small { white-space: nowrap; } }
+.who { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow: hidden; flex-shrink: 1 !important;
+  .tag { flex-shrink: 0; white-space: nowrap; } }
+.who-name { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
+.fname { flex: 1 1 140px; min-width: 70px; max-width: 240px; }
+.bar .status { white-space: nowrap; }
+.bar .ico-btn { min-width: 30px; padding-left: 8px; padding-right: 8px; font-size: 15px; line-height: 1; }
+.bar-end { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.mas { position: relative; }
+.mas-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 70; min-width: 210px; padding: 4px; display: flex; flex-direction: column;
+  background: var(--jan-surface); color: var(--jan-text); border: 1px solid var(--jan-border); border-radius: var(--jan-radius-sm, 8px); box-shadow: 0 10px 24px rgba(0,0,0,.2);
+  button { text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: var(--jan-text); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  button:hover, button:focus-visible { background: var(--jan-surface-alt); } }
+@media (max-width: 1279px) { .who .idref { display: none; } }
+@media (max-width: 1000px) { .bar { flex-wrap: wrap; } .who { flex-basis: 100%; order: -1; } .bar-end { margin-left: 0; } }
 .idref { font-size: 11px; color: var(--jan-muted); font-family: monospace; }
 .status { border: 1px solid var(--jan-border); border-radius: 999px; padding: 4px 12px; background: var(--jan-surface); color: var(--jan-text); cursor: pointer; font-size: 13px; }
 /* H-034: contraste suficiente en tema claro y oscuro (texto sobre fondo de éxito del tema) */
@@ -181,7 +196,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .minimapa .mv { position: absolute; box-sizing: border-box; border: 1.5px solid #0b5cad; background: color-mix(in srgb, #0b5cad 12%, transparent); pointer-events: none; }
 .mini-x { position: absolute; right: 12px; bottom: 112px; z-index: 5; width: 20px; height: 20px; padding: 0; line-height: 18px; border-radius: 50%; border: 1px solid var(--jan-border); background: var(--jan-surface); color: var(--jan-text); cursor: pointer; font-size: 14px; }
 .mini-show { position: absolute; right: 10px; bottom: 10px; z-index: 4; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--jan-border); background: var(--jan-surface); color: var(--jan-text); cursor: pointer; font-size: 12px; }
-.canvas-hint { right: 220px; }
+/* Ayuda del pie: a la izquierda, una línea con elipsis; el borde derecho se calcula para no quedar bajo el minimapa. */
+.canvas-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 899px) { .minimapa, .mini-x, .mini-show { display: none; } .canvas-hint { right: 10px !important; } }
 .atajos { position: fixed; right: 24px; top: 90px; z-index: 60; width: 360px; max-width: calc(100vw - 32px); max-height: 80vh; overflow: auto; padding: 12px 14px; border: 1px solid var(--jan-border); border-radius: var(--jan-radius-md, 12px); background: var(--jan-surface); color: var(--jan-text); box-shadow: 0 10px 30px rgba(0,0,0,.3);
   .atajos-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; .x { width: 26px; height: 26px; font-size: 16px; } }
   dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: baseline; }

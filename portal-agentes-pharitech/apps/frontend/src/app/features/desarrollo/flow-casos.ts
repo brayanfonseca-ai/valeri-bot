@@ -4,7 +4,7 @@
  * Lógica pura (sin Angular ni red): el editor la usa y las pruebas de Node la recorren.
  * Se guardan dentro de la definición del flujo (`casos`) y viajan con sus versiones.
  */
-import { FlowDef } from './flow-model';
+import { CatalogoSubflujos, FlowDef } from './flow-model';
 import { FlowSim, SimMsg, SimResultado } from './flow-sim';
 
 /** Acción del cliente durante la prueba, en el orden en que ocurrió. */
@@ -71,8 +71,9 @@ export function varsDePrueba(texto: string, ctx?: ContextoPrueba): Record<string
 export const transcripcion = (msgs: SimMsg[]) => msgs.map((m) => `${m.from}: ${m.text}`);
 
 /** Simulador listo para empezar con las opciones del caso (memoria limpia, sin agente real). */
-export function simuladorDe(def: FlowDef, o: OpcionesCaso): FlowSim {
+export function simuladorDe(def: FlowDef, o: OpcionesCaso, subflujos?: CatalogoSubflujos): FlowSim {
   return new FlowSim(def, {
+    subflujos,
     vars: varsDePrueba(o.vars, o.contexto),
     servicio: o.servicio,
     autorizado: o.autorizado,
@@ -107,8 +108,8 @@ export function aplicarPaso(sim: FlowSim, p: PasoCaso): boolean {
 }
 
 /** Ejecuta el caso contra el flujo actual y compara la conversación con la esperada. */
-export function ejecutarCaso(def: FlowDef, caso: CasoPrueba): ResultadoCaso {
-  const sim = simuladorDe(def, caso.opciones);
+export function ejecutarCaso(def: FlowDef, caso: CasoPrueba, subflujos?: CatalogoSubflujos): ResultadoCaso {
+  const sim = simuladorDe(def, caso.opciones, subflujos);
   sim.setAgenteReal(false);
   sim.start();
   let pasoFallido: string | null = null;

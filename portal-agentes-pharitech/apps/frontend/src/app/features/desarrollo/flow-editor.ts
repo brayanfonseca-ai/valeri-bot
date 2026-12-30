@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -8,7 +8,7 @@ import { Icon } from '../../shared/icon';
 import { msgOf } from './desarrollo';
 import {
   CAMPOS_VINCULADOS, CANAL_TIPOS, Capacidad, ConexionDisponible, FlowConn, datosAwsDeConexion, datosDeConexion, datosWebhookDeConexion, nodoParaConexion, refrescarConexiones, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
-  Issue, extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, esSoloAgente, slugCodigo, uid, validate,
+  CatalogoSubflujos, Issue, PlantillaSubflujo, RefSubflujo, comoFlujo, refSubflujo, subflujosPendientes, extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, esSoloAgente, slugCodigo, uid, validate,
 } from './flow-model';
 import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
 import { CasoPrueba, MAX_CASOS, OpcionesCaso, PasoCaso, ResultadoCaso, ejecutarCaso, nuevoCaso, varsDePrueba } from './flow-casos';
@@ -27,8 +27,8 @@ const TIPO_VERSION: Record<string, string | undefined> = {
 };
 /** Transformación del minimapa (mundo → píxeles del panel); se congela al empezar a arrastrar. */
 interface MiniMapa { s: number; ox: number; oy: number; minX: number; minY: number; }
-const MINI_W = 190;
-const MINI_H = 125;
+const MINI_W = 200;
+const MINI_H = 130;
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
   | { kind: 'node'; id: string; wx: number; wy: number; moved: boolean; pre: FlowDef; ids: string[]; ini: Map<string, { x: number; y: number }> }
@@ -103,7 +103,13 @@ export class FlowEditor implements OnInit {
   protected readonly conexionesAdmin = signal(false);
   /** Nodos vinculados cuya conexión ya no está disponible (inactiva o no compartida). */
   protected readonly noDisponibles = signal<string[]>([]);
-  protected readonly issues = computed(() => validate(this.def(), this.noDisponibles()));
+  // ----- Subflujos: plantillas que usan los nodos Subflujo (GET /admin/desarrollo/plantillas/:id) -----
+  /** Plantillas cargadas por clave id@versión (null = no existe). Las usan la validación y el simulador. */
+  protected readonly subflujos = signal<CatalogoSubflujos>({});
+  /** Plantillas que se pueden elegir en un Subflujo (GET /admin/desarrollo/plantillas). */
+  protected readonly plantillasLista = signal<{ id: string; nombre: string; version: number; categoria: string }[]>([]);
+  private readonly subflujosCargando = new Set<string>();
+  protected readonly issues = computed(() => validate(this.def(), this.noDisponibles(), this.subflujos()));
   protected readonly errors = computed(() => this.issues().filter((i) => i.level === 'error'));
   protected readonly warns = computed(() => this.issues().filter((i) => i.level === 'warn'));
   protected readonly selNode = computed(() => this.def().nodes.find((n) => n.id === this.selected()) ?? null);
@@ -167,8 +173,9 @@ export class FlowEditor implements OnInit {
     { teclas: 'Esc', accion: 'Cerrar la ayuda' },
   ];
   // Minimapa
-  protected readonly miniW = MINI_W;
-  protected readonly miniH = MINI_H;
+  /** Tamaño del minimapa: cerca del 18 % del ancho del lienzo, como máximo MINI_W × MINI_H (200 × 130). */
+  protected readonly miniW = computed(() => Math.round(Math.min(MINI_W, Math.max(110, this.canvasSize().w * 0.18))));
+  protected readonly miniH = computed(() => Math.round(Math.min(MINI_H, this.miniW() * 0.65)));
   protected readonly miniVisible = signal(true);
   private readonly miniRef = viewChild<ElementRef<HTMLElement>>('miniEl');
   private readonly canvasSize = signal({ w: 0, h: 0 });
@@ -185,8 +192,9 @@ export class FlowEditor implements OnInit {
       let minX = vp.x, minY = vp.y, maxX = vp.x + vp.w, maxY = vp.y + vp.h;
       for (const r of rs) { minX = Math.min(minX, r.x); minY = Math.min(minY, r.y); maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h); }
       minX -= 40; minY -= 40; maxX += 40; maxY += 40;
-      const s = Math.min(MINI_W / (maxX - minX), MINI_H / (maxY - minY));
-      m = { s, ox: (MINI_W - (maxX - minX) * s) / 2, oy: (MINI_H - (maxY - minY) * s) / 2, minX, minY };
+      const mw = this.miniW(), mh = this.miniH();
+      const s = Math.min(mw / (maxX - minX), mh / (maxY - minY));
+      m = { s, ox: (mw - (maxX - minX) * s) / 2, oy: (mh - (maxY - minY) * s) / 2, minX, minY };
     }
     const k = m;
     return {
@@ -197,6 +205,11 @@ export class FlowEditor implements OnInit {
   });
 
   constructor() {
+    // Subflujos: cada vez que el flujo (o una plantilla ya cargada) usa una plantilla que falta, se pide.
+    effect(() => {
+      const faltan = subflujosPendientes(this.def(), this.subflujos()).filter((r) => !this.subflujosCargando.has(r.clave));
+      if (faltan.length) untracked(() => { void this.cargarSubflujos(faltan); });
+    });
     // Tamaño del lienzo para el rectángulo de vista del minimapa.
     effect((onCleanup) => {
       const el = this.canvasRef()?.nativeElement;
@@ -282,6 +295,7 @@ export class FlowEditor implements OnInit {
       this.selected.set(null);
       this.grupo.set([]);
       void this.loadSkills(id);
+      void this.loadPlantillas();
     } catch (e) {
       this.error.set(msgOf(e, 'No se pudo abrir el agente.'));
     } finally {
@@ -386,6 +400,46 @@ export class FlowEditor implements OnInit {
     } catch { this.skillList.set([]); }
   }
 
+  // ---------- subflujos ----------
+  /** Trae las plantillas que faltan (vigente o versión fijada). Una que no existe queda como null. */
+  private async cargarSubflujos(refs: RefSubflujo[]) {
+    for (const r of refs) this.subflujosCargando.add(r.clave);
+    const res = await Promise.all(refs.map(async (r): Promise<[string, PlantillaSubflujo | null]> => [r.clave, await this.leerPlantilla(r)]));
+    this.subflujos.update((c) => ({ ...c, ...Object.fromEntries(res) }));
+    for (const r of refs) this.subflujosCargando.delete(r.clave);
+  }
+  private async leerPlantilla(r: RefSubflujo): Promise<PlantillaSubflujo | null> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r.id)) return null;
+    try {
+      const t = (await this.api.get<{ data: { id: string; nombre: string; version: number; definicion: unknown } }>(`/admin/desarrollo/plantillas/${r.id}`)).data;
+      const numero = Number(r.version);
+      if (!r.version || numero === t.version) return { id: t.id, nombre: t.nombre, version: t.version, definicion: comoFlujo(t.definicion) };
+      if (!Number.isInteger(numero) || numero < 1) return null;
+      const v = (await this.api.get<{ data: { numero: number; nombre: string; definicion: unknown } }>(`/admin/desarrollo/plantillas/${r.id}/versiones/${numero}`)).data;
+      return { id: t.id, nombre: v.nombre, version: v.numero, definicion: comoFlujo(v.definicion) };
+    } catch { return null; }
+  }
+  private async loadPlantillas() {
+    try {
+      const r = await this.api.get<{ data: { id: string; nombre: string; version: number; categoria: string }[] }>('/admin/desarrollo/plantillas');
+      this.plantillasLista.set(r.data.map((t) => ({ id: t.id, nombre: t.nombre, version: t.version, categoria: t.categoria })));
+    } catch { this.plantillasLista.set([]); }
+  }
+  /** Elige la plantilla de un Subflujo: queda fijada su versión vigente (un solo paso para deshacer). */
+  protected setPlantilla(id: string, plantillaId: string) {
+    const t = this.plantillasLista().find((x) => x.id === plantillaId);
+    const d = this.def();
+    this.touch({
+      ...d,
+      nodes: d.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, plantillaId, plantillaVersion: t ? String(t.version) : '', plantillaNombre: t?.nombre ?? '' } } : n)),
+    });
+  }
+  /** Plantilla que usa el Subflujo, si ya se cargó. */
+  protected plantillaDe(n: FlowNode): PlantillaSubflujo | null { return this.subflujos()[refSubflujo(n).clave] ?? null; }
+  /** Versión vigente de la plantilla (si es más nueva que la fijada, se ofrece actualizar). */
+  protected versionFijada(n: FlowNode): number { return Number(this.val(n, 'plantillaVersion')); }
+  protected versionVigente(n: FlowNode): number | null { return this.plantillasLista().find((x) => x.id === this.val(n, 'plantillaId'))?.version ?? null; }
+
   // ---------- helpers de plantilla ----------
   protected linkD() { const l = this.linkLine(); return l ? curve(l.x1, l.y1, l.x2, l.y2) : ''; }
   protected nodeH(n: FlowNode) { return nodeHeight(n); }
@@ -406,6 +460,11 @@ export class FlowEditor implements OnInit {
     if (n.type === 'servicio') return this.val(n, 'servicio') ? `${this.val(n, 'servicio')} → ${this.val(n, 'variableSalida')}` : 'Sin configurar';
     if (n.type === 'temporizador') return `${this.val(n, 'minutos')} min sin escribir`;
     if (n.type === 'fecha') return this.val(n, 'variable') ? `Calendario → ${this.val(n, 'variable')}` : 'Sin configurar';
+    if (n.type === 'subflujo') {
+      if (!this.val(n, 'plantillaId')) return 'Sin plantilla';
+      const p = this.plantillaDe(n);
+      return `${p?.nombre || this.val(n, 'plantillaNombre') || 'Plantilla'} · ${this.val(n, 'plantillaVersion') ? 'v' + this.val(n, 'plantillaVersion') : 'vigente'}`;
+    }
     const f = spec.fields.find((x) => x.kind !== 'secretVar') ?? spec.fields[0];
     return this.val(n, f.key) || 'Sin configurar';
   }
@@ -426,6 +485,38 @@ export class FlowEditor implements OnInit {
   protected fecha() { return this.version() ? `v${this.version()}` : 'sin guardar'; }
 
   // ---------- panel de configuración: Datos, Salidas y Problemas ----------
+  // ---------- barra superior: menú «Más ▾» ----------
+  protected readonly masAbierto = signal(false);
+  private readonly masBtn = viewChild<ElementRef<HTMLButtonElement>>('masBtn');
+  private masItems(): HTMLElement[] { return Array.from(document.querySelectorAll<HTMLElement>('#menu-mas [role="menuitem"]')); }
+  protected toggleMas() {
+    if (this.masAbierto()) { this.cerrarMas(true); return; }
+    this.masAbierto.set(true);
+    setTimeout(() => this.masItems()[0]?.focus(), 0);
+  }
+  /** Cierra el menú; con `foco` devuelve el foco al botón «Más» (Esc). */
+  protected cerrarMas(foco = false) {
+    if (!this.masAbierto()) return;
+    this.masAbierto.set(false);
+    if (foco) this.masBtn()?.nativeElement.focus();
+  }
+  /** Flechas, Inicio y Fin recorren las opciones; Tab cierra el menú. */
+  protected masTecla(ev: KeyboardEvent) {
+    const items = this.masItems();
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    let j = -1;
+    if (ev.key === 'ArrowDown') j = (i + 1) % items.length;
+    else if (ev.key === 'ArrowUp') j = (i - 1 + items.length) % items.length;
+    else if (ev.key === 'Home') j = 0;
+    else if (ev.key === 'End') j = items.length - 1;
+    else if (ev.key === 'Tab') { this.cerrarMas(); return; }
+    if (j >= 0) { ev.preventDefault(); items[j]?.focus(); }
+  }
+  @HostListener('document:pointerdown', ['$event'])
+  protected fueraDeMas(ev: PointerEvent) {
+    if (this.masAbierto() && !(ev.target as HTMLElement | null)?.closest?.('.mas')) this.cerrarMas();
+  }
+
   protected readonly cfgTab = signal<'datos' | 'salidas' | 'problemas'>('datos');
   /** Salidas del nodo seleccionado y a qué paso lleva cada una. */
   protected readonly salidasSel = computed(() => {
@@ -1245,7 +1336,7 @@ export class FlowEditor implements OnInit {
       servicio: this.simServicio(), autorizado: this.simAutorizado(), vars: this.simVars(),
       ...(contexto ? { contexto } : {}), verificado: this.memoria.autenticado, reactivada: !!this.memoria.reactivable, intentosOtp: this.memoria.intentosOtp,
     };
-    this.sim = new FlowSim(this.def(), { vars, servicio: this.simServicio(), autorizado: this.simAutorizado(), memoria: this.memoria });
+    this.sim = new FlowSim(this.def(), { vars, servicio: this.simServicio(), autorizado: this.simAutorizado(), memoria: this.memoria, subflujos: this.subflujos() });
     this.sim.setAgenteReal(this.agenteReal());
     this.sim.start();
     this.sync();
@@ -1357,7 +1448,13 @@ export class FlowEditor implements OnInit {
     this.activeId.set(s.activeId);
     this.canIdle.set(s.puedeInactividad());
   }
-  protected waitNode() { const w = this.waiting(); return w ? this.def().nodes.find((n) => n.id === w.nodeId) ?? null : null; }
+  protected waitNode() {
+    const w = this.waiting();
+    if (!w) return null;
+    // Dentro de un subflujo el nodo que espera es de la plantilla, no del lienzo.
+    const s = this.sim?.nodoEspera();
+    return (s && s.id === w.nodeId ? s : null) ?? this.def().nodes.find((n) => n.id === w.nodeId) ?? null;
+  }
   protected visibleOptions(n: FlowNode) { return this.sim ? this.sim.opcionesVisibles(n) : this.options(n); }
   protected pickOption(optId: string) { if (this.sim) this.pasos.push({ t: 'opcion', id: optId }); this.sim?.pickOption(optId); this.sync(); }
   protected sendAnswer() {
@@ -1404,11 +1501,11 @@ export class FlowEditor implements OnInit {
     this.casoMsg.set({ ok: true, text: `Caso «${caso.nombre}» guardado en el flujo. Pulsa Guardar para conservarlo.` });
   }
   protected ejecutarUno(c: CasoPrueba) {
-    this.resultados.update((r) => ({ ...r, [c.id]: ejecutarCaso(this.def(), c) }));
+    this.resultados.update((r) => ({ ...r, [c.id]: ejecutarCaso(this.def(), c, this.subflujos()) }));
   }
   protected ejecutarTodos() {
     const r: Record<string, ResultadoCaso> = {};
-    for (const c of this.casos()) r[c.id] = ejecutarCaso(this.def(), c);
+    for (const c of this.casos()) r[c.id] = ejecutarCaso(this.def(), c, this.subflujos());
     this.resultados.set(r);
     const mal = Object.values(r).filter((x) => !x.ok).length;
     this.casoMsg.set(mal ? { ok: false, text: `${mal} de ${this.casos().length} casos ya no responden igual.` } : { ok: true, text: `Los ${this.casos().length} casos responden igual.` });
@@ -1420,7 +1517,7 @@ export class FlowEditor implements OnInit {
   }
   /** Actualiza lo esperado con lo que responde hoy el flujo (cuando el cambio fue intencional). */
   protected aceptarCaso(c: CasoPrueba) {
-    const r = ejecutarCaso(this.def(), c);
+    const r = ejecutarCaso(this.def(), c, this.subflujos());
     if (r.pasoFallido) return;
     this.touch({ ...this.def(), casos: this.casos().map((x) => (x.id === c.id ? { ...x, esperado: r.obtenido } : x)) as unknown as Array<Record<string, unknown>> });
     this.resultados.update((m) => ({ ...m, [c.id]: { ...r, ok: true, diferencia: null } }));

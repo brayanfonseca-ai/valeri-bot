@@ -527,7 +527,72 @@ export function refrescarConexiones(def: FlowDef, disponibles: ConexionDisponibl
   return { def: { ...def, nodes }, noDisponibles };
 }
 
-export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[] {
+// ---------------- Subflujos (plantillas reutilizadas como un paso) ----------------
+/** Máximo de subflujos anidados (un subflujo dentro de otro, dentro de otro). */
+export const MAX_PROFUNDIDAD_SUBFLUJO = 3;
+/** Plantilla ya cargada que usa un Subflujo (el editor la trae de la API; el servidor, de la base). */
+export interface PlantillaSubflujo { id: string; nombre: string; version: number; definicion: FlowDef; }
+/** Plantillas cargadas por clave `id@versión` (versión vacía = la vigente). null = no existe o no está disponible. */
+export type CatalogoSubflujos = Record<string, PlantillaSubflujo | null>;
+export interface RefSubflujo { id: string; version: string; clave: string; }
+
+export function claveSubflujo(id: string, version: string): string { return `${id}@${version}`; }
+/** Plantilla a la que apunta un nodo Subflujo. */
+export function refSubflujo(n: FlowNode): RefSubflujo {
+  const id = (n.data['plantillaId'] ?? '').toString().trim();
+  const version = (n.data['plantillaVersion'] ?? '').toString().trim();
+  return { id, version, clave: claveSubflujo(id, version) };
+}
+/** Definición segura a partir de un JSON cualquiera (listas vacías si faltan). */
+export function comoFlujo(x: unknown): FlowDef {
+  const d = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+  return normalizeFlow({
+    nodes: Array.isArray(d['nodes']) ? (d['nodes'] as FlowNode[]) : [],
+    connections: Array.isArray(d['connections']) ? (d['connections'] as FlowConn[]) : [],
+    view: (d['view'] as FlowView) ?? { x: 0, y: 0, zoom: 1 },
+  });
+}
+/** Plantillas que usan los Subflujos del flujo (sin repetir). */
+export function referenciasSubflujo(def: FlowDef): RefSubflujo[] {
+  const res = new Map<string, RefSubflujo>();
+  for (const n of def.nodes ?? []) if (n?.type === 'subflujo' && n.data) { const r = refSubflujo(n); if (r.id && !res.has(r.clave)) res.set(r.clave, r); }
+  return [...res.values()];
+}
+/**
+ * Plantillas que hay que cargar para validar y simular el flujo: las de sus Subflujos y, nivel a nivel, las de
+ * los Subflujos de esas plantillas (hasta MAX_PROFUNDIDAD_SUBFLUJO). Las que ya están en el catálogo no se piden.
+ */
+export function subflujosPendientes(def: FlowDef, catalogo: CatalogoSubflujos): RefSubflujo[] {
+  const faltan = new Map<string, RefSubflujo>();
+  let nivel = referenciasSubflujo(def);
+  for (let prof = 1; prof <= MAX_PROFUNDIDAD_SUBFLUJO && nivel.length; prof++) {
+    const sig: RefSubflujo[] = [];
+    for (const r of nivel) {
+      if (!(r.clave in catalogo)) { faltan.set(r.clave, r); continue; }
+      const p = catalogo[r.clave];
+      if (p) sig.push(...referenciasSubflujo(p.definicion));
+    }
+    nivel = sig;
+  }
+  return [...faltan.values()];
+}
+/** Primer problema de la cadena de subflujos que empieza en `r` (o null si todo está bien). */
+function problemaSubflujo(r: RefSubflujo, catalogo: CatalogoSubflujos, cadena: string[], prof: number): string | null {
+  const nombreDe = (id: string) => Object.values(catalogo).find((p) => p?.id === id)?.nombre ?? id;
+  if (cadena.includes(r.id)) return `la plantilla «${nombreDe(r.id)}» se incluye a sí misma (subflujo recursivo).`;
+  if (prof > MAX_PROFUNDIDAD_SUBFLUJO) return `hay más de ${MAX_PROFUNDIDAD_SUBFLUJO} subflujos anidados; el máximo es ${MAX_PROFUNDIDAD_SUBFLUJO}.`;
+  const p = catalogo[r.clave];
+  if (!p) return `la plantilla «${r.id}»${r.version ? ` (versión ${r.version})` : ''} no existe o no está disponible.`;
+  const def = comoFlujo(p.definicion);
+  if (!def.nodes.some((n) => n.type === 'webhook')) return `la plantilla «${p.nombre}» no tiene «Inicio de la conversación»: el subflujo no sabe por dónde empezar.`;
+  for (const h of referenciasSubflujo(def)) {
+    const e = problemaSubflujo(h, catalogo, [...cadena, r.id], prof + 1);
+    if (e) return e;
+  }
+  return null;
+}
+
+export function validate(entrada: FlowDef, noDisponibles: string[] = [], subflujos: CatalogoSubflujos = {}): Issue[] {
   const normal = normalizeFlow(entrada);
   const out: Issue[] = [];
   // Bloques de un tipo desconocido (flujo antiguo o importado): se reportan y se validan los demás sin ellos.
@@ -567,6 +632,11 @@ export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[
         const k = Number((n.data[key] ?? '').toString().trim());
         if (!(Number.isInteger(k) && k > 0)) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: «${label}» debe ser un número entero mayor que 0.` });
       }
+    }
+    if (n.type === 'subflujo') {
+      const r = refSubflujo(n);
+      if (r.version && !/^[1-9]\d*$/.test(r.version)) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: «Versión de la plantilla» debe ser un número entero mayor que 0 o quedar vacía.` });
+      else if (r.id) { const e = problemaSubflujo(r, subflujos ?? {}, [], 1); if (e) out.push({ level: 'error', nodeId: n.id, text: `${name(n)}: ${e}` }); }
     }
     if (n.type === 'menu') {
       const ops = n.data.options ?? [];
@@ -617,7 +687,7 @@ export function validate(entrada: FlowDef, noDisponibles: string[] = []): Issue[
 
   // Ciclos sin una pausa (Pregunta o Menú) => se repetirían sin fin
   for (const comp of cycles(def)) {
-    if (!comp.some((id) => ['pregunta', 'menu', 'otp', 'fecha', 'agente_ia', 'escalar'].includes(byId.get(id)?.type ?? ''))) {
+    if (!comp.some((id) => ['pregunta', 'menu', 'otp', 'fecha', 'agente_ia', 'escalar', 'subflujo'].includes(byId.get(id)?.type ?? ''))) {
       out.push({ level: 'warn', nodeId: comp[0], text: 'Hay un ciclo sin una pausa (Pregunta, Menú, Fecha, OTP, Agente IA o Asesor): el bot se repetiría sin esperar al cliente.' });
     }
   }
