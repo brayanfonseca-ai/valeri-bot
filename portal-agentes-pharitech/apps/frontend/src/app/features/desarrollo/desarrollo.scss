@@ -183,3 +183,18 @@ footer { display: flex; justify-content: flex-end; margin-top: auto; padding-top
 .tpl-head .muted { margin: 0; }
 .imp { cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; }
 .card footer { flex-wrap: wrap; }
+
+/* Móvil: nada puede ensanchar la página (sin scroll horizontal). */
+:host { display: block; max-width: 100%; min-width: 0; }
+.form, .wiz, .presets, .help-panel, .head, .head-acts, .tpl-head, .toolbar, .kpis, .grid-cards, .preset-grid { min-width: 0; max-width: 100%; }
+.grid > *, .grid-cards > *, .preset-grid > *, .kpis > * { min-width: 0; }
+.form select, .form input, .form textarea, .wiz select, .wiz input, .wiz textarea, .modal select, .modal input, .modal textarea { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.modal { box-sizing: border-box; }
+.modal .row, .modal code, .modal p { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .toolbar input { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .toolbar select.input { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+  .tpl-head { flex-wrap: wrap; }
+  .kpis button { min-width: 0; overflow: hidden; }
+  .card.dev { min-height: 0; }
+}

@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
@@ -12,6 +12,7 @@ import {
 import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
 import { CasoPrueba, MAX_CASOS, OpcionesCaso, PasoCaso, ResultadoCaso, ejecutarCaso, nuevoCaso, varsDePrueba } from './flow-casos';
 import { COMPANIES } from '../../core/catalog';
+import { DESPLAZAMIENTO_PEGAR, Historial, Portapapeles, claveContenido, copiarSeleccion, escribiendoEn, nodosEnRect, pegarPortapapeles } from './flow-historial';
 
 interface ChatMsg { from: 'bot' | 'user' | 'sys'; text: string; }
 interface SkillInfo { codigo: string; nombre: string; estado: string; ref: string; origen: string; }
@@ -21,9 +22,15 @@ interface VersionResumen { id: string; numero: number; tipo: string; nombre: str
 const TIPO_VERSION: Record<string, string | undefined> = {
   MIGRACION: 'Inicial', GUARDADO: 'Guardado', PUBLICADA: 'Publicada', COPIA_PREVIA: 'Copia de seguridad', PLANTILLA: 'Desde plantilla', RESTAURADA: 'Restaurada',
 };
+/** Transformación del minimapa (mundo → píxeles del panel); se congela al empezar a arrastrar. */
+interface MiniMapa { s: number; ox: number; oy: number; minX: number; minY: number; }
+const MINI_W = 190;
+const MINI_H = 125;
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number }
-  | { kind: 'node'; id: string; ox: number; oy: number; moved: boolean }
+  | { kind: 'node'; id: string; wx: number; wy: number; moved: boolean; pre: FlowDef; ids: string[]; ini: Map<string, { x: number; y: number }> }
+  | { kind: 'rect'; x0: number; y0: number; base: string[] }
+  | { kind: 'mini'; m: MiniMapa }
   | { kind: 'link'; from: string; out: string };
 
 /** Pantalla 2 del estudio: lienzo de nodos + paleta + configuracion + prueba simulada (solo en el navegador). */
@@ -117,6 +124,88 @@ export class FlowEditor implements OnInit {
 
   private drag: Drag | null = null;
 
+  // ----- edición avanzada: deshacer/rehacer, selección múltiple, copiar/pegar, minimapa, atajos (lógica en flow-historial.ts) -----
+  private readonly hist = new Historial();
+  protected readonly canUndo = signal(false);
+  protected readonly canRedo = signal(false);
+  /** Contenido y nombre tal como están guardados: sirven para saber si deshacer/rehacer deja el flujo «sin guardar». null = nunca guardado. */
+  private savedKey: string | null = null;
+  private nombreGuardado = '';
+  /** Selección de más de un nodo (con un solo nodo se usa `selected`). */
+  protected readonly grupo = signal<string[]>([]);
+  protected readonly idsSel = computed(() => {
+    const s = this.selected();
+    if (s) return [s];
+    const g = this.grupo();
+    return g.length > 1 ? g : [];
+  });
+  protected readonly multiSel = computed(() => this.idsSel().length > 1);
+  protected esSel(id: string) { return this.idsSel().includes(id); }
+  /** Rectángulo de selección (Mayús + arrastrar en el fondo), en coordenadas del flujo. */
+  protected readonly rect = signal<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  protected readonly rectStyle = computed(() => {
+    const r = this.rect();
+    return r ? { left: Math.min(r.x1, r.x2), top: Math.min(r.y1, r.y2), width: Math.abs(r.x2 - r.x1), height: Math.abs(r.y2 - r.y1) } : null;
+  });
+  private portapapeles: Portapapeles | null = null;
+  private pegadas = 0;
+  protected readonly ayudaAbierta = signal(false);
+  protected readonly atajos: { teclas: string; accion: string }[] = [
+    { teclas: 'Ctrl + Z', accion: 'Deshacer' },
+    { teclas: 'Ctrl + Y  ·  Ctrl + Mayús + Z', accion: 'Rehacer' },
+    { teclas: 'Mayús + clic', accion: 'Añadir o quitar un bloque de la selección' },
+    { teclas: 'Mayús + arrastrar en el fondo', accion: 'Seleccionar varios bloques con un rectángulo' },
+    { teclas: 'Arrastrar un bloque seleccionado', accion: 'Mover todo el grupo' },
+    { teclas: 'Ctrl + C', accion: 'Copiar los bloques seleccionados (con sus conexiones internas)' },
+    { teclas: 'Ctrl + V', accion: 'Pegar (se desplaza 40 px)' },
+    { teclas: 'Ctrl + D', accion: 'Duplicar la selección' },
+    { teclas: 'Supr', accion: 'Borrar lo seleccionado con sus conexiones' },
+    { teclas: '?', accion: 'Mostrar u ocultar esta ayuda' },
+    { teclas: 'Esc', accion: 'Cerrar la ayuda' },
+  ];
+  // Minimapa
+  protected readonly miniW = MINI_W;
+  protected readonly miniH = MINI_H;
+  protected readonly miniVisible = signal(true);
+  private readonly miniRef = viewChild<ElementRef<HTMLElement>>('miniEl');
+  private readonly canvasSize = signal({ w: 0, h: 0 });
+  private readonly miniCongelado = signal<MiniMapa | null>(null);
+  protected readonly mini = computed(() => {
+    const d = this.def();
+    const v = d.view;
+    const { w, h } = this.canvasSize();
+    const z = v.zoom || 1;
+    const vp = { x: -v.x / z, y: -v.y / z, w: w / z, h: h / z };
+    const rs = d.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: nodeWidth(n), h: nodeHeight(n), c: this.nodeColor(n) }));
+    let m = this.miniCongelado();
+    if (!m) {
+      let minX = vp.x, minY = vp.y, maxX = vp.x + vp.w, maxY = vp.y + vp.h;
+      for (const r of rs) { minX = Math.min(minX, r.x); minY = Math.min(minY, r.y); maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h); }
+      minX -= 40; minY -= 40; maxX += 40; maxY += 40;
+      const s = Math.min(MINI_W / (maxX - minX), MINI_H / (maxY - minY));
+      m = { s, ox: (MINI_W - (maxX - minX) * s) / 2, oy: (MINI_H - (maxY - minY) * s) / 2, minX, minY };
+    }
+    const k = m;
+    return {
+      m: k,
+      nodes: rs.map((r) => ({ id: r.id, c: r.c, x: k.ox + (r.x - k.minX) * k.s, y: k.oy + (r.y - k.minY) * k.s, w: Math.max(3, r.w * k.s), h: Math.max(3, r.h * k.s) })),
+      vp: { x: k.ox + (vp.x - k.minX) * k.s, y: k.oy + (vp.y - k.minY) * k.s, w: vp.w * k.s, h: vp.h * k.s },
+    };
+  });
+
+  constructor() {
+    // Tamaño del lienzo para el rectángulo de vista del minimapa.
+    effect((onCleanup) => {
+      const el = this.canvasRef()?.nativeElement;
+      if (!el) return;
+      const medir = () => this.canvasSize.set({ w: el.clientWidth, h: el.clientHeight });
+      medir();
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(medir) : null;
+      ro?.observe(el);
+      onCleanup(() => ro?.disconnect());
+    });
+  }
+
   // ----- simulacion (lógica en flow-sim.ts) -----
   protected readonly testing = signal(false);
   protected readonly chat = signal<ChatMsg[]>([]);
@@ -174,12 +263,21 @@ export class FlowEditor implements OnInit {
         this.publicada.set(d.publicacion?.version ?? 0);
         this.nombre.set(r.data.flow.nombre);
         this.version.set(r.data.flow.version);
+        this.savedKey = claveContenido(base);
+        this.nombreGuardado = r.data.flow.nombre;
       } else {
         // Agentes antiguos sin flujo: nacen igual que los nuevos, solo con el Inicio ya configurado.
         this.def.set(flujoInicial(r.data.agent.code));
         this.nombre.set(`Flujo de ${r.data.agent.name}`);
         this.dirty.set(true);
+        this.savedKey = null;
+        this.nombreGuardado = '';
       }
+      // Cargar o recargar un flujo empieza un historial nuevo y sin selección.
+      this.hist.limpiar();
+      this.syncHist();
+      this.selected.set(null);
+      this.grupo.set([]);
       void this.loadSkills(id);
     } catch (e) {
       this.error.set(msgOf(e, 'No se pudo abrir el agente.'));
@@ -325,7 +423,15 @@ export class FlowEditor implements OnInit {
   protected fecha() { return this.version() ? `v${this.version()}` : 'sin guardar'; }
 
   // ---------- edicion ----------
-  private touch(next: FlowDef) { this.def.set(next); this.dirty.set(true); this.notice.set(null); }
+  /** Aplica un cambio de contenido: guarda el estado anterior para deshacer. `clave` agrupa cambios seguidos del mismo campo. */
+  private touch(next: FlowDef, clave?: string) {
+    this.hist.registrar(this.def(), clave);
+    this.def.set(next);
+    this.dirty.set(true);
+    this.notice.set(null);
+    this.syncHist();
+  }
+  private syncHist() { this.canUndo.set(this.hist.puedeDeshacer); this.canRedo.set(this.hist.puedeRehacer); }
   protected setField(id: string, key: string, v: string) {
     const d = this.def();
     const actual = d.nodes.find((n) => n.id === id);
@@ -341,7 +447,7 @@ export class FlowEditor implements OnInit {
         }
         return { ...n, data };
       }),
-    });
+    }, `campo:${id}:${key}`);
   }
   protected visible(n: FlowNode, f: FieldDef) {
     if (!fieldVisible(f, n.data)) return false;
@@ -401,7 +507,7 @@ export class FlowEditor implements OnInit {
           } as FlowNode['data'],
         };
       }),
-    });
+    }, `opcion:${id}:${optId}`);
   }
   /** Edita a mano el código de la habilidad vinculada de una opción. */
   protected setOptionSkill(id: string, optId: string, code: string) {
@@ -511,6 +617,7 @@ export class FlowEditor implements OnInit {
     const off = at ? 0 : (d.nodes.length % 6) * 18;
     const n = newNode(type, cx + off, cy + off);
     this.touch({ ...d, nodes: [...d.nodes, n] });
+    this.grupo.set([]);
     this.selected.set(n.id);
     this.selConn.set(null);
   }
@@ -518,6 +625,15 @@ export class FlowEditor implements OnInit {
     const d = this.def();
     this.touch({ ...d, nodes: d.nodes.filter((n) => n.id !== id), connections: d.connections.filter((c) => c.from !== id && c.to !== id) });
     if (this.selected() === id) this.selected.set(null);
+    this.grupo.set(this.grupo().filter((x) => x !== id));
+  }
+  /** Borra varios nodos con todas sus conexiones, como un solo paso para deshacer. */
+  private deleteNodes(ids: string[]) {
+    const s = new Set(ids);
+    const d = this.def();
+    this.touch({ ...d, nodes: d.nodes.filter((n) => !s.has(n.id)), connections: d.connections.filter((c) => !s.has(c.from) && !s.has(c.to)) });
+    this.selected.set(null);
+    this.grupo.set([]);
   }
   protected deleteConn(id: string) {
     const d = this.def();
@@ -525,14 +641,130 @@ export class FlowEditor implements OnInit {
     this.selConn.set(null);
   }
   protected deleteSelection() {
-    if (this.selConn()) this.deleteConn(this.selConn()!);
-    else if (this.selected()) this.deleteNode(this.selected()!);
+    if (this.selConn()) { this.deleteConn(this.selConn()!); return; }
+    const ids = this.idsSel();
+    if (ids.length > 1) this.deleteNodes(ids);
+    else if (ids.length === 1) this.deleteNode(ids[0]);
+  }
+
+  // ---------- deshacer / rehacer ----------
+  protected undo() {
+    const prev = this.hist.deshacer(this.def());
+    if (prev) this.aplicarSnapshot(prev);
+  }
+  protected redo() {
+    const sig = this.hist.rehacer(this.def());
+    if (sig) this.aplicarSnapshot(sig);
+  }
+  /** Restaura el contenido de una instantánea conservando la vista actual, y recalcula si hay cambios sin guardar. */
+  private aplicarSnapshot(snap: FlowDef) {
+    const next: FlowDef = { ...snap, view: this.def().view };
+    this.def.set(next);
+    const ids = new Set(next.nodes.map((n) => n.id));
+    const g = this.grupo().filter((i) => ids.has(i));
+    this.grupo.set(g.length > 1 ? g : []);
+    if (this.selected() && !ids.has(this.selected()!)) this.selected.set(null);
+    if (this.selConn() && !next.connections.some((c) => c.id === this.selConn())) this.selConn.set(null);
+    this.dirty.set(this.savedKey === null || claveContenido(next) !== this.savedKey || this.nombre() !== this.nombreGuardado);
+    this.notice.set(null);
+    this.syncHist();
+  }
+
+  // ---------- selección múltiple ----------
+  private seleccionar(ids: string[]) {
+    this.selConn.set(null);
+    if (ids.length > 1) { this.grupo.set(ids); this.selected.set(null); }
+    else { this.grupo.set([]); this.selected.set(ids[0] ?? null); }
+  }
+
+  // ---------- copiar, pegar y duplicar ----------
+  protected copiarNodos() {
+    const ids = this.idsSel();
+    if (!ids.length) { this.notice.set({ ok: false, text: 'Selecciona uno o más bloques para copiar.' }); return; }
+    const { clip, omitidos } = copiarSeleccion(this.def(), ids);
+    if (!clip) { this.notice.set({ ok: false, text: 'El bloque Inicio no se puede copiar ni duplicar: es único en el flujo.' }); return; }
+    this.portapapeles = clip;
+    this.pegadas = 0;
+    this.notice.set({ ok: true, text: `${clip.nodes.length} bloque(s) copiado(s).${omitidos ? ' El Inicio no se copia: es único en el flujo.' : ''} Las claves nunca se copian, solo los nombres de variables.` });
+  }
+  protected pegarNodos() {
+    if (!this.portapapeles) { this.notice.set({ ok: false, text: 'No hay bloques copiados. Selecciona bloques y pulsa Ctrl+C.' }); return; }
+    this.pegadas++;
+    this.insertarClip(this.portapapeles, DESPLAZAMIENTO_PEGAR * this.pegadas);
+  }
+  protected duplicarNodos() {
+    const ids = this.idsSel();
+    if (!ids.length) { this.notice.set({ ok: false, text: 'Selecciona uno o más bloques para duplicar.' }); return; }
+    const { clip } = copiarSeleccion(this.def(), ids);
+    if (!clip) { this.notice.set({ ok: false, text: 'El bloque Inicio no se puede copiar ni duplicar: es único en el flujo.' }); return; }
+    this.insertarClip(clip, DESPLAZAMIENTO_PEGAR, ids.length > clip.nodes.length);
+  }
+  private insertarClip(clip: Portapapeles, desp: number, inicioOmitido = false) {
+    const cur = this.def();
+    const cupo = MAX_NODOS - cur.nodes.length;
+    if (cupo <= 0) { this.notice.set({ ok: false, text: `Máximo ${MAX_NODOS} nodos.` }); return; }
+    const r = pegarPortapapeles(clip, [...cur.nodes.map((n) => n.id), ...cur.connections.map((c) => c.id)], desp, desp, uid, cupo);
+    if (!r.nodes.length) { this.notice.set({ ok: false, text: 'El bloque Inicio no se puede duplicar: es único en el flujo.' }); return; }
+    this.touch({ ...cur, nodes: [...cur.nodes, ...r.nodes], connections: [...cur.connections, ...r.connections] });
+    this.seleccionar(r.nodes.map((n) => n.id));
+    const hayInicio = inicioOmitido || clip.nodes.some((n) => n.type === 'webhook');
+    const porCupo = r.omitidos - clip.nodes.filter((n) => n.type === 'webhook').length;
+    this.notice.set({ ok: true, text: `${r.nodes.length} bloque(s) pegado(s).${hayInicio ? ' El Inicio no se duplica: es único en el flujo.' : ''}${porCupo > 0 ? ` Máximo ${MAX_NODOS} nodos: ${porCupo} no se pegaron.` : ''}` });
+  }
+
+  // ---------- atajos de teclado ----------
+  @HostListener('window:keydown', ['$event'])
+  protected onAtajo(ev: KeyboardEvent) {
+    if (this.loading() || !this.agent() || ev.defaultPrevented || ev.isComposing) return;
+    const t = ev.target as HTMLElement | null;
+    // Nunca mientras se escribe (campos, listas, texto editable o el chat de «Probar flujo»), ni dentro de diálogos.
+    if (escribiendoEn(t) || t?.closest?.('dialog, [role="dialog"], [role="alertdialog"]') || this.pubOpen() || this.tplOpen()) return;
+    const k = ev.key.toLowerCase();
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+      if (k === 'z' && !ev.shiftKey) this.undo();
+      else if (k === 'y' || (k === 'z' && ev.shiftKey)) this.redo();
+      else if (k === 'c') { if (window.getSelection?.()?.toString()) return; this.copiarNodos(); }
+      else if (k === 'v') this.pegarNodos();
+      else if (k === 'd') this.duplicarNodos();
+      else return;
+      ev.preventDefault();
+    } else if (ev.key === '?') {
+      ev.preventDefault();
+      this.ayudaAbierta.update((v) => !v);
+    } else if (ev.key === 'Delete' && (this.selConn() || this.idsSel().length)) {
+      ev.preventDefault();
+      this.deleteSelection();
+    }
+  }
+  @HostListener('window:keydown.escape')
+  protected escAyuda() { if (this.ayudaAbierta()) this.ayudaAbierta.set(false); }
+
+  // ---------- minimapa ----------
+  protected miniDown(ev: PointerEvent) {
+    if (ev.button !== 0) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    const m = this.mini().m;
+    this.miniCongelado.set(m);
+    this.drag = { kind: 'mini', m };
+    this.miniMover(ev, m);
+  }
+  private miniMover(ev: PointerEvent, m: MiniMapa) {
+    const el = this.miniRef()?.nativeElement;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const wx = (ev.clientX - r.left - m.ox) / m.s + m.minX;
+    const wy = (ev.clientY - r.top - m.oy) / m.s + m.minY;
+    const c = this.canvasSize();
+    const v = this.def().view;
+    this.setView({ ...v, x: c.w / 2 - wx * v.zoom, y: c.h / 2 - wy * v.zoom });
   }
   protected onCanvasKey(ev: KeyboardEvent) {
     if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); this.deleteSelection(); }
   }
   protected focusIssue(nodeId?: string) {
     if (!nodeId) return;
+    this.grupo.set([]);
     this.selected.set(nodeId);
     this.selConn.set(null);
     const n = this.def().nodes.find((x) => x.id === nodeId);
@@ -576,24 +808,47 @@ export class FlowEditor implements OnInit {
   }
   protected bgDown(ev: PointerEvent) {
     if (ev.button !== 0) return;
+    this.canvasRef()?.nativeElement.focus();
+    if (ev.shiftKey) {
+      // Mayús + arrastrar en el fondo: rectángulo de selección (suma a lo ya seleccionado).
+      const w = this.toWorld(ev.clientX, ev.clientY);
+      this.drag = { kind: 'rect', x0: w.x, y0: w.y, base: this.idsSel() };
+      this.rect.set({ x1: w.x, y1: w.y, x2: w.x, y2: w.y });
+      this.selConn.set(null);
+      return;
+    }
     const v = this.def().view;
     this.drag = { kind: 'pan', sx: ev.clientX, sy: ev.clientY, vx: v.x, vy: v.y };
     this.selected.set(null);
+    this.grupo.set([]);
     this.selConn.set(null);
-    this.canvasRef()?.nativeElement.focus();
   }
   protected nodeDown(ev: PointerEvent, n: FlowNode) {
     if (ev.button !== 0) return;
     ev.stopPropagation();
-    this.selected.set(n.id);
+    this.canvasRef()?.nativeElement.focus({ preventScroll: true });
+    const actuales = this.idsSel();
+    if (ev.shiftKey) {
+      // Mayús + clic: añade o quita el bloque de la selección.
+      this.seleccionar(actuales.includes(n.id) ? actuales.filter((i) => i !== n.id) : [...actuales, n.id]);
+      return;
+    }
+    // Un bloque que ya está en un grupo conserva el grupo: arrastrarlo mueve todos.
+    if (!(actuales.length > 1 && actuales.includes(n.id))) this.seleccionar([n.id]);
     this.selConn.set(null);
     const w = this.toWorld(ev.clientX, ev.clientY);
-    this.drag = { kind: 'node', id: n.id, ox: w.x - n.x, oy: w.y - n.y, moved: false };
+    const mover = this.idsSel();
+    const cur = this.def();
+    this.drag = {
+      kind: 'node', id: n.id, wx: w.x, wy: w.y, moved: false, pre: cur, ids: mover,
+      ini: new Map(cur.nodes.filter((x) => mover.includes(x.id)).map((x) => [x.id, { x: x.x, y: x.y }] as [string, { x: number; y: number }])),
+    };
   }
   protected portDown(ev: PointerEvent, n: FlowNode, out: string) {
     if (ev.button !== 0) return;
     ev.stopPropagation();
     ev.preventDefault();
+    this.grupo.set([]);
     this.selected.set(n.id);
     this.drag = { kind: 'link', from: n.id, out };
     const p = outPortPos(n, out);
@@ -603,6 +858,7 @@ export class FlowEditor implements OnInit {
     ev.stopPropagation();
     this.selConn.set(id);
     this.selected.set(null);
+    this.grupo.set([]);
     this.canvasRef()?.nativeElement.focus();
   }
   @HostListener('window:pointermove', ['$event'])
@@ -614,9 +870,19 @@ export class FlowEditor implements OnInit {
       this.setView({ ...v, x: d.vx + ev.clientX - d.sx, y: d.vy + ev.clientY - d.sy });
     } else if (d.kind === 'node') {
       const w = this.toWorld(ev.clientX, ev.clientY);
+      const dx = w.x - d.wx, dy = w.y - d.wy;
+      if (!d.moved && Math.round(dx) === 0 && Math.round(dy) === 0) return;
       d.moved = true;
       const cur = this.def();
-      this.def.set({ ...cur, nodes: cur.nodes.map((n) => (n.id === d.id ? { ...n, x: Math.round(w.x - d.ox), y: Math.round(w.y - d.oy) } : n)) });
+      this.def.set({ ...cur, nodes: cur.nodes.map((n) => { const o = d.ini.get(n.id); return o ? { ...n, x: Math.round(o.x + dx), y: Math.round(o.y + dy) } : n; }) });
+    } else if (d.kind === 'rect') {
+      const w = this.toWorld(ev.clientX, ev.clientY);
+      const r = { x1: d.x0, y1: d.y0, x2: w.x, y2: w.y };
+      this.rect.set(r);
+      const dentro = nodosEnRect(this.def().nodes, (n) => ({ w: nodeWidth(n), h: nodeHeight(n) }), r);
+      this.seleccionar([...new Set([...d.base, ...dentro])]);
+    } else if (d.kind === 'mini') {
+      this.miniMover(ev, d.m);
     } else {
       const w = this.toWorld(ev.clientX, ev.clientY);
       const l = this.linkLine();
@@ -628,8 +894,17 @@ export class FlowEditor implements OnInit {
     const d = this.drag;
     this.drag = null;
     if (!d) return;
-    if (d.kind === 'node' && d.moved) this.dirty.set(true);
+    if (d.kind === 'node' && d.moved) {
+      // Arrastrar uno o varios nodos es un solo paso para deshacer.
+      if (claveContenido(d.pre) !== claveContenido(this.def())) {
+        this.hist.registrar(d.pre);
+        this.dirty.set(true);
+        this.syncHist();
+      }
+    }
     if (d.kind === 'pan') this.dirty.set(this.dirty());
+    if (d.kind === 'rect') this.rect.set(null);
+    if (d.kind === 'mini') this.miniCongelado.set(null);
     if (d.kind === 'link') {
       this.linkLine.set(null);
       const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-in]') as HTMLElement | null;
@@ -678,6 +953,8 @@ export class FlowEditor implements OnInit {
         baseVersion: this.version(),
       });
       this.version.set(r.data.version);
+      this.savedKey = claveContenido(d);
+      this.nombreGuardado = this.nombre();
       this.dirty.set(false);
       this.conflicto.set(false);
       this.notice.set({ ok: true, text: `Guardado (versión ${r.data.version}). Estado: ${estado === 'LISTO' ? 'Listo' : 'Borrador, hay errores por corregir'}.` });

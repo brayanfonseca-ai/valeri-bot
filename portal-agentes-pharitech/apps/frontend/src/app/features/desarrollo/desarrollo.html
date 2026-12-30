@@ -324,7 +324,7 @@
     </select>
     <select class="input" aria-label="Canal" [ngModel]="fCanal()" (ngModelChange)="fCanal.set($event); page.set(0)" name="fc">
       <option value="">Todos los canales</option>
-      @for (c of canales(); track c) { <option [value]="c">{{ canalEs[c] ?? c }}</option> }
+      @for (c of canales(); track c) { <option [value]="c">{{ canalEs[c] || c }}</option> }
       <option value="_none">Sin canal registrado</option>
     </select>
     <select class="input" aria-label="Orden" [ngModel]="orden()" (ngModelChange)="orden.set($event); page.set(0)" name="or">

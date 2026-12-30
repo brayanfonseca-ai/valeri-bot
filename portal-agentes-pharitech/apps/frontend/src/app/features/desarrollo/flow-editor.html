@@ -21,6 +21,11 @@
         @else { ✓ Flujo válido }
         @if (warns().length) { · {{ warns().length }} aviso(s) }
       </button>
+      <span class="hist-btns" role="group" aria-label="Deshacer y rehacer">
+        <button class="btn-ghost mini" type="button" (click)="undo()" [disabled]="!canUndo()" title="Deshacer (Ctrl+Z)" aria-label="Deshacer">↶ Deshacer</button>
+        <button class="btn-ghost mini" type="button" (click)="redo()" [disabled]="!canRedo()" title="Rehacer (Ctrl+Y)" aria-label="Rehacer">↷ Rehacer</button>
+        <button class="btn-ghost mini" type="button" (click)="ayudaAbierta.set(!ayudaAbierta())" [attr.aria-expanded]="ayudaAbierta()" title="Atajos de teclado (?)" aria-label="Atajos de teclado">?</button>
+      </span>
       <button class="btn-ghost mini" type="button" (click)="startTest()"><ph-icon name="play" [size]="14" /> Probar flujo</button>
       <button class="btn-ghost mini" type="button" (click)="tecOpen.set(true)" title="Cómo conectar este agente: Meta, canales, agentes de IA, variables y API">ⓘ Detalle técnico</button>
       <button class="btn-ghost mini" type="button" (click)="toggleHistorial()" [attr.aria-expanded]="historialAbierto()" title="Versiones guardadas, publicadas y copias de seguridad">Historial</button>
@@ -108,8 +113,9 @@
             }
             @if (linkLine()) { <path class="wire tmp" [attr.d]="linkD()" /> }
           </svg>
+          @if (rectStyle(); as rs) { <div class="marquee" [style.left.px]="rs.left" [style.top.px]="rs.top" [style.width.px]="rs.width" [style.height.px]="rs.height"></div> }
           @for (n of def().nodes; track n.id) {
-            <div class="node" [class.nota]="n.type === 'nota'" [class.sel]="selected() === n.id" [class.err]="nodeHasError(n.id)" [class.act]="activeId() === n.id && testing()"
+            <div class="node" [class.nota]="n.type === 'nota'" [class.sel]="esSel(n.id)" [class.err]="nodeHasError(n.id)" [class.act]="activeId() === n.id && testing()"
               [style.left.px]="n.x" [style.top.px]="n.y" [style.width.px]="nodeWd(n)" [style.height.px]="nodeH(n)" [style.--c]="nodeColor(n)"
               [attr.data-in]="specs[n.type].hasInput ? n.id : null" (pointerdown)="nodeDown($event, n)">
               @if (specs[n.type].hasInput) { <span class="port in" [attr.data-in]="n.id" title="Entrada" aria-hidden="true"></span> }
@@ -149,7 +155,20 @@
             <small>¿Ya tienes el número de WhatsApp? Arrástralo desde <b>Conexiones definidas</b>: queda configurado solo.</small>
           </div>
         }
-        <p class="canvas-hint">Rueda: zoom · Arrastra el fondo: mover · Salida → entrada: conectar · Supr: borrar</p>
+                <!-- Minimapa -->
+        @if (miniVisible()) {
+          <div class="mini" #miniEl role="group" aria-label="Minimapa del flujo: haz clic o arrastra para mover la vista" [style.width.px]="miniW" [style.height.px]="miniH"
+            (pointerdown)="miniDown($event)" (wheel)="$event.stopPropagation()">
+            @for (r of mini().nodes; track r.id) {
+              <span class="mn" [class.sel]="esSel(r.id)" [style.left.px]="r.x" [style.top.px]="r.y" [style.width.px]="r.w" [style.height.px]="r.h" [style.--c]="r.c"></span>
+            }
+            <span class="mv" [style.left.px]="mini().vp.x" [style.top.px]="mini().vp.y" [style.width.px]="mini().vp.w" [style.height.px]="mini().vp.h"></span>
+          </div>
+          <button type="button" class="mini-x" (click)="miniVisible.set(false); $event.stopPropagation()" (pointerdown)="$event.stopPropagation()" aria-label="Ocultar minimapa" title="Ocultar minimapa">×</button>
+        } @else {
+          <button type="button" class="mini-show" (click)="miniVisible.set(true)" (pointerdown)="$event.stopPropagation()" title="Mostrar minimapa">Minimapa</button>
+        }
+        <p class="canvas-hint">Rueda: zoom · Arrastra el fondo: mover · Mayús + arrastrar: seleccionar varios · Salida → entrada: conectar · Supr: borrar · ?: atajos</p>
       </section>
 
       <!-- Configuración -->
@@ -258,6 +277,14 @@
             </div>
           }
           <button class="btn-ghost mini danger" type="button" (click)="deleteNode(n.id)"><ph-icon name="trash" [size]="14" /> Eliminar nodo</button>
+        } @else if (multiSel()) {
+          <h3>{{ idsSel().length }} bloques seleccionados</h3>
+          <p class="muted">Arrastra uno de ellos para mover el grupo. Ctrl+C copia, Ctrl+D duplica y Supr los borra con sus conexiones.</p>
+          <div class="multi-acc">
+            <button class="btn-ghost mini" type="button" (click)="copiarNodos()">Copiar</button>
+            <button class="btn-ghost mini" type="button" (click)="duplicarNodos()">Duplicar</button>
+          </div>
+          <button class="btn-ghost mini danger" type="button" (click)="deleteSelection()"><ph-icon name="trash" [size]="14" /> Eliminar {{ idsSel().length }} bloques</button>
         } @else if (selConn()) {
           <h3>Conexión</h3>
           <p class="muted">Une una salida con una entrada.</p>
@@ -274,6 +301,17 @@
       </aside>
     </div>
   </div>
+
+  <!-- Atajos de teclado -->
+  @if (ayudaAbierta()) {
+    <div class="atajos" role="dialog" aria-label="Atajos de teclado">
+      <div class="atajos-head"><b>Atajos de teclado</b><button type="button" class="x" (click)="ayudaAbierta.set(false)" aria-label="Cerrar atajos">×</button></div>
+      <dl>
+        @for (a of atajos; track a.teclas) { <dt><kbd>{{ a.teclas }}</kbd></dt><dd>{{ a.accion }}</dd> }
+      </dl>
+      <small>No funcionan mientras escribes en un campo o en el chat de «Probar flujo».</small>
+    </div>
+  }
 
   <!-- Publicar: resumen y confirmación -->
   @if (pubOpen()) {
