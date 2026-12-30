@@ -1,14 +1,18 @@
 import { IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateIf } from 'class-validator';
 // IsNotEmpty cubre el mínimo de 1 carácter del mensaje; MinLength se usa para sessionId.
 
-/** ARN de un harness de Bedrock AgentCore: arn:aws:bedrock-agentcore:<región>:<cuenta de 12 dígitos>:harness/<nombre>. */
-export const ARN_HARNESS = /^arn:aws:bedrock-agentcore:[a-z0-9-]{4,30}:\d{12}:harness\/[A-Za-z0-9_-]{1,100}$/;
+/**
+ * ARN de Bedrock AgentCore: harness (arn:…:harness/<nombre>) o runtime (arn:…:runtime/<nombre>).
+ * Se conserva el nombre ARN_HARNESS porque lo usan Conexiones y Desarrollo.
+ */
+export const ARN_HARNESS = /^arn:aws:bedrock-agentcore:[a-z0-9-]{4,30}:\d{12}:(harness|runtime)\/[A-Za-z0-9_-]{1,100}$/;
+export const esArnRuntime = (arn: string) => /:runtime\//.test(arn);
 
 /** Body de POST /admin/desarrollo/agentcore/probar. */
 export class ProbarAgentcoreDto {
   /** Obligatorio salvo que venga `conexionId` (entonces se usan el ARN y el qualifier de la conexión). */
   @ValidateIf((o: ProbarAgentcoreDto) => !o.conexionId || o.arn !== undefined)
-  @IsString() @MaxLength(300) @Matches(ARN_HARNESS, { message: 'El ARN no tiene la forma de un harness de AgentCore (arn:aws:bedrock-agentcore:región:cuenta:harness/nombre).' })
+  @IsString() @MaxLength(300) @Matches(ARN_HARNESS, { message: 'El ARN no tiene la forma de AgentCore (arn:aws:bedrock-agentcore:región:cuenta:harness/nombre o …:runtime/nombre).' })
   arn?: string;
 
   /** Conexión AGENTCORE del módulo Conexiones: el servidor valida el acceso y usa SUS valores (ignora arn/qualifier). */

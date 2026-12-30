@@ -46,7 +46,7 @@ export const TIPOS: Record<TipoConexion, { titulo: string; icono: string; resume
     titulo: 'Amazon Bedrock AgentCore', icono: 'spark',
     resumen: 'Un agente de IA (harness) en AgentCore. Usa la credencial AWS del servidor.',
     campos: [
-      { key: 'harnessArn', label: 'ARN del harness', requerido: true, placeholder: 'arn:aws:bedrock-agentcore:us-east-2:123456789012:harness/mi_agente', ayuda: 'Consola AWS > Amazon Bedrock AgentCore > Harnesses (o Runtimes) > tu agente > copia el ARN. Debe estar en AGENTCORE_ARN_PERMITIDOS si el servidor lo define.' },
+      { key: 'harnessArn', label: 'ARN del agente (harness o runtime)', requerido: true, placeholder: 'arn:aws:bedrock-agentcore:us-east-2:123456789012:runtime/mi_agente-AbC123', ayuda: 'Consola AWS > Amazon Bedrock AgentCore > Harnesses (o Runtimes) > tu agente > copia el ARN. Debe estar en AGENTCORE_ARN_PERMITIDOS si el servidor lo define.' },
       { key: 'qualifier', label: 'Endpoint (qualifier)', placeholder: 'DEFAULT', ayuda: 'Vacío = DEFAULT. En la consola: pestaña Endpoints del agente.' },
       { key: 'region', label: 'Región', placeholder: 'us-east-2', ayuda: 'Vacío = la región del ARN. Aparece arriba a la derecha en la consola de AWS.' },
     ],

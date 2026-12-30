@@ -224,7 +224,7 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
     type: 'agente_ia', label: 'Agente IA (AgentCore)', group: 'Inteligencia', icon: 'spark', color: '#4338ca', hasInput: true,
     help: 'Pasa la conversación a un agente de IA en Amazon Bedrock AgentCore. Cuando el cliente termina, vuelve por la salida "Volver al menú".',
     fields: [
-      { key: 'harnessArn', label: 'ARN del harness', kind: 'text', required: true, placeholder: 'arn:aws:bedrock-agentcore:us-east-1:…:runtime/…' },
+      { key: 'harnessArn', label: 'ARN del agente (harness o runtime)', kind: 'text', required: true, placeholder: 'arn:aws:bedrock-agentcore:us-east-1:…:runtime/…' },
       { key: 'qualifier', label: 'Endpoint (qualifier, opcional)', kind: 'text', placeholder: 'DEFAULT' },
       {
         key: 'credencialAws', label: 'Credencial AWS', kind: 'text', placeholder: 'La del servidor (por defecto)',

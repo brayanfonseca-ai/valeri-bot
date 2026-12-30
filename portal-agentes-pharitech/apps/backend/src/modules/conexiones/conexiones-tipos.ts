@@ -62,7 +62,7 @@ export function normalizarConfig(tipo: TipoConexion, entrada: Record<string, unk
   if (tipo === 'AGENTCORE') {
     soloClaves(c, ['harnessArn', 'qualifier', 'region', 'awsConnectionId'], 'config');
     const harnessArn = txt(c['harnessArn']);
-    if (!ARN_HARNESS.test(harnessArn)) err('harnessArn', 'no tiene la forma arn:aws:bedrock-agentcore:región:cuenta:harness/nombre.');
+    if (!ARN_HARNESS.test(harnessArn)) err('harnessArn', 'no tiene la forma arn:aws:bedrock-agentcore:región:cuenta:harness/nombre (o …:runtime/nombre).');
     const permitidos = arnsPermitidos();
     if (permitidos.length && !permitidos.some((p) => harnessArn.startsWith(p))) err('harnessArn', 'no está en AGENTCORE_ARN_PERMITIDOS del servidor.');
     const qualifier = txt(c['qualifier']);

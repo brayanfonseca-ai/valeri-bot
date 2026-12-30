@@ -1,8 +1,8 @@
 import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { BedrockAgentCoreClient, InvokeHarnessCommand } from '@aws-sdk/client-bedrock-agentcore';
+import { BedrockAgentCoreClient, InvokeAgentRuntimeCommand, InvokeHarnessCommand } from '@aws-sdk/client-bedrock-agentcore';
 import { createHash, randomUUID } from 'node:crypto';
 import { AuditService } from '../../infrastructure/audit.service';
-import { ProbarAgentcoreDto } from './dto/agentcore.dto';
+import { ProbarAgentcoreDto, esArnRuntime } from './dto/agentcore.dto';
 
 export const AGENTCORE_TIMEOUT_MS = 90_000;
 const MAX_TEXTO = 20_000;
@@ -14,8 +14,34 @@ export function arnsPermitidos(): string[] {
 
 /** ARN abreviado para la auditoría: conserva región, cuenta y los primeros 8 caracteres del nombre. */
 export function arnAbreviado(arn: string): string {
-  const [pref, nombre = ''] = arn.split('harness/');
-  return `${pref}harness/${nombre.slice(0, 8)}${nombre.length > 8 ? '…' : ''}`;
+  const tipo = esArnRuntime(arn) ? 'runtime/' : 'harness/';
+  const [pref, nombre = ''] = arn.split(tipo);
+  return `${pref}${tipo}${nombre.slice(0, 8)}${nombre.length > 8 ? '…' : ''}`;
+}
+
+/**
+ * Texto de la respuesta de un runtime de AgentCore. El contrato lo define cada agente, así que se aceptan
+ * los formatos comunes: SSE («data: …» por línea), JSON con result/response/output/text/message/content, o texto plano.
+ */
+export function textoDeRuntime(cuerpo: string, contentType = ''): string {
+  const deValor = (v: unknown, prof = 0): string => {
+    if (prof > 6 || v === null || v === undefined) return '';
+    if (typeof v === 'string') return v;
+    if (Array.isArray(v)) return v.map((x) => deValor(x, prof + 1)).join('');
+    if (typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      for (const k of ['text', 'result', 'response', 'output', 'message', 'content', 'answer', 'completion', 'data', 'delta']) {
+        if (k in o) { const t = deValor(o[k], prof + 1); if (t) return t; }
+      }
+    }
+    return '';
+  };
+  const parse = (s: string) => { try { return deValor(JSON.parse(s)); } catch { return s; } };
+  const t = cuerpo.trim();
+  if (contentType.includes('event-stream') || /^data:/m.test(t)) {
+    return t.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => parse(l.slice(5).trim())).join('');
+  }
+  return parse(t);
 }
 
 export interface OpcionesInvocacion {
@@ -76,6 +102,27 @@ export class AgentcoreService {
         .catch((e) => this.log.warn(`No se pudo auditar la prueba de AgentCore: ${mensajeSeguro(e)}`));
 
     try {
+      if (esArnRuntime(dto.arn)) {
+        // Runtime de AgentCore: InvokeAgentRuntime con un JSON {"prompt": …} (contrato estándar de BedrockAgentCoreApp).
+        const salida = await this.client(opciones).send(
+          new InvokeAgentRuntimeCommand({
+            agentRuntimeArn: dto.arn,
+            ...(dto.qualifier ? { qualifier: dto.qualifier } : {}),
+            runtimeSessionId: sessionId,
+            runtimeUserId: userId,
+            contentType: 'application/json',
+            accept: 'application/json, text/event-stream',
+            payload: new TextEncoder().encode(JSON.stringify({ prompt: dto.message, sessionId })),
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          } as any),
+          { abortSignal: AbortSignal.timeout(AGENTCORE_TIMEOUT_MS) },
+        );
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const cuerpo = (salida as any).response ? await (salida as any).response.transformToString() : '';
+        const texto = textoDeRuntime(String(cuerpo).slice(0, MAX_TEXTO * 4), String(salida.contentType ?? ''));
+        await registrar('ok');
+        return { text: texto.trim().slice(0, MAX_TEXTO), sessionId, latencyMs: Date.now() - inicio };
+      }
       const salida = await this.client(opciones).send(
         new InvokeHarnessCommand({
           harnessArn: dto.arn,
