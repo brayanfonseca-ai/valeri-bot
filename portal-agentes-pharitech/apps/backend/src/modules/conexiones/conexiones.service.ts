@@ -343,14 +343,24 @@ export class ConexionesService {
       const j = (await res.json().catch(() => ({}))) as { data?: { whatsapp_business_api_data?: { name?: string; id?: string }; override_callback_uri?: string }[]; error?: { message?: string } };
       if (!res.ok || j.error) return { ok: false, aviso: `No se pudo revisar la suscripción del webhook en Meta: ${this.limpiar(String(j.error?.message ?? `HTTP ${res.status}`), token).slice(0, 160)}` };
       const apps = (j.data ?? []).map((a) => ({ app: a.whatsapp_business_api_data?.name ?? a.whatsapp_business_api_data?.id ?? 'app', destino: a.override_callback_uri ?? '' }));
+      // Números de la misma cuenta: si se cambia la URL de la cuenta, TODOS estos números cambian de destino.
+      let numerosCuenta: string[] = [];
+      try {
+        const rn = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(waba)}/phone_numbers?fields=display_phone_number,verified_name`, {
+          headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(META_TIMEOUT_MS),
+        });
+        const jn = (await rn.json().catch(() => ({}))) as { data?: { id?: string; display_phone_number?: string; verified_name?: string }[] };
+        numerosCuenta = (jn.data ?? []).map((n) => `${n.display_phone_number ?? '?'} (${n.verified_name ?? 'sin nombre'}, id ${n.id ?? '?'})`);
+      } catch { /* informativo */ }
+      const nota = numerosCuenta.length ? ` Números de esta cuenta: ${numerosCuenta.join('; ')}.` : '';
       if (!apps.length) {
         return { ok: false, apps, aviso: 'La cuenta de WhatsApp NO tiene ninguna app suscrita: Meta no está enviando los mensajes a ningún webhook. En Meta for Developers abra la app → WhatsApp → Configuración de la API y pulse «Suscribir webhooks» (o «Suscribirse») para esta cuenta.' };
       }
       const conDestino = apps.filter((a) => a.destino);
       if (conDestino.length && !conDestino.some((a) => a.destino.includes(ruta))) {
-        return { ok: false, apps, aviso: `La cuenta envía los mensajes a otra URL (${conDestino.map((a) => a.destino).join(', ')}), no a la de esta conexión (${ruta}).` };
+        return { ok: false, apps, numerosCuenta, aviso: `La cuenta envía los mensajes a otra URL (${conDestino.map((a) => a.destino).join(', ')}), no a la de esta conexión (${ruta}).${nota}` };
       }
-      return { ok: true, apps, aviso: `Suscripción activa (${apps.map((a) => a.app).join(', ')}). Revise que la URL del webhook de esa app sea la de esta conexión y que el campo «messages» esté suscrito.` };
+      return { ok: true, apps, numerosCuenta, aviso: `Suscripción activa (${apps.map((a) => a.app).join(', ')}). Revise que la URL del webhook de esa app sea la de esta conexión y que el campo «messages» esté suscrito.${nota}` };
     } catch (e) {
       return { ok: false, aviso: `No se pudo revisar la suscripción del webhook en Meta: ${this.limpiar(mensajeSeguro(e), token).slice(0, 160)}` };
     }
