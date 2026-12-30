@@ -20,6 +20,12 @@ export class SaveFlowDto {
   baseVersion?: number;
 }
 
+/** Body (opcional) de POST /admin/desarrollo/flujos/:agentId/publicar. Sin nota se publica igual que antes. */
+export class PublishFlowDto {
+  @IsOptional() @IsString() @MaxLength(200)
+  nota?: string;
+}
+
 /** Body de POST /admin/desarrollo/flujos/:agentId/validar. Sin definicion se valida el borrador guardado. */
 export class ValidateFlowDto {
   @IsOptional() @IsObject()

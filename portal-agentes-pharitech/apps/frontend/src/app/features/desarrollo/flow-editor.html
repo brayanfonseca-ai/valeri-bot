@@ -55,6 +55,7 @@
               <span class="num">#{{ v.numero }}</span>
               <span class="tag" [class.tone-green]="v.tipo === 'PUBLICADA'" [class.tone-orange]="v.tipo === 'COPIA_PREVIA'" [class.dim]="v.tipo !== 'PUBLICADA' && v.tipo !== 'COPIA_PREVIA'">{{ tipoVersion[v.tipo] ?? v.tipo }}</span>
               <span class="meta">{{ fechaCorta(v.fecha) }} · {{ v.autorNombre || v.autor }} · {{ v.nodos }} nodos@if (v.nota) { · {{ v.nota }} }</span>
+              <button type="button" class="btn-ghost mini" (click)="compararVersion(v)" [disabled]="cmpCarga() !== null">{{ cmpCarga() === v.numero ? 'Comparando…' : 'Comparar con la actual' }}</button>
               <button type="button" class="btn-ghost mini" (click)="restaurarVersion(v)">Restaurar</button>
             </li>
           } @empty { @if (!historialCarga()) { <li class="muted">Aún no hay versiones registradas.</li> } }
@@ -358,13 +359,47 @@
     <div class="modal-back" (click)="closePublish()">
       <div class="modal" role="dialog" aria-modal="true" aria-label="Publicar flujo" (click)="$event.stopPropagation()">
         <h3>Publicar «{{ a.name }}»</h3>
-        <p class="hint-box">Publicar crea estas habilidades en el portal; luego se pueden activar o suspender como las demás. No se elimina ni se archiva nada.</p>
         @if (!pubResult()) {
+          <ol class="wiz" aria-label="Pasos para publicar">
+            <li [class.on]="pubPaso() === 1" [class.hecho]="pubPaso() > 1"><button type="button" (click)="irPaso(1)">1 · Revisión</button></li>
+            <li [class.on]="pubPaso() === 2" [class.hecho]="pubPaso() > 2"><button type="button" (click)="irPaso(2)" [disabled]="!pubVal() || pubBloqueos().length > 0">2 · Cambios</button></li>
+            <li [class.on]="pubPaso() === 3"><button type="button" (click)="irPaso(3)" [disabled]="!pubVal() || pubBloqueos().length > 0">3 · Confirmar</button></li>
+          </ol>
+        }
+        @if (!pubResult() && pubPaso() === 1) {
+          <p class="hint-box">El servidor revisa el flujo actual con las mismas reglas del editor y las de publicar. Si hay errores, corrígelos antes de seguir.</p>
+          @if (pubValBusy()) { <p class="muted">Validando en el servidor…</p> }
+          @if (pubValError()) { <p class="msg err" role="alert">{{ pubValError() }}</p> }
+          @if (pubVal(); as v) {
+            @if (pubBloqueos().length) {
+              <h4>Errores que impiden publicar ({{ pubBloqueos().length }})</h4>
+              <ul class="msg err wiz-list" role="alert">@for (e of pubBloqueos(); track $index) { <li>{{ e }}</li> }</ul>
+            } @else {
+              <p class="msg okm" role="status">✓ El servidor no encontró errores.</p>
+            }
+            @if (v.avisos.length) {
+              <h4>Avisos ({{ v.avisos.length }}) · no impiden publicar</h4>
+              <ul class="wiz-list avisos">@for (w of v.avisos; track $index) { <li>{{ w.text }}</li> }</ul>
+            }
+          }
+          <div class="actions">
+            <button type="button" class="btn-ghost mini" (click)="closePublish()">Cancelar</button>
+            <button type="button" class="btn-ghost mini" (click)="validarServidor()" [disabled]="pubValBusy()">Validar de nuevo</button>
+            <button type="button" class="btn-grad small" (click)="irPaso(2)" [disabled]="pubValBusy() || !pubVal() || pubBloqueos().length > 0">Siguiente: cambios</button>
+          </div>
+        }
+        @if (!pubResult() && pubPaso() === 2) {
+          <h4>Cambios en el flujo</h4>
+          @if (pubDiffBusy()) { <p class="muted">Comparando con la última versión publicada…</p> }
+          @if (pubDiff(); as pd) {
+            <p class="muted">{{ pd.base ? 'Comparado con la versión publicada #' + pd.base + ' del historial.' : 'Primera publicación: todo el flujo es nuevo.' }} {{ resumenDiff(pd.diff) }}</p>
+            <ng-container *ngTemplateOutlet="vistaDiff; context: { $implicit: pd.diff }" />
+          }
           <section>
-            <h4>Se crearán ({{ capsView().nuevas.length }})</h4>
+          <h4>Habilidades · se crearán ({{ capsView().nuevas.length }})</h4>
             @for (c of capsView().nuevas; track c.codigo) { <p class="row"><b>{{ c.nombre }}</b> <code>{{ c.codigo }}</code> <span class="badge-new">Nueva</span></p> }
             @if (!capsView().nuevas.length) { <p class="muted">Ninguna: todas ya existen.</p> }
-            <h4>Ya existen ({{ capsView().existentes.length }})</h4>
+            <h4>Habilidades · se actualizan o ya existen ({{ capsView().existentes.length }})</h4>
             @for (c of capsView().existentes; track c.codigo) { <p class="row"><b>{{ c.nombre }}</b> <code>{{ c.codigo }}</code> <span class="badge-ok">{{ c.ref }} · {{ c.estado }}</span></p> }
             @if (capsView().huerfanas.length) {
               <h4>Advertencia: ya no están en el flujo ({{ capsView().huerfanas.length }})</h4>
@@ -374,10 +409,23 @@
           </section>
           @if (pubError().length) { <ul class="msg err" role="alert">@for (e of pubError(); track $index) { <li>{{ e }}</li> }</ul> }
           <div class="actions">
-            <button type="button" class="btn-ghost mini" (click)="closePublish()">Cancelar</button>
+            <button type="button" class="btn-ghost mini" (click)="irPaso(1)">Atrás</button>
+            <button type="button" class="btn-grad small" (click)="irPaso(3)">Siguiente: confirmar</button>
+          </div>
+        }
+        @if (!pubResult() && pubPaso() === 3) {
+          <p class="hint-box">Publicar crea o actualiza las habilidades en el portal; luego se pueden activar o suspender como las demás. No se elimina ni se archiva nada.@if (dirty() || !version()) { Antes se guardan tus cambios. }</p>
+          <label class="fld"><span>Nota de la publicación (opcional)</span>
+            <textarea class="input" rows="2" maxlength="200" [ngModel]="pubNota()" (ngModelChange)="pubNota.set($event)" placeholder="Qué cambia en esta versión (se ve en el Historial)"></textarea>
+          </label>
+          @if (pubError().length) { <ul class="msg err" role="alert">@for (e of pubError(); track $index) { <li>{{ e }}</li> }</ul> }
+          <div class="actions">
+            <button type="button" class="btn-ghost mini" (click)="irPaso(2)" [disabled]="pubBusy()">Atrás</button>
+            <button type="button" class="btn-ghost mini" (click)="closePublish()" [disabled]="pubBusy()">Cancelar</button>
             <button type="button" class="btn-grad small" (click)="confirmPublish()" [disabled]="pubBusy()">{{ pubBusy() ? 'Publicando…' : 'Confirmar y publicar' }}</button>
           </div>
-        } @else {
+        }
+        @if (pubResult()) {
           @let r = pubResult()!;
           <p class="msg okm" role="status">Publicado (versión {{ r.version }}): {{ r.creadas.length }} creada(s), {{ r.actualizadas.length }} actualizada(s), {{ r.sinCambios.length }} sin cambios, {{ r.huerfanas.length }} huérfana(s).</p>
           @for (c of r.creadas; track c.codigo) { <p class="row"><b>{{ c.nombre }}</b> <code>{{ c.codigo }}</code> <span class="badge-ok">{{ c.ref }} · {{ c.estado }}</span></p> }
@@ -390,6 +438,51 @@
       </div>
     </div>
   }
+
+  <!-- Comparar una versión del historial con el flujo actual -->
+  @if (cmp(); as c) {
+    <div class="modal-back" (click)="cmp.set(null)">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Comparar versiones" (click)="$event.stopPropagation()">
+        <h3>Versión #{{ c.numero }} ({{ c.tipo }}) → actual</h3>
+        <p class="hint-box">Cambios desde la versión #{{ c.numero }} hasta el flujo que tienes abierto (incluye lo que aún no guardaste). Mover bloques en el lienzo no cuenta como cambio. {{ resumenDiff(c.diff) }}</p>
+        <ng-container *ngTemplateOutlet="vistaDiff; context: { $implicit: c.diff }" />
+        <div class="actions"><button type="button" class="btn-ghost mini" (click)="cmp.set(null)">Cerrar</button></div>
+      </div>
+    </div>
+  }
+
+  <ng-template #vistaDiff let-d>
+    <div class="diff">
+      @if (d.igual) { <p class="muted">No hay cambios de contenido.</p> }
+      @if (d.agregados.length) {
+        <h4>Bloques nuevos ({{ d.agregados.length }})</h4>
+        @for (x of d.agregados; track x.id) { <p class="row d-add"><span aria-hidden="true">+</span> <b>{{ x.titulo }}</b> <small class="muted">{{ x.tipo }}</small></p> }
+      }
+      @if (d.eliminados.length) {
+        <h4>Bloques eliminados ({{ d.eliminados.length }})</h4>
+        @for (x of d.eliminados; track x.id) { <p class="row d-del"><span aria-hidden="true">−</span> <b>{{ x.titulo }}</b> <small class="muted">{{ x.tipo }}</small></p> }
+      }
+      @if (d.cambiados.length) {
+        <h4>Bloques cambiados ({{ d.cambiados.length }})</h4>
+        @for (x of d.cambiados; track x.id) {
+          <div class="d-cambio">
+            <p class="row"><b>{{ x.titulo }}</b> <small class="muted">{{ x.tipo }}</small></p>
+            @for (f of x.campos; track f.campo) {
+              <p class="d-campo"><span class="d-etq">{{ f.etiqueta }}:</span> <span class="d-antes">{{ f.antes || '(vacío)' }}</span> → <span class="d-despues">{{ f.despues || '(vacío)' }}</span></p>
+            }
+          </div>
+        }
+      }
+      @if (d.conexionesAgregadas.length) {
+        <h4>Conexiones nuevas ({{ d.conexionesAgregadas.length }})</h4>
+        @for (x of d.conexionesAgregadas; track $index) { <p class="row d-add"><span aria-hidden="true">+</span> {{ x.desde }} · «{{ x.salida }}» → {{ x.hacia }}</p> }
+      }
+      @if (d.conexionesEliminadas.length) {
+        <h4>Conexiones quitadas ({{ d.conexionesEliminadas.length }})</h4>
+        @for (x of d.conexionesEliminadas; track $index) { <p class="row d-del"><span aria-hidden="true">−</span> {{ x.desde }} · «{{ x.salida }}» → {{ x.hacia }}</p> }
+      }
+    </div>
+  </ng-template>
 
   <!-- Guardar como plantilla -->
   @if (tplOpen()) {

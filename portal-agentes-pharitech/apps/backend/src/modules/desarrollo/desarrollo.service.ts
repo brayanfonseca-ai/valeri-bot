@@ -244,7 +244,7 @@ export class DesarrolloService {
    * Publica el flujo: valida, extrae las capacidades y crea/actualiza habilidades con el SERVICIO de habilidades.
    * Nunca elimina ni archiva: las que ya no están en el flujo se devuelven como `huerfanas`. Idempotente.
    */
-  async publicar(agentId: string, actorRef: string, userId: string) {
+  async publicar(agentId: string, actorRef: string, userId: string, nota?: string) {
     const actor = (actorRef || 'desconocido').slice(0, 16);
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, ref: true } });
     if (!agent) throw new NotFoundException('Agente no encontrado.');
@@ -308,7 +308,7 @@ export class DesarrolloService {
         },
         tx,
       );
-      await this.registrarVersion(tx, agentId, 'PUBLICADA', f.nombre, nueva as Prisma.InputJsonValue, actor, `Publicación ${version}`);
+      await this.registrarVersion(tx, agentId, 'PUBLICADA', f.nombre, nueva as Prisma.InputJsonValue, actor, `Publicación ${version}${nota?.trim() ? ` · ${nota.trim()}` : ''}`);
     });
     return { creadas, actualizadas, sinCambios, huerfanas, version };
   }

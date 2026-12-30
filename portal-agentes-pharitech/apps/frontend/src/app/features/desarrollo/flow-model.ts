@@ -6,7 +6,7 @@
 
 export type NodeType =
   | 'webhook' | 'meta' | 'canal' | 'mensaje' | 'menu' | 'pregunta' | 'condicion' | 'habilidad' | 'agente_ia' | 'escalar' | 'fin'
-  | 'otp' | 'servicio' | 'documento' | 'fecha' | 'temporizador' | 'nota';
+  | 'otp' | 'servicio' | 'documento' | 'fecha' | 'temporizador' | 'nota' | 'subflujo';
 
 /** Fila del menú. desc es la descripción que ve el cliente; 
 estringida = solo se muestra a números autorizados. */
@@ -40,7 +40,7 @@ export interface FlowDef {
 export interface FieldDef {
   key: string;
   label: string;
-  kind: 'text' | 'textarea' | 'select' | 'secretVar' | 'skill';
+  kind: 'text' | 'textarea' | 'select' | 'secretVar' | 'skill' | 'plantilla';
   required?: boolean;
   placeholder?: string;
   help?: string;
@@ -307,6 +307,15 @@ export const NODE_SPECS: Record<NodeType, NodeSpec> = {
     fields: [{ key: 'minutos', label: 'Minutos de silencio', kind: 'text', required: true, placeholder: '10' }],
     defaults: () => ({ minutos: '10' }),
   },
+  subflujo: {
+    type: 'subflujo', label: 'Subflujo', group: 'Lógica', icon: 'branch', color: '#0d9488', hasInput: true,
+    help: 'Reutiliza una plantilla como un paso más: la conversación sigue por los pasos de la plantilla (desde su Inicio) y, cuando la plantilla llega a su Fin, vuelve aquí y sigue por «Al terminar». Se pueden anidar hasta 3 subflujos y una plantilla no puede incluirse a sí misma.',
+    fields: [
+      { key: 'plantillaId', label: 'Plantilla', kind: 'plantilla', required: true, help: 'Elige una plantilla de Desarrollo > Plantillas. Queda fijada la versión que eliges.' },
+      { key: 'plantillaVersion', label: 'Versión de la plantilla', kind: 'text', placeholder: 'Vacío = la vigente', avanzado: true, help: 'Número de versión fija de la plantilla. Vacío usa siempre la versión vigente.' },
+    ],
+    defaults: () => ({ plantillaId: '', plantillaVersion: '', plantillaNombre: '' }),
+  },
   nota: {
     type: 'nota', label: 'Nota / Grupo', group: 'Anotación', icon: 'menu', color: '#64748b', hasInput: false,
     help: 'Solo una anotación visual: un recuadro con título y texto para agrupar y explicar pasos. No hace nada en el flujo ni se puede conectar.',
@@ -350,6 +359,7 @@ export function outputsOf(n: FlowNode): PortDef[] {
     case 'otp': return [{ id: 'ok', label: 'Verificado' }, { id: 'incorrecto', label: 'Código incorrecto' }, { id: 'vencido', label: 'Código vencido' }, { id: 'bloqueado', label: 'Bloqueado' }];
     case 'servicio': return [{ id: 'ok', label: 'Correcto' }, { id: 'sin_datos', label: 'Sin datos' }, { id: 'error', label: 'Error del servicio' }];
     case 'temporizador': return [{ id: 'vencio', label: 'Al vencer' }];
+    case 'subflujo': return [{ id: 'out', label: 'Al terminar' }];
     case 'fin': case 'nota': return [];
     default: return [{ id: 'out', label: 'Siguiente' }];
   }

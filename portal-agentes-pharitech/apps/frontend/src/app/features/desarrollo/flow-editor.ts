@@ -1,4 +1,5 @@
 import { Component, ElementRef, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
@@ -7,17 +8,19 @@ import { Icon } from '../../shared/icon';
 import { msgOf } from './desarrollo';
 import {
   CAMPOS_VINCULADOS, CANAL_TIPOS, Capacidad, ConexionDisponible, FlowConn, datosAwsDeConexion, datosDeConexion, datosWebhookDeConexion, nodoParaConexion, refrescarConexiones, FlowDef, FlowNode, FieldDef, HEAD_H, MAX_NODOS, MAX_OPCIONES_MENU, NODE_SPECS, NODE_W, NOTE_COLORS, NodeType, PALETTE_GROUPS,
-  extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, esSoloAgente, slugCodigo, uid, validate,
+  Issue, extraerCapacidades, fieldVisible, inPortPos, newNode, nodeHeight, nodeTitle, nodeWidth, normalizeFlow, outPortPos, outputsOf, flujoInicial, esSoloAgente, slugCodigo, uid, validate,
 } from './flow-model';
 import { AgentePendiente, CODIGO_OTP_SIMULADO, FlowSim, SimMemoria, SimResultado, SimWait, esArnReal, nuevaMemoria } from './flow-sim';
 import { CasoPrueba, MAX_CASOS, OpcionesCaso, PasoCaso, ResultadoCaso, ejecutarCaso, nuevoCaso, varsDePrueba } from './flow-casos';
 import { COMPANIES } from '../../core/catalog';
+import { FLUJO_VACIO, FlowDiff, diffFlujos, resumenDiff } from './flow-diff';
 import { DESPLAZAMIENTO_PEGAR, Historial, Portapapeles, claveContenido, copiarSeleccion, escribiendoEn, nodosEnRect, pegarPortapapeles } from './flow-historial';
 
 interface ChatMsg { from: 'bot' | 'user' | 'sys'; text: string; }
 interface SkillInfo { codigo: string; nombre: string; estado: string; ref: string; origen: string; }
 interface PubItem { codigo: string; nombre: string; ref: string; estado?: string; }
 interface PubResult { creadas: PubItem[]; actualizadas: PubItem[]; sinCambios: PubItem[]; huerfanas: PubItem[]; version: number; }
+interface ValidacionServidor { errores: Issue[]; avisos: Issue[]; erroresPublicacion: string[]; }
 interface VersionResumen { id: string; numero: number; tipo: string; nombre: string; nota: string; nodos: number; autor: string; autorNombre: string | null; fecha: string; }
 const TIPO_VERSION: Record<string, string | undefined> = {
   MIGRACION: 'Inicial', GUARDADO: 'Guardado', PUBLICADA: 'Publicada', COPIA_PREVIA: 'Copia de seguridad', PLANTILLA: 'Desde plantilla', RESTAURADA: 'Restaurada',
@@ -36,7 +39,7 @@ type Drag =
 /** Pantalla 2 del estudio: lienzo de nodos + paleta + configuracion + prueba simulada (solo en el navegador). */
 @Component({
   selector: 'ph-flow-editor',
-  imports: [FormsModule, Icon, RouterLink, ConfirmDialog],
+  imports: [FormsModule, Icon, RouterLink, ConfirmDialog, NgTemplateOutlet],
   templateUrl: './flow-editor.html',
   styleUrl: './flow-editor.scss',
 })
@@ -586,10 +589,70 @@ export class FlowEditor implements OnInit {
     if (this.errors().length) { this.notice.set({ ok: false, text: 'Corrige los errores del flujo antes de publicar.' }); return; }
     this.pubError.set([]);
     this.pubResult.set(null);
+    this.pubDiff.set(null);
+    this.pubNota.set('');
+    this.pubPaso.set(1);
     this.pubOpen.set(true);
     void this.loadSkills(this.agent()!.id);
+    void this.validarServidor();
   }
   protected closePublish() { this.pubOpen.set(false); }
+  /** Paso del asistente: 1 Revisión (validación del servidor), 2 Cambios, 3 Confirmar. */
+  protected readonly pubPaso = signal<1 | 2 | 3>(1);
+  protected readonly pubVal = signal<ValidacionServidor | null>(null);
+  protected readonly pubValBusy = signal(false);
+  protected readonly pubValError = signal('');
+  protected readonly pubDiff = signal<{ diff: FlowDiff; base: number | null } | null>(null);
+  protected readonly pubDiffBusy = signal(false);
+  protected readonly pubNota = signal('');
+  /** Errores que bloquean la publicación según el servidor. */
+  protected readonly pubBloqueos = computed(() => {
+    const v = this.pubVal();
+    return v ? [...v.errores.map((i) => i.text), ...v.erroresPublicacion] : [];
+  });
+  protected readonly resumenDiff = resumenDiff;
+  private defParaServidor() { const d = this.def(); return { nodes: d.nodes, connections: d.connections, view: d.view }; }
+  /** Paso 1: el servidor valida el flujo actual con las mismas reglas del editor más las de publicar. */
+  protected async validarServidor() {
+    const a = this.agent();
+    if (!a) return;
+    this.pubValBusy.set(true);
+    this.pubValError.set('');
+    this.pubVal.set(null);
+    try {
+      const r = await this.api.post<{ data: ValidacionServidor }>(`/admin/desarrollo/flujos/${a.id}/validar`, { definicion: this.defParaServidor() });
+      this.pubVal.set({ errores: r.data.errores ?? [], avisos: r.data.avisos ?? [], erroresPublicacion: r.data.erroresPublicacion ?? [] });
+    } catch (e) {
+      this.pubValError.set(msgOf(e, 'No se pudo validar el flujo en el servidor.'));
+    } finally {
+      this.pubValBusy.set(false);
+    }
+  }
+  /** Paso 2: diferencias contra la última versión PUBLICADA (o contra un flujo vacío si nunca se publicó). */
+  private async cargarDiffPublicada() {
+    const a = this.agent();
+    if (!a) return;
+    this.pubDiffBusy.set(true);
+    this.pubDiff.set(null);
+    try {
+      const vs = (await this.api.get<{ data: VersionResumen[] }>(`/admin/desarrollo/flujos/${a.id}/versiones`)).data;
+      const ultima = vs.filter((v) => v.tipo === 'PUBLICADA').sort((x, y) => y.numero - x.numero)[0];
+      let base: FlowDef = FLUJO_VACIO;
+      if (ultima) base = (await this.api.get<{ data: { definicion: FlowDef } }>(`/admin/desarrollo/flujos/${a.id}/versiones/${ultima.numero}`)).data.definicion;
+      this.pubDiff.set({ diff: diffFlujos(base, this.def()), base: ultima?.numero ?? null });
+    } catch (e) {
+      this.pubError.set([msgOf(e, 'No se pudo cargar la última versión publicada para comparar.')]);
+    } finally {
+      this.pubDiffBusy.set(false);
+    }
+  }
+  protected irPaso(p: 1 | 2 | 3) {
+    if (p > 1 && (this.pubValBusy() || !this.pubVal() || this.pubBloqueos().length)) return;
+    this.pubError.set([]);
+    this.pubPaso.set(p);
+    if (p === 1) void this.validarServidor();
+    if (p === 2 && !this.pubDiff()) void this.cargarDiffPublicada();
+  }
   protected async confirmPublish() {
     const a = this.agent();
     if (!a) return;
@@ -600,7 +663,8 @@ export class FlowEditor implements OnInit {
         await this.save();
         if (this.dirty()) { this.pubError.set(['No se pudo guardar el flujo antes de publicar.']); return; }
       }
-      const r = await this.api.post<{ data: PubResult }>(`/admin/desarrollo/flujos/${a.id}/publicar`, {});
+      const nota = this.pubNota().trim().slice(0, 200);
+      const r = await this.api.post<{ data: PubResult }>(`/admin/desarrollo/flujos/${a.id}/publicar`, nota ? { nota } : {});
       this.pubResult.set(r.data);
       this.publicada.set(r.data.version);
       this.publicacion = { version: r.data.version, at: new Date().toISOString(), by: '', habilidades: [...r.data.creadas, ...r.data.actualizadas].map((h) => ({ codigo: h.codigo, origen: 'creada' as const })).concat(r.data.sinCambios.map((h) => ({ codigo: h.codigo, origen: 'creada' as const }))) };
@@ -765,7 +829,7 @@ export class FlowEditor implements OnInit {
     if (this.loading() || !this.agent() || ev.defaultPrevented || ev.isComposing) return;
     const t = ev.target as HTMLElement | null;
     // Nunca mientras se escribe (campos, listas, texto editable o el chat de «Probar flujo»), ni dentro de diálogos.
-    if (escribiendoEn(t) || t?.closest?.('dialog, [role="dialog"], [role="alertdialog"]') || this.pubOpen() || this.tplOpen()) return;
+    if (escribiendoEn(t) || t?.closest?.('dialog, [role="dialog"], [role="alertdialog"]') || this.pubOpen() || this.tplOpen() || this.cmp()) return;
     const k = ev.key.toLowerCase();
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
       if (k === 'z' && !ev.shiftKey) this.undo();
@@ -1069,6 +1133,23 @@ export class FlowEditor implements OnInit {
       this.notice.set({ ok: true, text: `Versión ${v.numero} restaurada como borrador. Revísala y guarda o publica cuando esté lista.` });
     } catch (e) {
       this.notice.set({ ok: false, text: msgOf(e, 'No se pudo restaurar la versión.') });
+    }
+  }
+
+  /** «Comparar con la actual»: diferencias entre una versión del historial y el flujo que está en el editor. */
+  protected readonly cmp = signal<{ numero: number; tipo: string; diff: FlowDiff } | null>(null);
+  protected readonly cmpCarga = signal<number | null>(null);
+  protected async compararVersion(v: VersionResumen) {
+    const a = this.agent();
+    if (!a) return;
+    this.cmpCarga.set(v.numero);
+    try {
+      const r = await this.api.get<{ data: { definicion: FlowDef } }>(`/admin/desarrollo/flujos/${a.id}/versiones/${v.numero}`);
+      this.cmp.set({ numero: v.numero, tipo: TIPO_VERSION[v.tipo] ?? v.tipo, diff: diffFlujos(r.data.definicion, this.def()) });
+    } catch (e) {
+      this.notice.set({ ok: false, text: msgOf(e, 'No se pudo cargar la versión para comparar.') });
+    } finally {
+      this.cmpCarga.set(null);
     }
   }
 

@@ -188,3 +188,43 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   dt { margin: 0; } dd { margin: 0; font-size: 13px; }
   kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--jan-border); border-bottom-width: 2px; border-radius: 5px; background: var(--jan-surface-alt); color: var(--jan-text); font: 600 12px/1.5 monospace; white-space: nowrap; }
   small { display: block; margin-top: 10px; color: var(--jan-muted); } }
+
+/* ---- Fase 3: paneles del editor ---- */
+.palette h4 { margin: 8px 0 2px; }
+.pal-grupo { display: flex; align-items: center; gap: 4px; width: 100%; padding: 2px 0; background: none; border: 0; cursor: pointer; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; text-align: left;
+  .flecha { width: 12px; display: inline-block; } &:hover { color: var(--jan-text); } }
+.cfg-tabs { display: flex; gap: 2px; margin: 0 0 10px; border-bottom: 1px solid var(--jan-border);
+  button { flex: 1; padding: 6px 4px; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--jan-muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  button.on { color: var(--jan-text); border-bottom-color: var(--jan-brand-gold, #d4a017); }
+  .cnt { display: inline-block; min-width: 16px; padding: 0 5px; border-radius: 999px; font-size: 10.5px; background: var(--jan-surface-alt); color: var(--jan-text); border: 1px solid var(--jan-border); }
+  .cnt.e { background: var(--jan-danger-bg); color: var(--jan-danger-text); border-color: var(--jan-danger-text); } }
+.cfg-sec { margin-bottom: 10px; font-size: 12.5px;
+  .salida { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px solid var(--jan-border); }
+  .s-lbl { font-weight: 600; color: var(--jan-text); }
+  .link { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font: inherit; color: var(--jan-text); text-decoration: underline; }
+  .s-sin { color: var(--jan-muted); font-style: italic; }
+  .s-aviso { margin: 8px 0 0; padding: 6px 8px; border-radius: var(--jan-radius-sm); border: 1px dashed var(--jan-border); color: var(--jan-muted); }
+  .prob { margin: 0 0 6px; padding: 6px 8px; border-radius: var(--jan-radius-sm); border: 1px solid var(--jan-border); background: var(--jan-surface-alt); color: var(--jan-text); line-height: 1.35; }
+  .prob.e { background: var(--jan-danger-bg); color: var(--jan-danger-text); border-color: var(--jan-danger-text); } }
+/* ---- Fase 6: comparar versiones y asistente de publicación ---- */
+.wiz { display: flex; gap: 6px; list-style: none; margin: 0 0 12px; padding: 0;
+  li { flex: 1; }
+  button { width: 100%; padding: 6px 8px; border-radius: 999px; border: 1px solid var(--jan-border); background: var(--jan-surface-alt); color: var(--jan-muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  li.on button { color: var(--jan-text); border-color: var(--jan-brand-gold, #d4a017); background: color-mix(in srgb, var(--jan-brand-gold, #d4a017) 16%, var(--jan-surface)); }
+  li.hecho button { color: var(--jan-text); } }
+.wiz-list { margin: 4px 0; padding: 6px 10px 6px 26px; font-size: 12.5px; li { margin: 2px 0; } }
+.wiz-list.avisos { border: 1px solid var(--jan-border); border-radius: var(--jan-radius-sm); background: var(--jan-surface-alt); color: var(--jan-text); }
+.diff { font-size: 13px;
+  .d-add > span { color: #16a34a; font-weight: 800; }
+  .d-del > span { color: var(--jan-danger-text); font-weight: 800; }
+  .d-cambio { border: 1px solid var(--jan-border); border-radius: var(--jan-radius-sm); padding: 4px 10px; margin: 4px 0; background: var(--jan-surface-alt); }
+  .d-campo { margin: 2px 0 2px 8px; font-size: 12.5px; word-break: break-word; }
+  .d-etq { color: var(--jan-muted); }
+  .d-antes { text-decoration: line-through; color: var(--jan-danger-text); }
+  .d-despues { color: var(--jan-text); font-weight: 600; } }
+/* Bloque al que no llega ninguna conexión: marca discreta */
+.node.suelto:not(.sel):not(.err) { border-style: dashed; }
+.nsuelto { position: absolute; top: -9px; left: 10px; z-index: 3; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 16px;
+  color: var(--jan-muted); background: var(--jan-surface); border: 1px dashed var(--jan-border); pointer-events: none; }
+.nactivo { position: absolute; bottom: -10px; left: 10px; z-index: 3; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 16px; color: #fff; background: #16a34a; pointer-events: none; }
