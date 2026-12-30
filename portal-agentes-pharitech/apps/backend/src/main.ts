@@ -15,7 +15,13 @@ async function bootstrap() {
   // Detrás de un único proxy (Caddy): req.ip es la IP real del cliente (límite de intentos de login por IP).
   app.set('trust proxy', 1);
   // Lotes de ingesta (hasta 200 eventos con traza de ~50 KB): el limite por defecto de Express (100 KB) no alcanza.
-  app.useBodyParser('json', { limit: '2mb' });
+  app.useBodyParser('json', {
+    limit: '2mb',
+    // Cuerpo crudo SOLO para el webhook del canal WhatsApp (firma X-Hub-Signature-256 de Meta).
+    verify: (req: { url?: string; rawBody?: Buffer }, _res: unknown, buf: Buffer) => {
+      if (req.url?.startsWith('/api/v1/canal/whatsapp/')) req.rawBody = Buffer.from(buf);
+    },
+  });
   app.setGlobalPrefix('api/v1');
   // CORS abierto SOLO para desarrollo local (demo). Pendiente (B02): restringir a origenes aprobados.
   app.enableCors({ origin: true, credentials: true });

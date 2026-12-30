@@ -1375,10 +1375,17 @@ export class FlowEditor implements OnInit {
       if (f.kind === 'secretVar') { const v = String(n.data[f.key] ?? '').trim(); if (v) secretos.add(v); }
     }
     const habilidades = extraerCapacidades(this.def()).map((c) => ({ codigo: c.codigo, nombre: c.nombre, existe: this.skills().includes(c.codigo) }));
+    // Canal WhatsApp vinculado a una conexión: webhook genérico del portal (activo), en lugar de la ruta de la Entrada.
+    const canalConexion = webhookActivo ? '' : (nodes
+      .filter((n) => n.type === 'meta' || n.type === 'canal')
+      .map((n) => /^CONEXION:([A-Za-z0-9_-]+)$/.exec(String(n.data['tokenVar'] ?? '').trim())?.[1] ?? '')
+      .find(Boolean) ?? '');
+    const webhookCanal = canalConexion ? `/api/v1/canal/whatsapp/${canalConexion}/webhook` : '';
     return {
       agente: a, version: this.version(), publicada: this.publicada(), origin,
-      callback: webhookActivo ? origin + webhookActivo : rutaEntrada ? origin + rutaEntrada : '',
-      callbackActivo: !!webhookActivo,
+      callback: webhookActivo ? origin + webhookActivo : webhookCanal ? origin + webhookCanal : rutaEntrada ? origin + rutaEntrada : '',
+      callbackActivo: !!webhookActivo || !!webhookCanal,
+      canalConexion,
       verifyVar: String(entrada?.data['verifyTokenVar'] ?? '') || 'META_VERIFY_TOKEN',
       canales, agentes, secretos: [...secretos], habilidades,
       api: a ? [

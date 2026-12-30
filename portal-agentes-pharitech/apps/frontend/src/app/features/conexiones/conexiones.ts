@@ -148,6 +148,16 @@ export class Conexiones implements OnInit {
     return TIPOS[c.tipo].campos.filter((f) => !f.secreto && c.config[f.key]).map((f) => ({ k: f.label, v: f.key === 'modo' ? (f.opciones?.find((o) => o.value === c.config[f.key])?.label ?? c.config[f.key]) : c.config[f.key] }))
       .concat(c.config['awsConnectionId'] ? [{ k: 'Credencial AWS', v: this.lista().find((x) => x.id === c.config['awsConnectionId'])?.ref ?? 'conexión AWS' }] : []);
   }
+  /** URL de devolución de llamada que se pega en Meta para el canal WhatsApp genérico de esta conexión. */
+  protected webhookUrl(c: Conexion): string {
+    const origin = typeof location !== 'undefined' ? location.origin : '';
+    return `${origin}/api/v1/canal/whatsapp/${c.ref}/webhook`;
+  }
+  protected readonly copiado = signal('');
+  protected async copiar(texto: string) {
+    try { await navigator.clipboard.writeText(texto); this.copiado.set(texto); setTimeout(() => this.copiado.set(''), 1500); }
+    catch { this.copiado.set(''); }
+  }
   protected secretos(c: Conexion): { k: string; ok: boolean }[] {
     const campos = TIPOS[c.tipo].campos.filter((f) => f.secreto);
     if (c.tipo === 'AWS' && c.config['modo'] !== 'claves') return [];

@@ -48,6 +48,16 @@
           }
         </div>
       }
+      @if (c.tipo === 'META_WHATSAPP') {
+        @let url = webhookUrl(c);
+        <div class="wa-hook">
+          <small>URL del webhook para Meta (URL de devolución de llamada):</small>
+          <div class="wa-url"><code class="mono">{{ url }}</code>
+            <button type="button" class="btn-ghost mini" (click)="copiar(url)">{{ copiado() === url ? '✓ Copiada' : 'Copiar' }}</button>
+          </div>
+          <small class="muted">El token de verificación que pide Meta es el «Token de verificación» de esta conexión. Suscribe el campo <b>messages</b>.</small>
+        </div>
+      }
       <p class="facts">
         @if (admin()) { <span>Compartida con <b>{{ c.compartidos ?? 0 }}</b> {{ (c.compartidos ?? 0) === 1 ? 'persona' : 'personas' }}</span> }
         @else { <span>Dueño: <b>{{ c.owner.nombre }}</b></span> }

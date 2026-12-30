@@ -72,7 +72,7 @@ export const EVENT_LABEL: Record<string, string> = {
   DESARROLLO_FLUJO_CREADO: 'Creó flujo', DESARROLLO_FLUJO_ACTUALIZADO: 'Guardó flujo', DESARROLLO_PUBLICAR: 'Publicó flujo',
   DESARROLLO_PLANTILLA_CREADA: 'Creó plantilla de flujo', DESARROLLO_PLANTILLA_ACTUALIZADA: 'Actualizó plantilla de flujo',
   DESARROLLO_PLANTILLA_ELIMINADA: 'Eliminó plantilla de flujo', DESARROLLO_FLUJO_DESDE_PLANTILLA: 'Creó flujo desde plantilla',
-  DESARROLLO_AGENTCORE_PROBAR: 'Probó agente en Desarrollo',
+  DESARROLLO_AGENTCORE_PROBAR: 'Probó agente en Desarrollo', CANAL_WHATSAPP_MENSAJE: 'Atendió mensaje de WhatsApp',
   CREATE_PERMISSION: 'Creó permiso', GRANT_PERMISSION: 'Concedió permiso',
 };
 

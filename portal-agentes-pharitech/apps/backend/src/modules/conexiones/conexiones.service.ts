@@ -403,6 +403,51 @@ export class ConexionesService {
     return { region: txt(config['region']) || undefined, credentials: this.credencialesAws(a) };
   }
 
+  // ------------------------------------------------------------------ Canal WhatsApp (webhook público, sin sesión de usuario)
+
+  /** Conexión META_WHATSAPP ACTIVE por ref, con secretos descifrados. Solo para el servidor; null si no existe o no aplica. */
+  async paraCanalWhatsapp(ref: string) {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(ref)) return null;
+    const c = await this.prisma.connection.findUnique({ where: { ref: ref.toUpperCase() } });
+    if (!c || c.tipo !== 'META_WHATSAPP' || c.estado !== 'ACTIVE') return null;
+    const config = (c.config ?? {}) as Config;
+    const s = this.secretosDe(c);
+    return {
+      ref: c.ref,
+      phoneNumberId: txt(config['phoneNumberId']),
+      version: txt(config['version']) || 'v26.0',
+      token: s['token'] ?? '',
+      verifyToken: s['verifyToken'] ?? '',
+      appSecret: s['appSecret'] ?? '',
+    };
+  }
+
+  /**
+   * Resuelve el Agente IA de un flujo igual que «Probar» (desarrollo.controller), pero sin usuario de portal:
+   * conexión AGENTCORE (ARN/qualifier/región/AWS) o ARN del nodo; la conexión AWS del nodo reemplaza las credenciales.
+   */
+  async paraAgenteIaCanal(data: Record<string, unknown>) {
+    const conexionId = txt(data['conexionId']);
+    const awsId = txt(data['awsConexionId']);
+    const usable = async (id: string, tipo: 'AWS' | 'AGENTCORE') => {
+      const c = /^[0-9a-f-]{36}$/i.test(id) ? await this.prisma.connection.findUnique({ where: { id } }) : null;
+      if (!c || c.tipo !== tipo || c.estado !== 'ACTIVE') throw new BadRequestException('Conexión del Agente IA no disponible.');
+      return c;
+    };
+    const aws = awsId ? await usable(awsId, 'AWS') : undefined;
+    const awsCred = aws ? { region: txt(((aws.config ?? {}) as Config)['region']) || undefined, credentials: this.credencialesAws(aws) } : undefined;
+    if (conexionId) {
+      const c = await usable(conexionId, 'AGENTCORE');
+      const config = (c.config ?? {}) as Config;
+      const base = await this.opcionesAgentcore(c.ref, config);
+      const opciones = awsCred ? { ...base, credentials: awsCred.credentials, region: base.region ?? awsCred.region } : base;
+      return { arn: txt(config['harnessArn']), qualifier: txt(config['qualifier']) || undefined, opciones, deConexion: true };
+    }
+    const arn = txt(data['harnessArn']);
+    const opciones = awsCred ? { credentials: awsCred.credentials, region: arn.split(':')[3] || awsCred.region } : undefined;
+    return { arn, qualifier: txt(data['qualifier']) || undefined, opciones, deConexion: false };
+  }
+
   /** Conexión ACTIVE y visible para el usuario; si no, 400 «Conexión no disponible». */
   private async conexionUsable(id: string, userId: string) {
     const admin = await this.access.esAdmin(userId);

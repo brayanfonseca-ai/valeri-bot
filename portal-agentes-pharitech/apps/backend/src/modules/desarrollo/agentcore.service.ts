@@ -77,6 +77,57 @@ export class AgentcoreService {
   }
 
   /**
+   * Invocación pura (sin auditoría ni validación de ARN permitidos): harness (InvokeHarness) o runtime
+   * (InvokeAgentRuntime con {"prompt"}). Devuelve el texto de la respuesta; los errores del SDK se propagan.
+   */
+  async invocar(
+    arn: string, message: string, ses: { sessionId: string; userId: string; qualifier?: string }, opciones?: OpcionesInvocacion,
+  ): Promise<string> {
+    const { sessionId, userId, qualifier } = ses;
+    if (esArnRuntime(arn)) {
+      // Runtime de AgentCore: InvokeAgentRuntime con un JSON {"prompt": …} (contrato estándar de BedrockAgentCoreApp).
+      const salida = await this.client(opciones).send(
+        new InvokeAgentRuntimeCommand({
+          agentRuntimeArn: arn,
+          ...(qualifier ? { qualifier } : {}),
+          runtimeSessionId: sessionId,
+          runtimeUserId: userId,
+          contentType: 'application/json',
+          accept: 'application/json, text/event-stream',
+          payload: new TextEncoder().encode(JSON.stringify({ prompt: message, sessionId })),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        } as any),
+        { abortSignal: AbortSignal.timeout(AGENTCORE_TIMEOUT_MS) },
+      );
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const cuerpo = (salida as any).response ? await (salida as any).response.transformToString() : '';
+      const texto = textoDeRuntime(String(cuerpo).slice(0, MAX_TEXTO * 4), String(salida.contentType ?? ''));
+      return texto.trim().slice(0, MAX_TEXTO);
+    }
+    const salida = await this.client(opciones).send(
+      new InvokeHarnessCommand({
+        harnessArn: arn,
+        ...(qualifier ? { qualifier } : {}),
+        runtimeSessionId: sessionId,
+        runtimeUserId: userId,
+        messages: [{ role: 'user', content: [{ text: message }] }],
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any),
+      { abortSignal: AbortSignal.timeout(AGENTCORE_TIMEOUT_MS) },
+    );
+    let texto = '';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for await (const ev of ((salida as any).stream ?? []) as AsyncIterable<any>) {
+      const delta = ev.contentBlockDelta;
+      if (typeof delta?.delta?.text === 'string' && texto.length < MAX_TEXTO) texto += delta.delta.text;
+      for (const clave of ['internalServerException', 'validationException', 'runtimeClientError', 'throttlingException', 'accessDeniedException']) {
+        if (ev[clave]) throw Object.assign(new Error(String(ev[clave]?.message ?? clave)), { name: clave });
+      }
+    }
+    return texto.trim().slice(0, MAX_TEXTO);
+  }
+
+  /**
    * `opciones.origenConexion`: el ARN viene de una conexión creada por un administrador (módulo Conexiones).
    * En ese caso AGENTCORE_ARN_PERMITIDOS solo restringe si está definido; sin conexión, vacío = prueba deshabilitada.
    */
@@ -102,49 +153,9 @@ export class AgentcoreService {
         .catch((e) => this.log.warn(`No se pudo auditar la prueba de AgentCore: ${mensajeSeguro(e)}`));
 
     try {
-      if (esArnRuntime(dto.arn)) {
-        // Runtime de AgentCore: InvokeAgentRuntime con un JSON {"prompt": …} (contrato estándar de BedrockAgentCoreApp).
-        const salida = await this.client(opciones).send(
-          new InvokeAgentRuntimeCommand({
-            agentRuntimeArn: dto.arn,
-            ...(dto.qualifier ? { qualifier: dto.qualifier } : {}),
-            runtimeSessionId: sessionId,
-            runtimeUserId: userId,
-            contentType: 'application/json',
-            accept: 'application/json, text/event-stream',
-            payload: new TextEncoder().encode(JSON.stringify({ prompt: dto.message, sessionId })),
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any),
-          { abortSignal: AbortSignal.timeout(AGENTCORE_TIMEOUT_MS) },
-        );
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const cuerpo = (salida as any).response ? await (salida as any).response.transformToString() : '';
-        const texto = textoDeRuntime(String(cuerpo).slice(0, MAX_TEXTO * 4), String(salida.contentType ?? ''));
-        await registrar('ok');
-        return { text: texto.trim().slice(0, MAX_TEXTO), sessionId, latencyMs: Date.now() - inicio };
-      }
-      const salida = await this.client(opciones).send(
-        new InvokeHarnessCommand({
-          harnessArn: dto.arn,
-          ...(dto.qualifier ? { qualifier: dto.qualifier } : {}),
-          runtimeSessionId: sessionId,
-          runtimeUserId: userId,
-          messages: [{ role: 'user', content: [{ text: dto.message }] }],
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } as any),
-        { abortSignal: AbortSignal.timeout(AGENTCORE_TIMEOUT_MS) },
-      );
-      let texto = '';
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      for await (const ev of ((salida as any).stream ?? []) as AsyncIterable<any>) {
-        const delta = ev.contentBlockDelta;
-        if (typeof delta?.delta?.text === 'string' && texto.length < MAX_TEXTO) texto += delta.delta.text;
-        for (const clave of ['internalServerException', 'validationException', 'runtimeClientError', 'throttlingException', 'accessDeniedException']) {
-          if (ev[clave]) throw Object.assign(new Error(String(ev[clave]?.message ?? clave)), { name: clave });
-        }
-      }
+      const texto = await this.invocar(dto.arn, dto.message, { sessionId, userId, qualifier: dto.qualifier }, opciones);
       await registrar('ok');
-      return { text: texto.trim().slice(0, MAX_TEXTO), sessionId, latencyMs: Date.now() - inicio };
+      return { text: texto, sessionId, latencyMs: Date.now() - inicio };
     } catch (e) {
       if (e instanceof BadRequestException) throw e;
       const err = e as { name?: string };

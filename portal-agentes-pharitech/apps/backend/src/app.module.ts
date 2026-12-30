@@ -51,6 +51,8 @@ import { DesarrolloAccess, DesarrolloGuard } from './modules/desarrollo/desarrol
 import { ConexionesController } from './modules/conexiones/conexiones.controller';
 import { ConexionesService } from './modules/conexiones/conexiones.service';
 import { ConexionesAccess, ConexionesAdminGuard } from './modules/conexiones/conexiones.access';
+import { CanalWhatsappController } from './modules/canal-whatsapp/canal-whatsapp.controller';
+import { CanalWhatsappService } from './modules/canal-whatsapp/canal-whatsapp.service';
 import { APP_FILTER } from '@nestjs/core';
 import { NotificationsService } from './infrastructure/notifications.service';
 import { RefNamesService } from './infrastructure/ref-names.service';
@@ -87,6 +89,7 @@ import { AgentAdminAccess } from './modules/agents/agent-admin.access';
     PaulaController,
     DesarrolloController,
     ConexionesController,
+    CanalWhatsappController,
     AuditController,
     NotificationsController,
     ReportesController,
@@ -126,6 +129,7 @@ import { AgentAdminAccess } from './modules/agents/agent-admin.access';
     ConexionesAccess,
     ConexionesAdminGuard,
     ConexionesService,
+    CanalWhatsappService,
   ],
 })
 export class AppModule implements NestModule {
