@@ -423,6 +423,21 @@ export class ConexionesService {
   }
 
   /**
+   * Datos para configurar el webhook en Meta: ruta y token de verificación (solo administradores de Conexiones,
+   * lo exige el guard). Se audita la consulta, nunca el valor.
+   */
+  async datosWebhook(ref: string, actorRef: string) {
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(ref)) throw new BadRequestException('Referencia de conexión no válida.');
+    const c = await this.prisma.connection.findUnique({ where: { ref: ref.toUpperCase() } });
+    if (!c || c.tipo !== 'META_WHATSAPP') throw new BadRequestException(`No existe una conexión de WhatsApp ${ref}.`);
+    const verifyToken = this.secretosDe(c)['verifyToken'] ?? '';
+    await this.audit
+      .record({ actorRef: (actorRef || 'desconocido').slice(0, 16), eventType: 'CONEXION_VER_TOKEN', resourceRef: c.ref, after: { configurado: !!verifyToken }, result: 'OK' })
+      .catch((e) => this.log.warn(`No se pudo auditar la consulta del token de ${c.ref}: ${mensajeSeguro(e)}`));
+    return { ref: c.ref, estado: c.estado, ruta: `/api/v1/canal/whatsapp/${c.ref}/webhook`, verifyToken };
+  }
+
+  /**
    * Resuelve el Agente IA de un flujo igual que «Probar» (desarrollo.controller), pero sin usuario de portal:
    * conexión AGENTCORE (ARN/qualifier/región/AWS) o ARN del nodo; la conexión AWS del nodo reemplaza las credenciales.
    */

@@ -228,6 +228,7 @@ const TITULO_PROPIO: Record<string, string> = {
   DESARROLLO_PLANTILLA_ELIMINADA: 'Plantilla de flujo eliminada', DESARROLLO_FLUJO_DESDE_PLANTILLA: 'Flujo creado desde plantilla',
   DESARROLLO_AGENTCORE_PROBAR: 'Prueba del agente en Desarrollo',
   CANAL_WHATSAPP_MENSAJE: 'Mensaje atendido por WhatsApp',
+    CONEXION_VER_TOKEN: 'Token de verificación consultado',
 };
 
 function okResultado(v: unknown): boolean {

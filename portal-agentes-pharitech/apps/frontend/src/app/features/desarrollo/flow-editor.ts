@@ -1410,6 +1410,18 @@ export class FlowEditor implements OnInit {
     catch { this.copiado.set(''); }
   }
 
+  /** Token de verificación de la conexión del canal (solo administradores de Conexiones; el backend lo audita). */
+  protected readonly tokenMeta = signal<{ ref: string; valor: string; error: string; cargando: boolean }>({ ref: '', valor: '', error: '', cargando: false });
+  protected async verTokenMeta(ref: string) {
+    this.tokenMeta.set({ ref, valor: '', error: '', cargando: true });
+    try {
+      const r = await this.api.get<{ data: { verifyToken: string } }>(`/admin/conexiones/webhook/${encodeURIComponent(ref)}`);
+      this.tokenMeta.set({ ref, valor: r.data.verifyToken, error: r.data.verifyToken ? '' : 'La conexión no tiene token de verificación guardado. Agréguelo en Conexiones.', cargando: false });
+    } catch {
+      this.tokenMeta.set({ ref, valor: '', error: 'No se pudo leer el token. Solo los administradores de Conexiones pueden verlo.', cargando: false });
+    }
+  }
+
   protected closeTest() { this.directo.set(false); this.testing.set(false); this.chatFull.set(false); this.activeId.set(null); this.waiting.set(null); this.sim = null; this.pensando.set(false); this.agentSession = null; }
   /** Chat de prueba a pantalla completa (estilo ChatGPT). Esc vuelve a la ventana pequeña. */
   protected readonly chatFull = signal(false);

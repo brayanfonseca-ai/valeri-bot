@@ -28,6 +28,13 @@ export class ConexionesController {
     return this.service.usuariosElegibles(uid(req)).then((data) => ({ data }));
   }
 
+  /** URL del webhook y token de verificación para pegarlos en Meta. Solo administradores de Conexiones; se audita. */
+  @Get('webhook/:ref')
+  @UseGuards(DesarrolloGuard, ConexionesAdminGuard)
+  datosWebhook(@Param('ref') ref: string, @Headers('x-actor-ref') actorRef = 'desconocido') {
+    return this.service.datosWebhook(ref, actorRef).then((data) => ({ data }));
+  }
+
   @Get()
   @UseGuards(DesarrolloGuard)
   listar(@Req() req: Req_) {

@@ -557,7 +557,15 @@
             <li><b>URL de devolución de llamada:</b> <code>{{ t.callback }}</code> <button type="button" class="cp" (click)="copiar(t.callback)">{{ copiado() === t.callback ? '✓' : 'Copiar' }}</button>
               @if (!t.callbackActivo) { <br /><small class="warn">Esta ruta aún no está activa en el servidor: se habilita cuando este flujo se ejecute en un bot real.</small> }</li>
             @if (t.canalConexion) {
-              <li><b>Token de verificación:</b> el <b>Token de verificación</b> guardado en la conexión <code>{{ t.canalConexion }}</code> (módulo Conexiones).</li>
+              <li><b>Token de verificación:</b>
+                @if (tokenMeta().ref === t.canalConexion && tokenMeta().valor) {
+                  <code>{{ tokenMeta().valor }}</code> <button type="button" class="cp" (click)="copiar(tokenMeta().valor)">{{ copiado() === tokenMeta().valor ? '✓' : 'Copiar' }}</button>
+                } @else {
+                  guardado en la conexión <code>{{ t.canalConexion }}</code>.
+                  <button type="button" class="cp" [disabled]="tokenMeta().cargando" (click)="verTokenMeta(t.canalConexion)">{{ tokenMeta().cargando ? 'Cargando…' : 'Mostrar' }}</button>
+                  @if (tokenMeta().ref === t.canalConexion && tokenMeta().error) { <br /><small class="warn">{{ tokenMeta().error }}</small> }
+                }
+              </li>
             } @else {
               <li><b>Token de verificación:</b> el valor de la variable <code>{{ t.verifyVar }}</code> (configurado en el servidor).</li>
             }
