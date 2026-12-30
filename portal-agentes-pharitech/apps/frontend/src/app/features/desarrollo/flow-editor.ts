@@ -310,6 +310,18 @@ export class FlowEditor implements OnInit {
   }
   protected isEmptyReq(n: FlowNode, f: FieldDef) { return !!f.required && !this.val(n, f.key).trim(); }
   protected nodeHasError(id: string) { return this.errors().some((i) => i.nodeId === id); }
+  /** Estado del nodo para su insignia: errores y avisos de la validación, con el texto en el título. */
+  protected readonly estadoNodos = computed(() => {
+    const m = new Map<string, { e: number; w: number; txt: string }>();
+    for (const i of this.issues()) {
+      if (!i.nodeId) continue;
+      const x = m.get(i.nodeId) ?? { e: 0, w: 0, txt: '' };
+      if (i.level === 'error') x.e++; else x.w++;
+      x.txt += (x.txt ? '\n' : '') + i.text;
+      m.set(i.nodeId, x);
+    }
+    return m;
+  });
   protected fecha() { return this.version() ? `v${this.version()}` : 'sin guardar'; }
 
   // ---------- edicion ----------
@@ -342,6 +354,27 @@ export class FlowEditor implements OnInit {
   private avanzadoPendiente(n: FlowNode) { return NODE_SPECS[n.type].fields.some((f) => f.avanzado && fieldVisible(f, n.data) && this.isEmptyReq(n, f)); }
   /** El Inicio es único: si ya está en el lienzo no se ofrece en la paleta. */
   protected readonly hayInicio = computed(() => this.def().nodes.some((n) => n.type === 'webhook'));
+  /** Búsqueda en la paleta: por nombre, ayuda o grupo, sin tildes ni mayúsculas. */
+  protected readonly palBusca = signal('');
+  private static sinTildes(s: string) { return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  protected readonly palVisibles = computed(() => {
+    const q = FlowEditor.sinTildes(this.palBusca().trim());
+    const inicio = this.hayInicio();
+    const ok = new Set<NodeType>();
+    for (const t of this.types) {
+      const s = this.specs[t];
+      if (s.hidden || (t === 'webhook' && inicio)) continue;
+      if (!q || FlowEditor.sinTildes(`${s.label} ${s.help ?? ''} ${s.group}`).includes(q)) ok.add(t);
+    }
+    return ok;
+  });
+  protected grupoVisible(g: string) { return this.types.some((t) => this.specs[t].group === g && this.palVisibles().has(t)); }
+  /** Enter en la búsqueda: añade el primer bloque que coincide. */
+  protected palEnter(ev: Event) {
+    ev.preventDefault();
+    const t = this.types.find((x) => this.palVisibles().has(x));
+    if (t && this.palBusca().trim()) { this.addNode(t); this.palBusca.set(''); }
+  }
   /** Lienzo recién creado (solo el Inicio): se muestra la guía de primeros pasos. */
   protected readonly soloInicio = computed(() => this.def().nodes.filter((n) => n.type !== 'nota').length <= 1);
   /** Muestra el campo «Habilidad vinculada» si el menú las gobierna o alguna opción ya trae código. */

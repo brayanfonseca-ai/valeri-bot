@@ -71,10 +71,13 @@
       <!-- Paleta -->
       <aside class="palette" aria-label="Paleta de nodos">
         <p class="tip">Arrastra un bloque al lienzo, o haz clic para añadirlo.</p>
+        <input class="input pal-busca" type="search" placeholder="Buscar bloque… (Enter añade)" aria-label="Buscar bloque"
+          [ngModel]="palBusca()" (ngModelChange)="palBusca.set($event)" (keydown.enter)="palEnter($event)" name="pal-busca" autocomplete="off" />
+        @if (palBusca().trim() && !palVisibles().size) { <p class="tip">Ningún bloque coincide con «{{ palBusca().trim() }}».</p> }
         @for (g of groups; track g) {
-          <h4>{{ g }}</h4>
+          @if (grupoVisible(g)) { <h4>{{ g }}</h4> }
           @for (t of types; track t) {
-            @if (specs[t].group === g && !specs[t].hidden && !(t === 'webhook' && hayInicio())) {
+            @if (specs[t].group === g && palVisibles().has(t)) {
               <button type="button" class="pal" draggable="true" (dragstart)="paletteDrag($event, t)" (click)="addNode(t)"
                 [style.--c]="specs[t].color" [attr.aria-label]="'Añadir nodo ' + specs[t].label">
                 <span class="ico"><ph-icon [name]="specs[t].icon" [size]="14" /></span>{{ specs[t].label }}
@@ -115,6 +118,9 @@
                 <div class="nnota">{{ val(n, 'texto') }}</div>
               } @else {
                 <div class="nhead" [title]="specs[n.type].label"><ph-icon [name]="specs[n.type].icon" [size]="14" /> {{ title(n) }}</div>
+                @if (estadoNodos().get(n.id); as st) {
+                  <span class="nbadge" [class.e]="st.e" [title]="st.txt" [attr.aria-label]="st.e ? st.e + ' errores' : st.w + ' avisos'">{{ st.e ? '✗ ' + st.e : '! ' + st.w }}</span>
+                }
                 <div class="nsum">{{ summary(n) }}</div>
                 @for (o of outs(n); track o.id) {
                   <div class="nout">{{ o.label }}
