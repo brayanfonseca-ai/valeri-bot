@@ -61,7 +61,7 @@ export function extraerMensajes(body: unknown): MensajeEntrante[] {
 
 export interface FlujoGuardado { agentId: string; agentRef?: string; status: string; definicion: unknown }
 export interface RutaCanal { agentId: string; agentRef?: string; agenteIa: Record<string, unknown> }
-type Nodo = { type?: string; data?: Record<string, unknown> };
+type Nodo = { id?: string; type?: string; data?: Record<string, unknown> };
 
 const tipoCanal = (t?: string) => t === 'canal' || t === 'meta' || t === 'meta_whatsapp';
 const s = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim();
@@ -78,11 +78,29 @@ export function elegirRuta(flujos: FlujoGuardado[], ref: string, phoneNumberId: 
   const buscar = (coincide: (n: Nodo) => boolean): RutaCanal | null => {
     for (const f of flujos) {
       if (f.status !== 'ACTIVE') continue;
-      const nodos = ((f.definicion as { nodes?: unknown })?.nodes ?? []) as Nodo[];
+      const def = (f.definicion ?? {}) as { nodes?: unknown; connections?: unknown };
+      const nodos = (def.nodes ?? []) as Nodo[];
       if (!Array.isArray(nodos)) continue;
-      const canal = nodos.some((n) => tipoCanal(n?.type) && coincide(n));
-      const ia = nodos.find((n) => n?.type === 'agente_ia');
-      if (canal && ia) return { agentId: f.agentId, agentRef: f.agentRef, agenteIa: { ...(ia.data ?? {}) } };
+      const canales = nodos.filter((n) => tipoCanal(n?.type) && coincide(n));
+      if (!canales.length) continue;
+      // El Agente IA que sigue al Canal por las flechas del flujo; si no hay ninguno conectado, el primero del flujo.
+      const conns = (Array.isArray(def.connections) ? def.connections : []) as { from?: string; to?: string }[];
+      const porId = new Map(nodos.map((n) => [s(n?.id), n]));
+      const vistos = new Set<string>();
+      const cola = canales.map((n) => s(n.id));
+      let ia: Nodo | undefined;
+      while (cola.length && !ia) {
+        const id = cola.shift()!;
+        if (vistos.has(id)) continue;
+        vistos.add(id);
+        for (const c of conns) if (s(c?.from) === id) {
+          const sig = porId.get(s(c.to));
+          if (sig?.type === 'agente_ia') { ia = sig; break; }
+          if (sig) cola.push(s(sig.id));
+        }
+      }
+      ia ??= nodos.find((n) => n?.type === 'agente_ia');
+      if (ia) return { agentId: f.agentId, agentRef: f.agentRef, agenteIa: { ...(ia.data ?? {}) } };
     }
     return null;
   };
