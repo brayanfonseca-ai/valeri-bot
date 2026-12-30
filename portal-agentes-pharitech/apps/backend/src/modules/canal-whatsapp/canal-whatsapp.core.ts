@@ -73,16 +73,21 @@ const s = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim(
 export function elegirRuta(flujos: FlujoGuardado[], ref: string, phoneNumberId: string): RutaCanal | null {
   const token = `CONEXION:${ref}`.toLowerCase();
   const phone = s(phoneNumberId);
-  for (const f of flujos) {
-    if (f.status !== 'ACTIVE') continue;
-    const nodos = ((f.definicion as { nodes?: unknown })?.nodes ?? []) as Nodo[];
-    if (!Array.isArray(nodos)) continue;
-    const canal = nodos.some((n) => tipoCanal(n?.type)
-      && (s(n.data?.['tokenVar']).toLowerCase() === token || (!!phone && s(n.data?.['phoneNumberId']) === phone)));
-    const ia = nodos.find((n) => n?.type === 'agente_ia');
-    if (canal && ia) return { agentId: f.agentId, agentRef: f.agentRef, agenteIa: { ...(ia.data ?? {}) } };
-  }
-  return null;
+  // Primero el flujo vinculado explícitamente a ESTA conexión; solo si no hay ninguno, el que comparta el número.
+  // (Dos conexiones pueden usar el mismo número: el vínculo explícito siempre gana.)
+  const buscar = (coincide: (n: Nodo) => boolean): RutaCanal | null => {
+    for (const f of flujos) {
+      if (f.status !== 'ACTIVE') continue;
+      const nodos = ((f.definicion as { nodes?: unknown })?.nodes ?? []) as Nodo[];
+      if (!Array.isArray(nodos)) continue;
+      const canal = nodos.some((n) => tipoCanal(n?.type) && coincide(n));
+      const ia = nodos.find((n) => n?.type === 'agente_ia');
+      if (canal && ia) return { agentId: f.agentId, agentRef: f.agentRef, agenteIa: { ...(ia.data ?? {}) } };
+    }
+    return null;
+  };
+  return buscar((n) => s(n.data?.['tokenVar']).toLowerCase() === token)
+    ?? (phone ? buscar((n) => s(n.data?.['phoneNumberId']) === phone) : null);
 }
 
 // ---------------------------------------------------------------- Sesión

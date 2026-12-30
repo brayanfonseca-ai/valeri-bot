@@ -85,7 +85,7 @@ export class CanalWhatsappService {
     } catch (e) {
       const n = String((e as { name?: string })?.name || 'Error').slice(0, 60);
       resultado = `error:${n}`;
-      this.log.error(`${con.ref} ${tel}: error del agente (${n}): ${mensajeSeguro(e)}`);
+      this.log.error(`${con.ref} ${tel} → ${ruta.agentRef ?? ruta.agentId}: error del agente (${n}): ${mensajeSeguro(e)}`);
     }
     const texto = respuesta.trim() || TXT_ERROR;
     if (!respuesta.trim() && resultado === 'ok') resultado = 'error:RespuestaVacia';
