@@ -174,10 +174,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .hist-btns button:disabled { opacity: .45; cursor: not-allowed; }
 .marquee { position: absolute; z-index: 5; pointer-events: none; box-sizing: border-box; border: 1px dashed var(--jan-brand-gold, #d4a017); background: color-mix(in srgb, var(--jan-brand-gold, #d4a017) 14%, transparent); }
 .config .multi-acc { display: flex; gap: 6px; margin-bottom: 8px; }
-.mini { position: absolute; right: 10px; bottom: 10px; z-index: 4; overflow: hidden; cursor: crosshair; touch-action: none; border: 1px solid var(--jan-border); border-radius: var(--jan-radius-sm, 8px); background: color-mix(in srgb, var(--jan-surface) 92%, transparent); box-shadow: 0 4px 14px rgba(0,0,0,.18); }
-.mini .mn { position: absolute; box-sizing: border-box; border-radius: 2px; background: var(--c, #475569); opacity: .75; pointer-events: none; }
-.mini .mn.sel { opacity: 1; outline: 1.5px solid var(--jan-brand-gold, #d4a017); }
-.mini .mv { position: absolute; box-sizing: border-box; border: 1.5px solid #0b5cad; background: color-mix(in srgb, #0b5cad 12%, transparent); pointer-events: none; }
+/* Ojo: no usar la clase «mini», que es la de los botones pequeños (.btn-ghost.mini). */
+.minimapa { position: absolute; right: 10px; bottom: 10px; z-index: 4; overflow: hidden; cursor: crosshair; touch-action: none; border: 1px solid var(--jan-border); border-radius: var(--jan-radius-sm, 8px); background: color-mix(in srgb, var(--jan-surface) 92%, transparent); box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.minimapa .mn { position: absolute; box-sizing: border-box; border-radius: 2px; background: var(--c, #475569); opacity: .75; pointer-events: none; }
+.minimapa .mn.sel { opacity: 1; outline: 1.5px solid var(--jan-brand-gold, #d4a017); }
+.minimapa .mv { position: absolute; box-sizing: border-box; border: 1.5px solid #0b5cad; background: color-mix(in srgb, #0b5cad 12%, transparent); pointer-events: none; }
 .mini-x { position: absolute; right: 12px; bottom: 112px; z-index: 5; width: 20px; height: 20px; padding: 0; line-height: 18px; border-radius: 50%; border: 1px solid var(--jan-border); background: var(--jan-surface); color: var(--jan-text); cursor: pointer; font-size: 14px; }
 .mini-show { position: absolute; right: 10px; bottom: 10px; z-index: 4; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--jan-border); background: var(--jan-surface); color: var(--jan-text); cursor: pointer; font-size: 12px; }
 .canvas-hint { right: 220px; }

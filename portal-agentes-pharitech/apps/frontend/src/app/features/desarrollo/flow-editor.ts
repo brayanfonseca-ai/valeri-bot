@@ -422,6 +422,53 @@ export class FlowEditor implements OnInit {
   });
   protected fecha() { return this.version() ? `v${this.version()}` : 'sin guardar'; }
 
+  // ---------- panel de configuración: Datos, Salidas y Problemas ----------
+  protected readonly cfgTab = signal<'datos' | 'salidas' | 'problemas'>('datos');
+  /** Salidas del nodo seleccionado y a qué paso lleva cada una. */
+  protected readonly salidasSel = computed(() => {
+    const n = this.selNode();
+    if (!n) return [];
+    const d = this.def();
+    const byId = new Map(d.nodes.map((x) => [x.id, x]));
+    return outputsOf(n).map((o) => {
+      const c = d.connections.find((x) => x.from === n.id && x.out === o.id);
+      const destino = c ? byId.get(c.to) ?? null : null;
+      return { id: o.id, label: o.label, destinoId: destino?.id ?? null, destino: destino ? nodeTitle(destino) : null, rota: !!c && !destino };
+    });
+  });
+  /** Errores y avisos de la validación que corresponden al nodo seleccionado. */
+  protected readonly problemasSel = computed(() => {
+    const id = this.selected();
+    return id ? this.issues().filter((i) => i.nodeId === id) : [];
+  });
+  /** Nodos a los que no llega ninguna conexión (salvo los que no tienen entrada: Inicio, temporizador y nota). */
+  protected readonly sinEntrada = computed(() => {
+    const d = this.def();
+    const conEntrada = new Set(d.connections.map((c) => c.to));
+    return new Set(d.nodes.filter((n) => NODE_SPECS[n.type]?.hasInput && !['webhook', 'temporizador', 'nota'].includes(n.type) && !conEntrada.has(n.id)).map((n) => n.id));
+  });
+  /** Salta al paso al que lleva una salida. */
+  protected irANodo(id: string | null) { if (id) { this.focusIssue(id); } }
+
+  // ---------- paleta: grupos plegables (se recuerdan en este navegador) ----------
+  private static readonly CLAVE_PALETA = 'nebula.flujo.paleta.cerrados';
+  protected readonly palCerrados = signal<Set<string>>(FlowEditor.leerCerrados());
+  private static leerCerrados(): Set<string> {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(FlowEditor.CLAVE_PALETA) : null;
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : []);
+    } catch { return new Set(); }
+  }
+  /** Con una búsqueda activa todos los grupos se muestran abiertos. */
+  protected grupoAbierto(g: string) { return !!this.palBusca().trim() || !this.palCerrados().has(g); }
+  protected toggleGrupo(g: string) {
+    const s = new Set(this.palCerrados());
+    if (s.has(g)) s.delete(g); else s.add(g);
+    this.palCerrados.set(s);
+    try { localStorage.setItem(FlowEditor.CLAVE_PALETA, JSON.stringify([...s])); } catch { /* sin almacenamiento: solo dura la sesión */ }
+  }
+
   // ---------- edicion ----------
   /** Aplica un cambio de contenido: guarda el estado anterior para deshacer. `clave` agrupa cambios seguidos del mismo campo. */
   private touch(next: FlowDef, clave?: string) {

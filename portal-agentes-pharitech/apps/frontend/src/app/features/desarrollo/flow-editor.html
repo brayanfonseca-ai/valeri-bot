@@ -80,9 +80,12 @@
           [ngModel]="palBusca()" (ngModelChange)="palBusca.set($event)" (keydown.enter)="palEnter($event)" name="pal-busca" autocomplete="off" />
         @if (palBusca().trim() && !palVisibles().size) { <p class="tip">Ningún bloque coincide con «{{ palBusca().trim() }}».</p> }
         @for (g of groups; track g) {
-          @if (grupoVisible(g)) { <h4>{{ g }}</h4> }
+          @if (grupoVisible(g)) {
+            <h4><button type="button" class="pal-grupo" (click)="toggleGrupo(g)" [attr.aria-expanded]="grupoAbierto(g)" [title]="grupoAbierto(g) ? 'Plegar el grupo' : 'Desplegar el grupo'">
+              <span class="flecha" aria-hidden="true">{{ grupoAbierto(g) ? '▾' : '▸' }}</span>{{ g }}</button></h4>
+          }
           @for (t of types; track t) {
-            @if (specs[t].group === g && palVisibles().has(t)) {
+            @if (specs[t].group === g && palVisibles().has(t) && grupoAbierto(g)) {
               <button type="button" class="pal" draggable="true" (dragstart)="paletteDrag($event, t)" (click)="addNode(t)"
                 [style.--c]="specs[t].color" [attr.aria-label]="'Añadir nodo ' + specs[t].label">
                 <span class="ico"><ph-icon [name]="specs[t].icon" [size]="14" /></span>{{ specs[t].label }}
@@ -90,7 +93,9 @@
             }
           }
         }
-        <h4>Conexiones definidas</h4>
+        <h4><button type="button" class="pal-grupo" (click)="toggleGrupo('Conexiones definidas')" [attr.aria-expanded]="grupoAbierto('Conexiones definidas')">
+          <span class="flecha" aria-hidden="true">{{ grupoAbierto('Conexiones definidas') ? '▾' : '▸' }}</span>Conexiones definidas</button></h4>
+        @if (grupoAbierto('Conexiones definidas')) {
         @for (c of conexionesNodo(); track c.id) {
           <button type="button" class="pal pal-con" draggable="true" (dragstart)="conexionDrag($event, c)" (click)="addConexion(c)"
             [style.--c]="c.tipo === 'META_WHATSAPP' ? specs.canal.color : c.tipo === 'AWS' ? '#d97706' : specs.agente_ia.color"
@@ -99,6 +104,7 @@
             <span class="pal-con-txt">{{ c.nombre }} <small class="idref">{{ c.ref }}</small></span>
           </button>
         } @empty { <p class="tip">No tienes conexiones compartidas.</p> }
+        }
       </aside>
 
       <!-- Lienzo -->
@@ -115,7 +121,7 @@
           </svg>
           @if (rectStyle(); as rs) { <div class="marquee" [style.left.px]="rs.left" [style.top.px]="rs.top" [style.width.px]="rs.width" [style.height.px]="rs.height"></div> }
           @for (n of def().nodes; track n.id) {
-            <div class="node" [class.nota]="n.type === 'nota'" [class.sel]="esSel(n.id)" [class.err]="nodeHasError(n.id)" [class.act]="activeId() === n.id && testing()"
+            <div class="node" [class.nota]="n.type === 'nota'" [class.sel]="esSel(n.id)" [class.err]="nodeHasError(n.id)" [class.act]="activeId() === n.id && testing()" [class.suelto]="sinEntrada().has(n.id)"
               [style.left.px]="n.x" [style.top.px]="n.y" [style.width.px]="nodeWd(n)" [style.height.px]="nodeH(n)" [style.--c]="nodeColor(n)"
               [attr.data-in]="specs[n.type].hasInput ? n.id : null" (pointerdown)="nodeDown($event, n)">
               @if (specs[n.type].hasInput) { <span class="port in" [attr.data-in]="n.id" title="Entrada" aria-hidden="true"></span> }
@@ -127,6 +133,8 @@
                 @if (estadoNodos().get(n.id); as st) {
                   <span class="nbadge" [class.e]="st.e" [title]="st.txt" [attr.aria-label]="st.e ? st.e + ' errores' : st.w + ' avisos'">{{ st.e ? '✗ ' + st.e : '! ' + st.w }}</span>
                 }
+                @if (sinEntrada().has(n.id)) { <span class="nsuelto" title="Ningún paso lleva a este bloque: conecta una salida a su entrada">sin conectar</span> }
+                @if (activeId() === n.id && testing()) { <span class="nactivo" aria-label="Paso activo en la prueba">▶ en prueba</span> }
                 <div class="nsum">{{ summary(n) }}</div>
                 @for (o of outs(n); track o.id) {
                   <div class="nout">{{ o.label }}
@@ -157,7 +165,7 @@
         }
                 <!-- Minimapa -->
         @if (miniVisible()) {
-          <div class="mini" #miniEl role="group" aria-label="Minimapa del flujo: haz clic o arrastra para mover la vista" [style.width.px]="miniW" [style.height.px]="miniH"
+          <div class="minimapa" #miniEl role="group" aria-label="Minimapa del flujo: haz clic o arrastra para mover la vista" [style.width.px]="miniW" [style.height.px]="miniH"
             (pointerdown)="miniDown($event)" (wheel)="$event.stopPropagation()">
             @for (r of mini().nodes; track r.id) {
               <span class="mn" [class.sel]="esSel(r.id)" [style.left.px]="r.x" [style.top.px]="r.y" [style.width.px]="r.w" [style.height.px]="r.h" [style.--c]="r.c"></span>
@@ -175,6 +183,37 @@
       <aside class="config" aria-label="Configuración del nodo">
         @if (selNode(); as n) {
           <h3 [style.color]="selSpec()!.color">{{ selSpec()!.label }}</h3>
+          <div class="cfg-tabs" role="tablist" aria-label="Secciones del nodo">
+            <button type="button" role="tab" [class.on]="cfgTab() === 'datos'" [attr.aria-selected]="cfgTab() === 'datos'" (click)="cfgTab.set('datos')">Datos</button>
+            @if (n.type !== 'nota') {
+              <button type="button" role="tab" [class.on]="cfgTab() === 'salidas'" [attr.aria-selected]="cfgTab() === 'salidas'" (click)="cfgTab.set('salidas')">Salidas <span class="cnt">{{ salidasSel().length }}</span></button>
+            }
+            <button type="button" role="tab" [class.on]="cfgTab() === 'problemas'" [attr.aria-selected]="cfgTab() === 'problemas'" (click)="cfgTab.set('problemas')">Problemas
+              @if (problemasSel().length) { <span class="cnt" [class.e]="nodeHasError(n.id)">{{ problemasSel().length }}</span> }</button>
+          </div>
+          @if (cfgTab() === 'salidas' && n.type !== 'nota') {
+            <section class="cfg-sec" aria-label="Salidas del nodo">
+              @for (s of salidasSel(); track s.id) {
+                <div class="salida">
+                  <span class="s-lbl">{{ s.label }}</span>
+                  @if (s.destinoId) {
+                    <button type="button" class="link" (click)="irANodo(s.destinoId)" [title]="'Ir al paso ' + s.destino">→ {{ s.destino }}</button>
+                  } @else if (s.rota) {
+                    <span class="s-sin">La conexión apunta a un paso que no existe</span>
+                  } @else {
+                    <span class="s-sin">Sin conectar</span>
+                  }
+                </div>
+              } @empty { <p class="muted">Este bloque no tiene salidas: aquí termina el camino.</p> }
+              @if (sinEntrada().has(n.id)) { <p class="s-aviso">Ningún paso lleva a este bloque: conecta una salida de otro paso a su entrada.</p> }
+            </section>
+          } @else if (cfgTab() === 'problemas') {
+            <section class="cfg-sec" aria-label="Problemas del nodo">
+              @for (i of problemasSel(); track $index) {
+                <p class="prob" [class.e]="i.level === 'error'"><span aria-hidden="true">{{ i.level === 'error' ? '✕' : '!' }}</span> {{ i.text }}</p>
+              } @empty { <p class="muted">Sin problemas: este bloque está bien configurado.</p> }
+            </section>
+          } @else {
           <details class="what" open>
             <summary>¿Para qué sirve?</summary>
             <p>{{ selSpec()!.help }}</p>
@@ -275,6 +314,7 @@
               }
               <button class="btn-ghost mini" type="button" (click)="addOption(n.id)" [disabled]="options(n).length >= maxOpciones">+ Añadir opción</button>
             </div>
+          }
           }
           <button class="btn-ghost mini danger" type="button" (click)="deleteNode(n.id)"><ph-icon name="trash" [size]="14" /> Eliminar nodo</button>
         } @else if (multiSel()) {
