@@ -46,6 +46,18 @@ const REQUERIDOS_CANAL: Record<string, [string, string][]> = {
 };
 const CAMPOS_VARIABLE = ['tokenVar', 'telegramTokenVar', 'teamsSecretVar', 'claveVar', 'verifyTokenVar', 'servicioVar', 'apiKeyVar'];
 
+const ETIQUETA_VARIABLE: Record<string, string> = {
+  tokenVar: 'Variable del token de acceso', telegramTokenVar: 'Variable del token de Telegram', teamsSecretVar: 'Variable del secreto de Teams',
+  claveVar: 'Variable de la clave', verifyTokenVar: 'Token de verificación del webhook', servicioVar: 'Variable del servicio', apiKeyVar: 'Variable de la API key',
+};
+/** Mensaje claro: qué campo, qué tiene, qué se espera y cómo arreglarlo. */
+function errorVariable(nodo: string, campo: string, valor: string): string {
+  const etiqueta = ETIQUETA_VARIABLE[campo] ?? campo;
+  return `${nodo}: el campo «${etiqueta}» tiene «${valor}», que no es válido. `
+    + 'Escriba solo el NOMBRE de una variable del servidor (mayúsculas, números y _; por ejemplo META_VERIFY_TOKEN), '
+    + 'nunca el valor del token. Si el bloque usa una conexión, vuelva a elegirla en el bloque y guarde.';
+}
+
 const txt = (v: unknown) => (v === undefined || v === null ? '' : String(v)).trim();
 const esCanal = (t: string) => t === 'meta' || t === 'meta_whatsapp' || t === 'canal';
 
@@ -80,7 +92,8 @@ export function validarParaPublicar(def: Dato): string[] {
     if (n.type === 'condicion' && !['vacio', 'no_vacio'].includes(txt(d['operador'])) && !txt(d['valor'])) errs.push(`${nom(n)}: falta el «Valor».`);
     for (const k of CAMPOS_VARIABLE) {
       const v = txt(d[k]);
-      if (v && !VAR_NAME.test(v) && !(k === 'tokenVar' && VAR_CONEXION.test(v))) errs.push(`${nom(n)}: «${v}» no es un nombre de variable válido (MAYÚSCULAS y _).`);
+      // Los tokens que vienen de una conexión (Canal o Entrada vinculados) son válidos tal cual.
+      if (v && !VAR_NAME.test(v) && !((k === 'tokenVar' || k === 'verifyTokenVar') && VAR_CONEXION.test(v))) errs.push(errorVariable(nom(n), k, v));
     }
     if (n.type === 'menu') {
       const ops = Array.isArray(d['options']) ? (d['options'] as Dato[]) : [];

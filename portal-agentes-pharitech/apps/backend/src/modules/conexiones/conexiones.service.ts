@@ -325,7 +325,35 @@ export class ConexionesService {
       const m = this.limpiar(String(cuerpo.error?.message ?? `HTTP ${res.status}`), token).slice(0, 200);
       throw new BadGatewayException({ statusCode: 502, error: 'Meta', message: `Meta respondió ${res.status}${cuerpo.error?.code ? ` (código ${cuerpo.error.code})` : ''}: ${m}` });
     }
-    return { numero: cuerpo.display_phone_number ?? null, nombreVerificado: cuerpo.verified_name ?? null, calidad: cuerpo.quality_rating ?? null };
+    const webhook = await this.revisarWebhookMeta(f, config, token, version);
+    return { numero: cuerpo.display_phone_number ?? null, nombreVerificado: cuerpo.verified_name ?? null, calidad: cuerpo.quality_rating ?? null, webhook };
+  }
+
+  /**
+   * Solo lectura: ¿la cuenta de WhatsApp (WABA) tiene una app suscrita que entregue los mensajes? Si no hay ninguna,
+   * Meta NO envía los mensajes a ningún webhook (el número recibe pero nadie contesta). Nunca lanza.
+   */
+  private async revisarWebhookMeta(f: Fila, config: Config, token: string, version: string) {
+    const waba = txt(config['wabaId']);
+    const ruta = `/api/v1/canal/whatsapp/${f.ref}/webhook`;
+    try {
+      const res = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(waba)}/subscribed_apps`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(META_TIMEOUT_MS),
+      });
+      const j = (await res.json().catch(() => ({}))) as { data?: { whatsapp_business_api_data?: { name?: string; id?: string }; override_callback_uri?: string }[]; error?: { message?: string } };
+      if (!res.ok || j.error) return { ok: false, aviso: `No se pudo revisar la suscripción del webhook en Meta: ${this.limpiar(String(j.error?.message ?? `HTTP ${res.status}`), token).slice(0, 160)}` };
+      const apps = (j.data ?? []).map((a) => ({ app: a.whatsapp_business_api_data?.name ?? a.whatsapp_business_api_data?.id ?? 'app', destino: a.override_callback_uri ?? '' }));
+      if (!apps.length) {
+        return { ok: false, apps, aviso: 'La cuenta de WhatsApp NO tiene ninguna app suscrita: Meta no está enviando los mensajes a ningún webhook. En Meta for Developers abra la app → WhatsApp → Configuración de la API y pulse «Suscribir webhooks» (o «Suscribirse») para esta cuenta.' };
+      }
+      const conDestino = apps.filter((a) => a.destino);
+      if (conDestino.length && !conDestino.some((a) => a.destino.includes(ruta))) {
+        return { ok: false, apps, aviso: `La cuenta envía los mensajes a otra URL (${conDestino.map((a) => a.destino).join(', ')}), no a la de esta conexión (${ruta}).` };
+      }
+      return { ok: true, apps, aviso: `Suscripción activa (${apps.map((a) => a.app).join(', ')}). Revise que la URL del webhook de esa app sea la de esta conexión y que el campo «messages» esté suscrito.` };
+    } catch (e) {
+      return { ok: false, aviso: `No se pudo revisar la suscripción del webhook en Meta: ${this.limpiar(mensajeSeguro(e), token).slice(0, 160)}` };
+    }
   }
 
   /** Credenciales de una conexión AWS: undefined = cadena estándar del servidor. */

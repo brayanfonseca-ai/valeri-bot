@@ -173,10 +173,14 @@ export class Conexiones implements OnInit {
     try {
       const r = await this.api.post<{ data: Record<string, unknown> & { latencyMs: number } }>(`/admin/conexiones/${c.id}/probar`, {});
       const d = r.data;
-      const text = c.tipo === 'META_WHATSAPP' ? `Número ${d['numero'] ?? '—'} · ${d['nombreVerificado'] ?? 'sin nombre verificado'}${d['calidad'] ? ' · calidad ' + d['calidad'] : ''}`
+      const wh = (d['webhook'] ?? null) as { ok?: boolean; aviso?: string } | null;
+      const text = c.tipo === 'META_WHATSAPP'
+        ? `Número ${d['numero'] ?? '—'} · ${d['nombreVerificado'] ?? 'sin nombre verificado'}${d['calidad'] ? ' · calidad ' + d['calidad'] : ''}${wh?.aviso ? ` — Webhook: ${wh.aviso}` : ''}`
         : c.tipo === 'AWS' ? `Cuenta ${d['account']} · ${d['arn']}`
         : `Respondió «${String(d['texto'] ?? '').slice(0, 120)}» en ${d['latencyMs']} ms`;
-      this.pruebas.update((p) => ({ ...p, [c.id]: { busy: false, ok: true, text } }));
+      // El número puede estar bien y aun así Meta no entregar los mensajes: eso se muestra como problema.
+      const ok = c.tipo === 'META_WHATSAPP' && wh ? wh.ok !== false : true;
+      this.pruebas.update((p) => ({ ...p, [c.id]: { busy: false, ok, text } }));
     } catch (e) {
       this.pruebas.update((p) => ({ ...p, [c.id]: { busy: false, ok: false, text: msgOf(e, 'La prueba falló.') } }));
     }
