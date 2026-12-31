@@ -229,6 +229,7 @@ const TITULO_PROPIO: Record<string, string> = {
   DESARROLLO_AGENTCORE_PROBAR: 'Prueba del agente en Desarrollo',
   CANAL_WHATSAPP_MENSAJE: 'Mensaje atendido por WhatsApp',
     CONEXION_VER_TOKEN: 'Token de verificación consultado',
+    CONEXION_APUNTAR_WEBHOOK: 'Webhook de Meta apuntado a una conexión',
 };
 
 function okResultado(v: unknown): boolean {

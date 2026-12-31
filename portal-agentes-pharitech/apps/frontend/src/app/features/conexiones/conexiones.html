@@ -69,6 +69,9 @@
       <footer>
         <button class="btn-ghost mini" type="button" (click)="probar(c)" [disabled]="pruebas()[c.id]?.busy"><ph-icon name="play" [size]="13" /> Probar</button>
         @if (admin()) {
+          @if (c.tipo === 'META_WHATSAPP') {
+            <button class="btn-ghost mini" type="button" (click)="apuntarWebhook(c)" [disabled]="pruebas()[c.id]?.busy" title="Hace que Meta envíe los mensajes de esta cuenta de WhatsApp a esta conexión">Recibir mensajes aquí</button>
+          }
           <button class="btn-ghost mini" type="button" (click)="editar(c)">Editar</button>
           <button class="btn-ghost mini" type="button" (click)="abrirCompartir(c)">Compartir</button>
           <button class="btn-ghost mini" [class.danger]="c.estado === 'ACTIVE'" type="button" (click)="cambiarEstado(c)">{{ c.estado === 'ACTIVE' ? 'Desactivar' : 'Activar' }}</button>

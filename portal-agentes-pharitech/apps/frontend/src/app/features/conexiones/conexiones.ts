@@ -186,6 +186,24 @@ export class Conexiones implements OnInit {
     }
   }
 
+  /** Hace que Meta envíe los mensajes de la cuenta de WhatsApp a esta conexión (pide confirmación). */
+  protected async apuntarWebhook(c: Conexion) {
+    const waba = String((c.config as Record<string, unknown> | undefined)?.['wabaId'] ?? '');
+    const ok = window.confirm(
+      `¿Enviar a esta conexión (${c.ref}) los mensajes de WhatsApp de la cuenta ${waba}?\n\n`
+      + 'TODOS los números de esa cuenta dejarán de llegar a donde llegan hoy (por ejemplo, a Paula o a Valeri) '
+      + 'y llegarán al agente que use esta conexión. Pulse «Probar» antes para ver qué números tiene la cuenta.',
+    );
+    if (!ok) return;
+    this.pruebas.update((p) => ({ ...p, [c.id]: { busy: true } }));
+    try {
+      const r = await this.api.post<{ data: { url: string; despues: string; ok: boolean } }>(`/admin/conexiones/${c.id}/apuntar-webhook`, {});
+      this.pruebas.update((p) => ({ ...p, [c.id]: { busy: false, ok: r.data.ok, text: `Listo: Meta enviará los mensajes a ${r.data.url}. ${r.data.despues}` } }));
+    } catch (e) {
+      this.pruebas.update((p) => ({ ...p, [c.id]: { busy: false, ok: false, text: msgOf(e, 'No se pudo cambiar el webhook en Meta.') } }));
+    }
+  }
+
   // ---------- Asistente ----------
   protected nueva() { this.recienGuardada.set(null); this.formError.set([]); this.form.set(null); this.paso.set(1); }
   protected elegirTipo(t: TipoConexion) {

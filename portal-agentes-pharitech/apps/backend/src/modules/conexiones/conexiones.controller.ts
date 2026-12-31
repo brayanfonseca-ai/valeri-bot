@@ -83,6 +83,15 @@ export class ConexionesController {
     return this.service.retirar(id, userId, actorRef).then((data) => ({ data }));
   }
 
+  /** Hace que Meta envíe los mensajes de la cuenta de WhatsApp a esta conexión. Solo administradores; se audita. */
+  @Post(':id/apuntar-webhook')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard, ConexionesAdminGuard)
+  apuntarWebhook(@Param('id', ParseUUIDPipe) id: string, @Req() req: Req_, @Headers('x-actor-ref') actorRef = 'desconocido') {
+    const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim();
+    return this.service.apuntarWebhook(id, `https://${host}`, actorRef).then((data) => ({ data }));
+  }
+
   /** Admin o usuario con quien está compartida. */
   @Post(':id/probar')
   @HttpCode(200)

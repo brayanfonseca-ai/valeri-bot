@@ -330,6 +330,48 @@ export class ConexionesService {
   }
 
   /**
+   * Hace que Meta envíe los mensajes de la cuenta (WABA) de esta conexión a su webhook del portal
+   * (POST /{waba}/subscribed_apps con override_callback_uri). Meta verifica la URL con el token de verificación
+   * de la conexión antes de aceptar. Afecta a TODOS los números de esa cuenta. Solo administradores; se audita.
+   */
+  async apuntarWebhook(id: string, origen: string, actorRef: string) {
+    const c = await this.prisma.connection.findUnique({ where: { id } });
+    if (!c || c.tipo !== 'META_WHATSAPP') throw new BadRequestException('La conexión no existe o no es de WhatsApp.');
+    if (c.estado !== 'ACTIVE') throw new BadRequestException(`La conexión ${c.ref} está inactiva: actívela primero.`);
+    const config = (c.config ?? {}) as Config;
+    const s = this.secretosDe(c);
+    if (!s['token']) throw new BadRequestException('Falta el «Token de acceso» de la conexión. Edítela y péguelo antes de apuntar el webhook.');
+    if (!s['verifyToken']) throw new BadRequestException('Falta el «Token de verificación del webhook» de la conexión. Edítela y escriba uno antes de apuntar el webhook.');
+    if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(origen)) throw new BadRequestException('No se pudo determinar la dirección pública del portal.');
+    const version = txt(config['version']) || 'v26.0';
+    const waba = txt(config['wabaId']);
+    const url = `${origen}/api/v1/canal/whatsapp/${c.ref}/webhook`;
+    const antes = await this.revisarWebhookMeta(c as unknown as Fila, config, s['token'], version);
+    let res: Response;
+    try {
+      res = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(waba)}/subscribed_apps`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${s['token']}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ override_callback_uri: url, verify_token: s['verifyToken'] }),
+        signal: AbortSignal.timeout(META_TIMEOUT_MS),
+      });
+    } catch (e) {
+      throw new BadGatewayException(`No se pudo contactar a Meta: ${this.limpiar(mensajeSeguro(e), s['token'])}`);
+    }
+    const j = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number } };
+    const ok = res.ok && !j.error && j.success !== false;
+    await this.audit
+      .record({ actorRef: (actorRef || 'desconocido').slice(0, 16), eventType: 'CONEXION_APUNTAR_WEBHOOK', resourceRef: c.ref, before: { destino: ((antes as { apps?: { destino: string }[] }).apps ?? []).map((a) => a.destino).join(', ') }, after: { destino: url, resultado: ok ? 'ok' : `error ${res.status}` }, result: 'OK' })
+      .catch((e) => this.log.warn(`No se pudo auditar el cambio de webhook de ${c.ref}: ${mensajeSeguro(e)}`));
+    if (!ok) {
+      const m = this.limpiar(String(j.error?.message ?? `HTTP ${res.status}`), s['token']).slice(0, 220);
+      throw new BadGatewayException(`Meta no aceptó el cambio${j.error?.code ? ` (código ${j.error.code})` : ''}: ${m}. Si dice que no pudo verificar la URL, revise que el token de verificación de la conexión sea el mismo que espera Meta.`);
+    }
+    const despues = await this.revisarWebhookMeta(c as unknown as Fila, config, s['token'], version);
+    return { url, antes: antes.aviso, despues: despues.aviso, ok: despues.ok };
+  }
+
+  /**
    * Solo lectura: ¿la cuenta de WhatsApp (WABA) tiene una app suscrita que entregue los mensajes? Si no hay ninguna,
    * Meta NO envía los mensajes a ningún webhook (el número recibe pero nadie contesta). Nunca lanza.
    */
