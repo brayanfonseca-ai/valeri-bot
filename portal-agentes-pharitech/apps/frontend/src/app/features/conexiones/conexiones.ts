@@ -148,10 +148,26 @@ export class Conexiones implements OnInit {
     return TIPOS[c.tipo].campos.filter((f) => !f.secreto && c.config[f.key]).map((f) => ({ k: f.label, v: f.key === 'modo' ? (f.opciones?.find((o) => o.value === c.config[f.key])?.label ?? c.config[f.key]) : c.config[f.key] }))
       .concat(c.config['awsConnectionId'] ? [{ k: 'Credencial AWS', v: this.lista().find((x) => x.id === c.config['awsConnectionId'])?.ref ?? 'conexión AWS' }] : []);
   }
-  /** URL de devolución de llamada que se pega en Meta para el canal WhatsApp genérico de esta conexión. */
+  /**
+   * URL de devolución de llamada que se pega en Meta. Si la conexión tiene «Ruta del webhook» (bots propios como
+   * Valeri «/webhook» o Paula «/paula/webhook»), se usa esa; si no, el canal genérico del portal.
+   */
   protected webhookUrl(c: Conexion): string {
     const origin = typeof location !== 'undefined' ? location.origin : '';
-    return `${origin}/api/v1/canal/whatsapp/${c.ref}/webhook`;
+    const propia = String(c.config['webhookPath'] ?? '').trim();
+    return propia ? `${origin}${propia}` : `${origin}/api/v1/canal/whatsapp/${c.ref}/webhook`;
+  }
+
+  /** Vuelve la cuenta de WhatsApp al destino que tenía antes de «Recibir mensajes aquí». */
+  protected async restaurarWebhook(c: Conexion) {
+    if (!window.confirm(`¿Deshacer el último «Recibir mensajes aquí» de ${c.ref}? La cuenta de WhatsApp volverá a enviar los mensajes a donde los enviaba antes.`)) return;
+    this.pruebas.update((p) => ({ ...p, [c.id]: { busy: true } }));
+    try {
+      const r = await this.api.post<{ data: { destino: string; despues: string } }>(`/admin/conexiones/${c.id}/restaurar-webhook`, {});
+      this.pruebas.update((p) => ({ ...p, [c.id]: { busy: false, ok: true, text: `Deshecho: los mensajes vuelven a ${r.data.destino}. ${r.data.despues}` } }));
+    } catch (e) {
+      this.pruebas.update((p) => ({ ...p, [c.id]: { busy: false, ok: false, text: msgOf(e, 'No se pudo deshacer el cambio en Meta.') } }));
+    }
   }
   protected readonly copiado = signal('');
   protected async copiar(texto: string) {
@@ -190,7 +206,7 @@ export class Conexiones implements OnInit {
   protected async apuntarWebhook(c: Conexion) {
     const waba = String((c.config as Record<string, unknown> | undefined)?.['wabaId'] ?? '');
     const ok = window.confirm(
-      `¿Enviar a esta conexión (${c.ref}) los mensajes de WhatsApp de la cuenta ${waba}?\n\n`
+      `¿Enviar los mensajes de WhatsApp de la cuenta ${waba} a ${this.webhookUrl(c)}?\n\n`
       + 'TODOS los números de esa cuenta dejarán de llegar a donde llegan hoy (por ejemplo, a Paula o a Valeri) '
       + 'y llegarán al agente que use esta conexión. Pulse «Probar» antes para ver qué números tiene la cuenta.',
     );

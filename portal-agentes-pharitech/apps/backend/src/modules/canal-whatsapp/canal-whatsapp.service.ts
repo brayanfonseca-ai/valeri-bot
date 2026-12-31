@@ -35,6 +35,26 @@ export class CanalWhatsappService {
     return this.conexiones.paraCanalWhatsapp(ref);
   }
 
+  /**
+   * Reenvía un evento de Meta a la ruta propia de un bot (por el proxy público, que ya enruta /webhook a Valeri y
+   * /paula/webhook a Paula). Mismo cuerpo crudo y misma firma: el bot lo valida como si viniera de Meta.
+   */
+  async reenviarABot(ruta: string, rawBody: Buffer | undefined, headers: Record<string, string | string[] | undefined>) {
+    const base = (process.env.PUBLIC_BASE_URL || process.env.PORTAL_PUBLIC_URL || 'https://18-188-106-193.sslip.io').replace(/\/+$/, '');
+    const firma = headers['x-hub-signature-256'];
+    try {
+      const r = await fetch(`${base}${ruta}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(firma ? { 'X-Hub-Signature-256': String(firma) } : {}) },
+        body: rawBody ?? Buffer.from('{}'),
+        signal: AbortSignal.timeout(META_TIMEOUT_MS),
+      });
+      if (!r.ok) this.log.error(`Reenvío a ${ruta}: el bot respondió ${r.status}.`);
+    } catch (e) {
+      this.log.error(`Reenvío a ${ruta} falló: ${mensajeSeguro(e)}`);
+    }
+  }
+
   /** Procesa un evento ya autenticado, sin lanzar nunca (se llama después de responder 200 a Meta). */
   async procesar(con: ConexionCanal, body: unknown): Promise<void> {
     try {

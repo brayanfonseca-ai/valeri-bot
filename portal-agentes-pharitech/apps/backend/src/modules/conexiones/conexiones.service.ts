@@ -345,7 +345,9 @@ export class ConexionesService {
     if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(origen)) throw new BadRequestException('No se pudo determinar la dirección pública del portal.');
     const version = txt(config['version']) || 'v26.0';
     const waba = txt(config['wabaId']);
-    const url = `${origen}/api/v1/canal/whatsapp/${c.ref}/webhook`;
+    // Bots propios (Valeri «/webhook», Paula «/paula/webhook») usan su ruta; si no hay, el canal genérico del portal.
+    const propia = txt(config['webhookPath']);
+    const url = propia ? `${origen}${propia}` : `${origen}/api/v1/canal/whatsapp/${c.ref}/webhook`;
     const antes = await this.revisarWebhookMeta(c as unknown as Fila, config, s['token'], version);
     let res: Response;
     try {
@@ -369,6 +371,54 @@ export class ConexionesService {
     }
     const despues = await this.revisarWebhookMeta(c as unknown as Fila, config, s['token'], version);
     return { url, antes: antes.aviso, despues: despues.aviso, ok: despues.ok };
+  }
+
+  /**
+   * Deshace «Recibir mensajes aquí»: vuelve la cuenta al destino que tenía antes (según la auditoría).
+   * Si antes no había redirección, la quita y Meta vuelve a usar la URL configurada en la app.
+   * Si había otra URL, se vuelve a poner con el token de verificación de la conexión. Solo administradores; se audita.
+   */
+  async restaurarWebhook(id: string, actorRef: string) {
+    const c = await this.prisma.connection.findUnique({ where: { id } });
+    if (!c || c.tipo !== 'META_WHATSAPP') throw new BadRequestException('La conexión no existe o no es de WhatsApp.');
+    const config = (c.config ?? {}) as Config;
+    const s = this.secretosDe(c);
+    if (!s['token']) throw new BadRequestException('Falta el «Token de acceso» de la conexión.');
+    const prev = await this.prisma.auditEvent.findFirst({
+      where: { eventType: 'CONEXION_APUNTAR_WEBHOOK', resourceRef: c.ref },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!prev) throw new BadRequestException(`No hay un cambio de webhook registrado para ${c.ref}: no hay nada que deshacer.`);
+    const fila = prev as unknown as Record<string, unknown>;
+    const campoAntes = Object.keys(fila).find((k) => /^before/i.test(k));
+    const antesObj = (campoAntes ? fila[campoAntes] : null) as Config | string | null;
+    const antesCfg = (typeof antesObj === 'string' ? JSON.parse(antesObj || '{}') : antesObj ?? {}) as Config;
+    const antes = txt(antesCfg['destino']).split(',')[0].trim();
+    const version = txt(config['version']) || 'v26.0';
+    const waba = txt(config['wabaId']);
+    const body: Record<string, string> = antes ? { override_callback_uri: antes, verify_token: s['verifyToken'] ?? '' } : {};
+    let res: Response;
+    try {
+      res = await fetch(`https://graph.facebook.com/${encodeURIComponent(version)}/${encodeURIComponent(waba)}/subscribed_apps`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${s['token']}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(META_TIMEOUT_MS),
+      });
+    } catch (e) {
+      throw new BadGatewayException(`No se pudo contactar a Meta: ${this.limpiar(mensajeSeguro(e), s['token'])}`);
+    }
+    const j = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string; code?: number } };
+    const ok = res.ok && !j.error && j.success !== false;
+    await this.audit
+      .record({ actorRef: (actorRef || 'desconocido').slice(0, 16), eventType: 'CONEXION_RESTAURAR_WEBHOOK', resourceRef: c.ref, after: { destino: antes || '(URL de la app)', resultado: ok ? 'ok' : `error ${res.status}` }, result: 'OK' })
+      .catch((e) => this.log.warn(`No se pudo auditar la restauración de webhook de ${c.ref}: ${mensajeSeguro(e)}`));
+    if (!ok) {
+      const m = this.limpiar(String(j.error?.message ?? `HTTP ${res.status}`), s['token']).slice(0, 220);
+      throw new BadGatewayException(`Meta no aceptó volver al destino anterior${j.error?.code ? ` (código ${j.error.code})` : ''}: ${m}`);
+    }
+    const despues = await this.revisarWebhookMeta(c as unknown as Fila, config, s['token'], version);
+    return { destino: antes || 'la URL configurada en la app de Meta', despues: despues.aviso, ok: true };
   }
 
   /**
@@ -494,6 +544,8 @@ export class ConexionesService {
     const s = this.secretosDe(c);
     return {
       ref: c.ref,
+      /** Ruta propia del bot (Valeri «/webhook», Paula «/paula/webhook»); '' = la atiende el canal genérico. */
+      webhookPath: txt(config['webhookPath']),
       phoneNumberId: txt(config['phoneNumberId']),
       version: txt(config['version']) || 'v26.0',
       token: s['token'] ?? '',

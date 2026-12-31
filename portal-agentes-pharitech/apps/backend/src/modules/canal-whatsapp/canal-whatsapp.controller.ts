@@ -32,6 +32,12 @@ export class CanalWhatsappController {
   async recibir(@Param('conexionRef') ref: string, @Body() body: unknown, @Req() req: Request & { rawBody?: Buffer }) {
     const con = await this.service.conexion(ref);
     if (!con) throw new NotFoundException();
+    // Conexión de un bot propio (Valeri, Paula): el mensaje se le reenvía TAL CUAL (mismo cuerpo y firma de Meta),
+    // para que ese bot conteste con su menú. El canal genérico no lo procesa.
+    if (con.webhookPath && /^\/[A-Za-z0-9/_-]{2,120}$/.test(con.webhookPath) && !con.webhookPath.startsWith('/api/')) {
+      await this.service.reenviarABot(con.webhookPath, req.rawBody, req.headers);
+      return { ok: true };
+    }
     if (con.appSecret && !firmaValida(req.rawBody, req.headers['x-hub-signature-256'], con.appSecret)) throw new UnauthorizedException();
     // 200 inmediato: el procesamiento (AgentCore puede tardar) sigue en segundo plano.
     setImmediate(() => void this.service.procesar(con, body));

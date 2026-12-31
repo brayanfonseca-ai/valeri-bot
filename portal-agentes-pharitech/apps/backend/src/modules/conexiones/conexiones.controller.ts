@@ -92,6 +92,14 @@ export class ConexionesController {
     return this.service.apuntarWebhook(id, `https://${host}`, actorRef).then((data) => ({ data }));
   }
 
+  /** Deshace el último «Recibir mensajes aquí» (vuelve al destino anterior registrado en la auditoría). */
+  @Post(':id/restaurar-webhook')
+  @HttpCode(200)
+  @UseGuards(DesarrolloGuard, ConexionesAdminGuard)
+  restaurarWebhook(@Param('id', ParseUUIDPipe) id: string, @Headers('x-actor-ref') actorRef = 'desconocido') {
+    return this.service.restaurarWebhook(id, actorRef).then((data) => ({ data }));
+  }
+
   /** Admin o usuario con quien está compartida. */
   @Post(':id/probar')
   @HttpCode(200)
